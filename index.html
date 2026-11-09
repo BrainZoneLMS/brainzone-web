@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi" class="scroll-smooth">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BrainZone — Think Learn Grow</title>
+  <link rel="icon" href="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png" type="image/png" />
+
+  <!-- Google Fonts: Be Vietnam Pro & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700;1,800;1,900&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+
+  <!-- FontAwesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+
+  <!-- Chart.js for High-Performance Responsive Time-Series Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Tailwind CSS CDN with forms -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#FDECEB',
+              100: '#FBD8D6',
+              200: '#F6ABA6',
+              300: '#EE7A73',
+              400: '#E9564D',
+              500: '#E5382E',
+              600: '#CC2E25',
+              700: '#A8241D',
+              800: '#881B15',
+              900: '#6B140F',
+            },
+            navy: {
+              950: '#0A0E17',
+              900: '#0E1424',
+              800: '#161D33',
+              700: '#202A47',
+            },
+            teal: {
+              ink: '#0B4B52',
+              soft: '#E1EDED',
+              line: '#D3E4E4',
+            },
+            ink: {
+              900: '#17171C',
+              700: '#3F3F49',
+              500: '#6E6E7A',
+              300: '#A6A6B0',
+            },
+            line: {
+              100: '#F3F3F6',
+              200: '#ECECF1',
+            }
+          },
+          fontSize: {
+            xs: ['0.8125rem', '1.4'],
+            sm: ['0.875rem', '1.5'],
+            base: ['0.9375rem', '1.55'],
+            lg: ['1.0625rem', '1.45'],
+            xl: ['1.25rem', '1.35'],
+            '2xl': ['1.5rem', '1.25'],
+            '3xl': ['1.75rem', '1.2']
+          },
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="min-h-[100dvh] bg-white text-[#17171C] font-sans antialiased">
+  <div id="root"></div>
+  <script src="/common.js"></script>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

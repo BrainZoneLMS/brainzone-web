@@ -1,0 +1,28 @@
+/* Stylesheet for certificate-verify */
+
+header .wrap {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 0 auto;
+      padding-left: clamp(16px, 2.5vw, 32px);
+      padding-right: clamp(16px, 2.5vw, 32px);
+      padding-inline: clamp(16px, 2.5vw, 32px);
+    }
+    .wrap {
+      width: 100%;
+      max-width: 1720px;
+      box-sizing: border-box;
+      margin: 0 auto;
+      padding-left: clamp(20px, 3.5vw, 48px);
+      padding-right: clamp(20px, 3.5vw, 48px);
+      padding-inline: clamp(20px, 3.5vw, 48px);
+    }
+    main { min-width: 0; }
+    main h1, main h2, main h3, main p, main a, main span { overflow-wrap: anywhere; }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+    .navlink { font-size: 16px; font-weight: 600; color: #17171C; padding: 8px 6px; transition: color .15s; }
+    .navlink:hover, .navlink.active { color: #E5382E; }

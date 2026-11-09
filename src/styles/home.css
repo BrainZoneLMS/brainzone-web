@@ -1,0 +1,28 @@
+/* Stylesheet for Home Page */
+
+.wrap{width:100%;max-width:100%;box-sizing:border-box;margin:0 auto;padding-left:clamp(16px,2.5vw,32px);padding-right:clamp(16px,2.5vw,32px);padding-inline:clamp(16px,2.5vw,32px)}
+main{min-width:0}
+main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
+.sec-title{font-weight:800;color:#0B4B52;line-height:1.35;font-size:clamp(1.75rem,3.5vw,2.5rem);text-align:center}
+.hl{background:linear-gradient(transparent 48%,#D3E4E4 48%,#D3E4E4 94%,transparent 94%);padding:0 .45em;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.spark{position:absolute;width:26px;height:26px;color:#E5382E}
+.uline{background:linear-gradient(#E5382E,#E5382E) left 100%/100% 3px no-repeat;padding-bottom:3px}
+.ph{background:linear-gradient(135deg,#E9EEF3,#DCE6E6);overflow:hidden;position:relative}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+img.is-broken{opacity:0}
+.navlink{font-size:15px;font-weight:600;color:#17171C;padding:8px 4px;transition:color .15s}
+.navlink:hover,.navlink.active{color:#E5382E}
+.card{background:#fff;border:1px solid #ECECF1;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-subtle);transition:.2s}
+.card:hover{transform:translateY(-3px);box-shadow:var(--shadow-elevated)}
+#courseGrid.list{grid-template-columns:1fr}
+#courseGrid.list .card{flex-direction:row}
+#courseGrid.list .card > .ph{width:360px;flex:none;aspect-ratio:auto}
+#courseGrid.list .inst-avatar{display:none!important}
+@media(max-width:640px){#courseGrid.list .card{flex-direction:column}#courseGrid.list .card > .ph{width:100%}}
+.fsel{width:100%;padding:12px 38px 12px 14px;border:1px solid #ECECF1;border-radius:12px;font-size:15px;font-weight:600;background:#fff;cursor:pointer;-webkit-appearance:none;-moz-appearance:none;appearance:none;transition:border-color .15s,box-shadow .15s}
+.fsel:hover{border-color:#D0D0DA}
+.fsel:focus{outline:none;border-color:#E5382E;box-shadow:0 0 0 3px #FDECEB}
+.pg{width:42px;height:42px;border-radius:12px;font-size:15px;font-weight:700;border:1px solid #ECECF1;background:#fff}
+.pg.on{background:#E5382E;color:#fff;border-color:#E5382E}
+.view{display:none}.view.on{display:block}
+.slide{display:none}.slide.on{display:grid}

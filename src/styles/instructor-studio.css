@@ -1,0 +1,69 @@
+/* Stylesheet for instructor-studio */
+
+.instructorstudiopage-wrapper {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+}
+
+header .wrap {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-left: clamp(16px, 2.5vw, 32px);
+  padding-right: clamp(16px, 2.5vw, 32px);
+  padding-inline: clamp(16px, 2.5vw, 32px);
+}
+.wrap {
+  width: 100%;
+  max-width: 1720px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-left: clamp(20px, 3.5vw, 48px);
+  padding-right: clamp(20px, 3.5vw, 48px);
+  padding-inline: clamp(20px, 3.5vw, 48px);
+}
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+/* =========================================================================
+   INSTRUCTOR STUDIO CONTENT TYPOGRAPHY OPTIMIZATION
+   Cân chỉnh font chữ phần nội dung vừa vặn, thanh thoát, tránh quá to
+   ========================================================================= */
+.instructorstudiopage-wrapper main {
+  font-size: 0.8125rem; /* 13px */
+  line-height: 1.5;
+}
+
+.instructorstudiopage-wrapper main h1 {
+  font-size: 1.125rem !important; /* ~18px */
+}
+
+.instructorstudiopage-wrapper main h2 {
+  font-size: 1rem !important; /* ~16px */
+}
+
+.instructorstudiopage-wrapper main h3 {
+  font-size: 0.875rem !important; /* ~14px */
+}
+
+.instructorstudiopage-wrapper main p {
+  font-size: 0.8125rem !important;
+}
+
+.instructorstudiopage-wrapper main input,
+.instructorstudiopage-wrapper main select,
+.instructorstudiopage-wrapper main textarea {
+  font-size: 0.8125rem !important;
+}
+
+.instructorstudiopage-wrapper main table th,
+.instructorstudiopage-wrapper main table td {
+  font-size: 0.75rem !important;
+}

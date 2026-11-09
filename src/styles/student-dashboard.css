@@ -1,0 +1,103 @@
+/* Stylesheet for student-dashboard */
+
+.nav-link{position:relative;color:#3F3F49;transition:color .2s,background-color .2s}
+.nav-link::after{content:"";position:absolute;left:.75rem;right:.75rem;bottom:.2rem;height:2px;border-radius:3px;background:#E5382E;transform:scaleX(0);transform-origin:left;transition:transform .25s}
+.nav-link:hover,.nav-link.is-active{color:#E5382E;background:#FDECEB}
+.nav-link:hover::after,.nav-link.is-active::after{transform:scaleX(1)}
+.nav-link .material-symbols-outlined{color:inherit}
+.side-item{display:flex;align-items:center;gap:.55rem;padding:.55rem .7rem;border-radius:.625rem;font-weight:600;font-size:.8125rem;line-height:1.2;min-width:0;color:#3F3F49;transition:background-color .2s,color .2s;cursor:pointer;width:100%;text-align:left}
+.side-item:hover{background:#FDECEB;color:#E5382E}
+.side-item.is-active{background:#E5382E;color:#fff}
+.side-item.is-active .side-count{background:#fff;color:#E5382E}
+.side-count{margin-left:auto;flex-shrink:0;min-width:1.4rem;height:1.4rem;padding:0 .35rem;border-radius:999px;background:#FDECEB;color:#E5382E;font-weight:700;font-size:.75rem;display:flex;align-items:center;justify-content:center}
+.kpi-card{position:relative;overflow:hidden;background:#fff;border:1px solid #F1DAD8;border-radius:1rem;padding:1rem}
+.kpi-card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:#E5382E}
+.accent-title{display:flex;align-items:center;gap:.6rem}
+.accent-title::before{content:"";width:5px;height:1.5rem;border-radius:5px;background:#E5382E}
+main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
+#courseListGrid>div,#paneCerts .grid>div,#paneNotes .space-y-3>div{transition:border-color .2s}
+#courseListGrid>div:hover,#paneCerts .grid>div:hover,#paneNotes .space-y-3>div:hover{border-color:#E5382E66}
+.sidebar-video{mix-blend-mode:multiply}
+
+/* Header & Container Constraints */
+header .wrap {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-left: clamp(16px, 2.5vw, 32px);
+  padding-right: clamp(16px, 2.5vw, 32px);
+  padding-inline: clamp(16px, 2.5vw, 32px);
+}
+.wrap {
+  width: 100%;
+  max-width: 1720px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-left: clamp(20px, 3.5vw, 48px);
+  padding-right: clamp(20px, 3.5vw, 48px);
+  padding-inline: clamp(20px, 3.5vw, 48px);
+}
+.navlink { font-size: 16px; font-weight: 600; color: #17171C; padding: 8px 6px; transition: color .15s; }
+.navlink:hover, .navlink.active { color: #E5382E; }
+
+/* =========================================================================
+   RIGID / FIXED SIDEBAR & HEADER LAYOUT (APP SHELL)
+   Header & Sidebar giữ cố định vị trí, CHỈ cuộn phần nội dung bên phải
+   ========================================================================= */
+.studentdashboardpage-wrapper {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 1024px) {
+  #sidebar {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    bottom: auto !important;
+    width: 16rem !important;
+    height: 100% !important;
+    flex-shrink: 0 !important;
+    overflow-y: auto !important;
+    z-index: 30;
+  }
+  #appMain {
+    margin-left: 0 !important;
+    flex: 1 1 0% !important;
+    height: 100% !important;
+    overflow-y: auto !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  #sidebar {
+    position: fixed !important;
+    top: 5rem !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 16rem !important;
+    z-index: 40 !important;
+    transform: translateX(-100%);
+    transition: transform .25s ease-in-out;
+    box-shadow: 0 20px 40px rgba(0,0,0,.15);
+  }
+  #sidebar.is-open {
+    transform: none !important;
+  }
+  #appMain {
+    margin-left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    overflow-y: auto !important;
+  }
+}
+
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }

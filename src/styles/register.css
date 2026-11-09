@@ -1,0 +1,548 @@
+/* =========================================================================
+   StudioLMS — Auth Pages Scoped Stylesheet (Register)
+   100% Khép kín dưới scope .page_login / .registerpage-wrapper
+   Tông màu: Crimson Red (#E5382E) & Navy Deep (#0E1424)
+   ========================================================================= */
+
+.registerpage-wrapper,
+.page_login {
+  min-height: 100vh;
+  position: relative;
+  background-color: #ffffff;
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: #17171C;
+}
+
+.page_login * {
+  box-sizing: border-box;
+}
+
+/* ================= BRAND LOGO TOP LEFT ================= */
+.page_login .logo_abs {
+  position: absolute;
+  top: 1.5rem;
+  left: 1.5rem;
+  z-index: 20;
+}
+
+.page_login .logo_site {
+  display: inline-block;
+  line-height: 1;
+}
+
+.page_login .logo_site img,
+.page_login .logo_abs img {
+  height: 48px !important;
+  width: auto !important;
+  max-width: 180px !important;
+  object-fit: contain;
+  display: block;
+}
+
+@media (max-width: 991px) {
+  .page_login .logo_abs {
+    position: relative;
+    top: 0;
+    left: 0;
+    text-align: center;
+    padding: 1.5rem 0 1rem;
+    margin: 0 auto;
+  }
+  .page_login .logo_site img,
+  .page_login .logo_abs img {
+    height: 38px !important;
+    margin: 0 auto;
+  }
+}
+
+/* ================= SCOPED BOOTSTRAP GRID ================= */
+.page_login .container-fluid {
+  width: 100%;
+  padding-right: 0;
+  padding-left: 0;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.page_login .row {
+  display: flex;
+  flex-wrap: wrap;
+  margin-right: 0;
+  margin-left: 0;
+}
+
+.page_login .gx-0 {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+.page_login .gx-0 > * {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.page_login .col-lg-6 {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+@media (min-width: 992px) {
+  .page_login .col-lg-6 {
+    width: 50%;
+  }
+}
+
+.page_login .col-11 {
+  flex: 0 0 auto;
+  width: 91.66666667%;
+}
+
+@media (min-width: 768px) {
+  .page_login .col-md-8 {
+    flex: 0 0 auto;
+    width: 66.66666667%;
+  }
+}
+
+@media (min-width: 992px) {
+  .page_login .col-lg-6 {
+    flex: 0 0 auto;
+    width: 50%;
+  }
+}
+
+.page_login .justify-content-center {
+  justify-content: center !important;
+}
+
+.page_login .h-100 {
+  height: 100% !important;
+}
+
+.page_login .d-flex {
+  display: flex !important;
+}
+
+.page_login .flex-column {
+  flex-direction: column !important;
+}
+
+.page_login .img-fluid {
+  max-width: 100%;
+  height: auto;
+}
+
+.page_login .d-block {
+  display: block !important;
+}
+
+.page_login .w-100 {
+  width: 100% !important;
+}
+
+.page_login .text-center {
+  text-align: center !important;
+}
+
+.page_login .mb-3 {
+  margin-bottom: 1rem !important;
+}
+
+.page_login .visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* ================= ALERT BOXES ================= */
+.page_login .alert {
+  position: relative;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  font-size: 0.925rem;
+}
+
+.page_login .alert-danger {
+  color: #842029;
+  background-color: #f8d7da;
+  border-color: #f5c2c7;
+}
+
+.page_login .alert-success {
+  color: #0f5132;
+  background-color: #d1e7dd;
+  border-color: #badbcc;
+}
+
+/* ================= FORM SIDE CONTAINER ================= */
+.page_login .container-fluid > .row > .col-lg-6:first-child > .h-100 {
+  min-height: 100vh;
+  padding: 48px 24px;
+}
+
+.page_login .container-fluid > .row > .col-lg-6:first-child .row.justify-content-center {
+  width: 100%;
+  margin: 0;
+}
+
+.page_login .container-fluid > .row > .col-lg-6:first-child .row.justify-content-center > div {
+  width: min(100%, 457px);
+  max-width: 457px;
+  padding: 0;
+}
+
+/* ================= AUTH HEADER ================= */
+.page_login .auth-header {
+  margin-bottom: 2rem;
+  text-align: center;
+}
+
+.page_login .auth-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 9999px;
+  background: #FDECEB;
+  color: #E5382E;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 0.75rem;
+  border: 1.5px solid #FBD8D6;
+}
+
+.page_login .auth-title {
+  font-size: 3.5rem;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #0E1424;
+  margin-bottom: 0.5rem;
+}
+
+.page_login .auth-title-accent {
+  color: #E5382E;
+}
+
+.page_login .auth-sub {
+  font-size: 1.15rem;
+  color: #4A5568;
+  font-weight: 500;
+  margin-top: 0.35rem;
+}
+
+.page_login .auth-sub a {
+  color: #E5382E;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: all 0.2s ease;
+}
+
+.page_login .auth-sub a:hover {
+  color: #B81E17;
+}
+
+/* ================= FORM INPUTS ================= */
+.page_login form .form-control {
+  height: 60px;
+  font-size: 1.1rem;
+  font-weight: 500;
+  color: #0E1424;
+  border: 2px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 0 1.25rem;
+  width: 100%;
+  transition: all 0.2s ease;
+  background-color: #fff;
+}
+
+.page_login form .form-control::placeholder {
+  color: #718096;
+  font-size: 1.05rem;
+  font-weight: 400;
+}
+
+.page_login form .form-control:focus {
+  border-color: #E5382E;
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(229, 56, 46, 0.15);
+}
+
+/* ================= PASSWORD BOX & TOGGLE ================= */
+.page_login form .password_box {
+  position: relative;
+  margin-bottom: 1.25rem;
+}
+
+.page_login form .password_box input {
+  padding-right: 56px !important;
+}
+
+.page_login .btn-toggle-pwd {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 8px;
+  color: #718096;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  z-index: 5;
+  line-height: 1;
+}
+
+.page_login .btn-toggle-pwd:hover {
+  color: #E5382E;
+  background-color: rgba(229, 56, 46, 0.08);
+}
+
+.page_login .btn-toggle-pwd svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+
+/* ================= REMEMBER BOX ================= */
+.page_login form .remember_box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page_login form .remember_box input {
+  width: 18px;
+  height: 18px;
+  accent-color: #E5382E;
+  cursor: pointer;
+  margin: 0;
+}
+
+.page_login form .remember_box label {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #2D3748;
+  line-height: 1.4;
+  user-select: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+/* ================= CLOUDFLARE VERIFICATION ================= */
+.page_login .auth-verification,
+.page_login .register-verification {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  margin: 0 0 22px;
+  padding: 12px;
+  border: 1px solid #d6d6d6;
+  border-radius: 8px;
+  background: #fafafa;
+  color: #222;
+  font-size: 1rem;
+}
+
+.page_login .auth-verification input,
+.page_login .register-verification input {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: #218c50;
+  cursor: pointer;
+}
+
+.page_login .auth-verification label,
+.page_login .register-verification label {
+  flex: 1;
+  margin: 0;
+  color: #222;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.page_login .auth-verification img,
+.page_login .register-verification img {
+  flex: 0 0 84px;
+  width: 84px;
+  max-height: 40px;
+  object-fit: contain;
+}
+
+/* ================= SUBMIT BUTTON ================= */
+.page_login .btn-auth-submit {
+  background: linear-gradient(135deg, #E5382E 0%, #C9251D 100%);
+  color: #FFFFFF !important;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1rem 1.75rem;
+  border-radius: 14px;
+  border: none;
+  box-shadow: 0 4px 16px rgba(229, 56, 46, 0.35);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  margin-top: 1rem;
+  margin-bottom: 1.5rem;
+  width: 100%;
+}
+
+.page_login .btn-auth-submit:hover {
+  background: linear-gradient(135deg, #F04438 0%, #B81E17 100%);
+  box-shadow: 0 8px 24px rgba(229, 56, 46, 0.5);
+  transform: translateY(-2px);
+}
+
+.page_login .btn-auth-submit:active {
+  transform: translateY(0);
+}
+
+/* ================= NAVIGATION LINKS ================= */
+.page_login .auth-forgot-link,
+.page_login .auth-back-link,
+.page_login form .turn_back a {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #4A5568;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.page_login .auth-forgot-link:hover,
+.page_login .auth-back-link:hover,
+.page_login form .turn_back a:hover {
+  color: #FF3B30 !important;
+  text-shadow: 0 0 12px rgba(255, 59, 48, 0.7), 0 0 24px rgba(229, 56, 46, 0.45);
+  transform: translateY(-1px);
+}
+
+.page_login .auth-back-link:hover svg,
+.page_login form .turn_back a:hover svg {
+  transform: translateX(-4px);
+  transition: transform 0.2s ease;
+  color: #FF3B30 !important;
+  text-shadow: 0 0 8px rgba(255, 59, 48, 0.8);
+}
+
+/* ================= RIGHT MEDIA COLUMN ================= */
+.page_login .img_login {
+  position: relative;
+  height: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  background-color: #0E1424;
+}
+
+.page_login .img_login > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ================= MASCOT VIDEO OVERLAY (Cố định cứng vị trí khi cuộn) ================= */
+.page_login .login-mascot-box {
+  position: fixed !important;
+  bottom: 2.25rem !important;
+  right: 1.75rem !important;
+  z-index: 90 !important;
+  width: clamp(140px, 14vw, 205px);
+  background: transparent;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.08);
+  border: none;
+  pointer-events: auto;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease;
+}
+
+.page_login .login-mascot-box:hover {
+  transform: translateY(-6px) scale(1.03);
+  box-shadow: 0 22px 45px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.page_login .login-mascot-box video {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 18px;
+  object-fit: contain;
+  background: transparent;
+}
+
+@media (max-width: 991px) {
+  .page_login .login-mascot-box {
+    bottom: 1.5rem !important;
+    right: 1.5rem !important;
+    width: 135px;
+  }
+}
+
+@media (max-width: 576px) {
+  .page_login .login-mascot-box {
+    bottom: 1rem !important;
+    right: 1rem !important;
+    width: 110px;
+    border-radius: 16px;
+  }
+  .page_login .login-mascot-box video {
+    border-radius: 14px;
+  }
+}
+
+/* ================= RESPONSIVE ADJUSTMENTS ================= */
+@media (max-width: 991px) {
+  .page_login .img_login {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .page_login .auth-title {
+    font-size: 2.75rem;
+  }
+}
+
+@media (max-width: 576px) {
+  .page_login .container-fluid > .row > .col-lg-6:first-child > .h-100 {
+    min-height: 100vh;
+    padding: 24px 20px;
+  }
+  .page_login .auth-title {
+    font-size: 2.25rem;
+  }
+  .page_login .auth-sub {
+    font-size: 1rem;
+  }
+  .page_login .btn-auth-submit {
+    font-size: 1.1rem;
+    padding: 0.85rem 1.25rem;
+  }
+}
