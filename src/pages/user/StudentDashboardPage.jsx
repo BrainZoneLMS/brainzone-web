@@ -184,19 +184,6 @@ export default function StudentDashboardPage() {
                     >
                       Đọc tất cả
                     </button>
-                    <span className="text-slate-300">|</span>
-                    <button
-                      onClick={(e) => {
-                        try {
-                          (new Function('event', 'e', 'clearAllReadNotifs()')).call(e.currentTarget, e, e);
-                        } catch (err) {
-                          console.error(err);
-                        }
-                      }}
-                      className="text-slate-500 hover:text-slate-800 cursor-pointer"
-                    >
-                      Xóa đã đọc
-                    </button>
                   </div>
                 </div>
 

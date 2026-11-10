@@ -312,10 +312,6 @@
                   <button onclick="toggleNotifRead('${n.id}', event)" class="hover:text-[#E5382E] text-slate-500 cursor-pointer transition-colors" title="${n.read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}">
                     ${n.read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}
                   </button>
-                  <span class="text-slate-300">•</span>
-                  <button onclick="deleteNotif('${n.id}', event)" class="hover:text-rose-600 text-slate-500 cursor-pointer transition-colors" title="Xóa thông báo">
-                    Xóa
-                  </button>
                 </div>
               </div>
             </div>
@@ -361,10 +357,6 @@
                 <div class="flex items-center gap-3">
                   <button onclick="toggleNotifRead('${n.id}', event)" class="hover:text-[#E5382E] text-slate-500 cursor-pointer font-medium transition-colors">
                     ${n.read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}
-                  </button>
-                  <span class="text-slate-200">|</span>
-                  <button onclick="deleteNotif('${n.id}', event)" class="hover:text-rose-600 text-slate-500 cursor-pointer font-medium transition-colors">
-                    Xóa
                   </button>
                 </div>
               </div>
