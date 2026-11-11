@@ -1,12 +1,14 @@
 import { useState, useCallback } from 'react';
 import { internalController } from '../api/auth-service';
+import { notificationMetricsController } from '../api/notification-service';
 
 /**
- * Hook quản lý Giao tiếp Nội bộ & Số liệu Thống kê (UserMetricsController)
- * Base Path: /api/internal
+ * Hook quản lý Giao tiếp Nội bộ & Số liệu Thống kê (UserMetricsController & NotificationMetricsController)
+ * Base Path: /api/internal | /internal/notifications/metrics
  */
 export function useInternalMetrics() {
   const [metrics, setMetrics] = useState(null);
+  const [notificationMetrics, setNotificationMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -31,6 +33,22 @@ export function useInternalMetrics() {
   }, []);
 
   /**
+   * Lấy số liệu thống kê vận hành Notification Service
+   * GET /internal/notifications/metrics
+   */
+  const fetchNotificationMetrics = useCallback(async () => {
+    try {
+      const res = await notificationMetricsController.getMetrics();
+      const data = res?.data ?? res;
+      setNotificationMetrics(data);
+      return data;
+    } catch (err) {
+      console.warn('Notification metrics API currently not responding:', err);
+      return null;
+    }
+  }, []);
+
+  /**
    * Lấy thông tin user nội bộ
    */
   const fetchInternalUser = async (userId) => {
@@ -48,9 +66,11 @@ export function useInternalMetrics() {
 
   return {
     metrics,
+    notificationMetrics,
     loading,
     error,
     fetchMetrics,
+    fetchNotificationMetrics,
     fetchInternalUser
   };
 }

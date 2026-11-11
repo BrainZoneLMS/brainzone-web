@@ -109,7 +109,13 @@
       } else if (tabId === 'users') {
         renderUsers();
       } else if (tabId === 'audit') {
-        renderAudit();
+        if (window.__reactAuditManaged) {
+          if (typeof window.__onReactAuditTabOpen === 'function') {
+            window.__onReactAuditTabOpen();
+          }
+        } else {
+          renderAudit();
+        }
       } else if (tabId === 'dashboard') {
         setTimeout(initGrowthChart, 50);
       } else if (tabId === 'services') {
@@ -951,6 +957,7 @@
     }
 
     function renderUsers() {
+      if (window.__reactUsersManaged) return;
       const rows = Array.from(document.querySelectorAll('#userTableBody .user-row'));
       const searchLower = userState.search.toLowerCase();
 
@@ -1031,6 +1038,7 @@
     }
 
     function renderAudit() {
+      if (window.__reactAuditManaged) return;
       const rows = Array.from(document.querySelectorAll('#auditTableBody .audit-row'));
       const searchLower = auditState.search.toLowerCase();
 
@@ -1190,7 +1198,7 @@
         return;
       }
 
-      let html = `<div class="p-2 text-[10px] uppercase font-mono tracking-wider text-[#6E6E7A] bg-[#F8FAFC] border-b border-[#ECECF1] flex justify-between items-center">
+      let html = `<div class="p-2 text-[11px] uppercase font-mono tracking-wider text-[#6E6E7A] bg-[#F8FAFC] border-b border-[#ECECF1] flex justify-between items-center">
         <span>Tìm thấy ${results.length} kết quả phù hợp</span>
         <span>Nhấp để điều hướng</span>
       </div>
@@ -1199,7 +1207,7 @@
       results.slice(0, 10).forEach(res => {
         html += `
           <div onclick="selectGlobalSearchResult('${res.tab}')" class="p-3 hover:bg-slate-50 cursor-pointer transition-colors flex items-start gap-3">
-            <span class="badge ${res.badge} shrink-0 mt-0.5 text-[10px]">${res.type}</span>
+            <span class="badge ${res.badge} shrink-0 mt-0.5 text-[11px]">${res.type}</span>
             <div class="min-w-0 flex-1">
               <div class="font-bold text-xs text-[#0E1424] truncate">${res.title}</div>
               <div class="text-[11px] text-[#6E6E7A] truncate">${res.sub}</div>
@@ -1247,7 +1255,9 @@
       renderAudit();
 
       // Initialize admin notification alerts
-      renderAdminNotificationsDropdown();
+      if (!window.__reactNotificationsManaged) {
+        renderAdminNotificationsDropdown();
+      }
 
       // Close global search & dropdowns when clicking outside
       document.addEventListener('click', (e) => {
@@ -1262,10 +1272,12 @@
           if (roleMenu) roleMenu.classList.add('hidden');
         }
 
-        const notifContainer = document.getElementById('notifCenterContainer');
-        if (notifContainer && !notifContainer.contains(e.target)) {
-          const notifMenu = document.getElementById('notifDropdown');
-          if (notifMenu) notifMenu.classList.add('hidden');
+        if (!window.__reactNotificationsManaged) {
+          const notifContainer = document.getElementById('notifCenterContainer');
+          if (notifContainer && !notifContainer.contains(e.target)) {
+            const notifMenu = document.getElementById('notifDropdown');
+            if (notifMenu) notifMenu.classList.add('hidden');
+          }
         }
       });
     }
@@ -1286,6 +1298,7 @@
 
     // Toggle Notification Dropdown
     function toggleNotificationDropdown() {
+      if (window.__reactNotificationsManaged) return;
       const menu = document.getElementById('notifDropdown');
       if (menu) {
         menu.classList.toggle('hidden');
@@ -1378,6 +1391,7 @@
     let currentAdminNotifSearch = '';
 
     function renderAdminNotificationsDropdown() {
+      if (window.__reactNotificationsManaged) return;
       const container = document.getElementById('adminNotifDropdownList');
       const badgeBell = document.getElementById('notifBellBadge');
       const badgeDropdown = document.getElementById('notifDropdownBadge');
@@ -1420,7 +1434,7 @@
               ${!item.read ? '<span class="w-2 h-2 rounded-full bg-[#E5382E] shrink-0" title="Chưa đọc"></span>' : ''}
             </div>
             <div class="text-[11px] text-[#6E6E7A] mt-0.5 line-clamp-2 leading-relaxed">${item.desc}</div>
-            <div class="text-[10px] text-[#A6A6B0] font-mono mt-1 flex items-center gap-1.5">
+            <div class="text-[11px] text-[#A6A6B0] font-mono mt-1 flex items-center gap-1.5">
               <span>${item.time}</span>
               <span>&bull;</span>
               <span class="text-[#E5382E] font-semibold">${item.ref}</span>
@@ -1433,6 +1447,7 @@
     }
 
     function openAdminNotificationsModal() {
+      if (window.__reactNotificationsManaged) return;
       const menu = document.getElementById('notifDropdown');
       if (menu) menu.classList.add('hidden');
       renderAdminNotificationsModal();
@@ -1449,9 +1464,9 @@
       if (unreadBadge) {
         unreadBadge.innerText = `${totalUnread} chưa đọc`;
         if (totalUnread === 0) {
-          unreadBadge.className = 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-mono font-bold';
+          unreadBadge.className = 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-mono font-bold';
         } else {
-          unreadBadge.className = 'px-2 py-0.5 rounded-full bg-[#E5382E] text-white text-[10px] font-mono font-bold';
+          unreadBadge.className = 'px-2 py-0.5 rounded-full bg-[#E5382E] text-white text-[11px] font-mono font-bold';
         }
       }
 
@@ -1504,8 +1519,8 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-sm text-[#0E1424] group-hover:text-[#E5382E] transition-colors">${item.title}</span>
-                <span class="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-slate-100 text-slate-700">${item.ref}</span>
-                ${!item.read ? '<span class="px-1.5 py-0.5 text-[9px] font-bold rounded-md bg-[#E5382E] text-white">Chưa đọc</span>' : '<span class="px-1.5 py-0.5 text-[9px] font-medium rounded-md bg-slate-100 text-slate-500">Đã xem</span>'}
+                <span class="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-slate-100 text-slate-700">${item.ref}</span>
+                ${!item.read ? '<span class="px-1.5 py-0.5 text-[11px] font-bold rounded-md bg-[#E5382E] text-white">Chưa đọc</span>' : '<span class="px-1.5 py-0.5 text-[11px] font-medium rounded-md bg-slate-100 text-slate-500">Đã xem</span>'}
               </div>
               <p class="text-xs text-[#6E6E7A] mt-1 leading-relaxed">${item.desc}</p>
               <div class="flex items-center gap-3 text-[11px] text-[#A6A6B0] mt-1.5 font-mono">
@@ -1962,13 +1977,13 @@
         <tr class="hover:bg-[#FDFDFE] transition-colors">
           <td class="py-2.5 px-4 font-semibold text-[#0E1424]">
             <div class="flex items-center gap-2">
-              <span class="font-mono text-[10px] text-[#6E6E7A] bg-[#F4F4F6] px-1.5 py-0.5 rounded">${crs.id}</span>
+              <span class="font-mono text-[11px] text-[#6E6E7A] bg-[#F4F4F6] px-1.5 py-0.5 rounded">${crs.id}</span>
               <span class="line-clamp-1 max-w-xs">${crs.title}</span>
             </div>
           </td>
           <td class="py-2.5 px-4 text-[#3F3F49] whitespace-nowrap">${crs.author}</td>
           <td class="py-2.5 px-4 text-[#6E6E7A] whitespace-nowrap">
-            <span class="badge badge-navy text-[10px] font-mono mr-1">${crs.level}</span>
+            <span class="badge badge-navy text-[11px] font-mono mr-1">${crs.level}</span>
             <span>${crs.lessons} bài</span>
           </td>
           <td class="py-2.5 px-4 font-mono font-bold text-[#0E1424] whitespace-nowrap">${crs.students}</td>
@@ -2374,6 +2389,9 @@
     }
 
     function exportAuditLogsCSV() {
+      if (typeof window.__exportReactAuditLogsCSV === 'function') {
+        return window.__exportReactAuditLogsCSV();
+      }
       const rows = document.querySelectorAll('#auditTableBody .audit-row');
       let csvContent = '\uFEFF"Mã Trace","Thời Gian","Tác Nhân","Hành Động","Nội Dung Chi Tiết","Địa Chỉ IP","Trạng Thái"\n';
 

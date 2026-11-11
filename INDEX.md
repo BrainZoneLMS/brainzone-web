@@ -26,9 +26,9 @@ npm run preview    # Xem trước bản đóng gói
 | `/` | [`HomePage.jsx`](./src/pages/common/HomePage.jsx) | Public | Trang chủ, banner tìm kiếm, danh mục khóa học, giảng viên |
 | `/course-detail` | [`CourseDetailPage.jsx`](./src/pages/common/CourseDetailPage.jsx) | Public | Xem chi tiết khóa học, đề cương học thử, nhận xét học viên |
 | `/certificate-verify` | [`CertificateVerifyPage.jsx`](./src/pages/common/CertificateVerifyPage.jsx) | Public | Cổng kiểm tra tính hợp lệ chữ ký mật mã Ed25519 |
-| `/login` | [`LoginPage.jsx`](./src/pages/user/LoginPage.jsx) | Khách | Đăng nhập (Fix cứng vị trí mascot video bên phải) |
-| `/register` | [`RegisterPage.jsx`](./src/pages/user/RegisterPage.jsx) | Khách | Đăng ký tài khoản học viên mới |
-| `/forgot-password` | [`ForgotPasswordPage.jsx`](./src/pages/user/ForgotPasswordPage.jsx) | Khách | Yêu cầu khôi phục mật khẩu qua email |
+| `/login` | [`LoginPage.jsx`](./src/pages/common/LoginPage.jsx) | Khách | Đăng nhập (Fix cứng vị trí mascot video bên phải) |
+| `/register` | [`RegisterPage.jsx`](./src/pages/common/RegisterPage.jsx) | Khách | Đăng ký tài khoản học viên mới |
+| `/forgot-password` | [`ForgotPasswordPage.jsx`](./src/pages/common/ForgotPasswordPage.jsx) | Khách | Yêu cầu khôi phục mật khẩu qua email |
 | `/student-dashboard` | [`StudentDashboardPage.jsx`](./src/pages/user/StudentDashboardPage.jsx) | `ROLE_STUDENT` | Góc học tập: Khóa học của tôi, kho chứng chỉ, ghi chú |
 | `/learn-player` | [`LearnPlayerPage.jsx`](./src/pages/user/LearnPlayerPage.jsx) | `ROLE_STUDENT` | Phòng phát video bài giảng VOD, đề cương, ghi chú mốc video |
 | `/quiz-room` | [`QuizRoomPage.jsx`](./src/pages/user/QuizRoomPage.jsx) | `ROLE_STUDENT` | Phòng thi trắc nghiệm bấm giờ lấy chứng chỉ |

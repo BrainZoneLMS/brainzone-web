@@ -212,7 +212,12 @@ export const auditLogController = {
    * @returns {Promise<any>} ApiResponse<PageResponse<AuditLogResponse>>
    */
   getAuditLogs: (params = {}) => {
-    return axiosClientApi.get('/api/v1/admin/audit-logs', { params });
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(
+        ([, value]) => value !== undefined && value !== null && value !== '' && value !== 'ALL'
+      )
+    );
+    return axiosClientApi.get('/api/v1/admin/audit-logs', { params: cleanParams });
   },
 
   /**

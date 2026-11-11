@@ -3,9 +3,9 @@ import {
   courseService,
   enrollmentService,
   assessmentService,
-  notificationService,
   communityService
 } from '../api';
+export { useNotifications } from './useNotifications';
 
 /**
  * Hook cho Course Service (Chưa có API chính thức - Được comment chờ bổ sung)
@@ -75,26 +75,9 @@ export function useAssessment() {
 }
 
 /**
- * Hook cho Notification Service (Chưa có API chính thức - Được comment chờ bổ sung)
+ * Hook cho Notification Service đã được chuyển sang src/hooks/useNotifications.js
+ * Giữ re-export ở đầu file để tương thích ngược.
  */
-export function useNotifications() {
-  const [notifications, setNotifications] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  const fetchNotifications = async () => {
-    setLoading(true);
-    try {
-      // TODO: Bỏ comment khi Notification Service triển khai
-      // const res = await notificationService.getNotifications();
-      // setNotifications(res?.data || res);
-      console.info('Notification Service API chưa có tài liệu đặc tả');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return { notifications, loading, fetchNotifications };
-}
 
 /**
  * Hook cho Community Service (Chưa có API chính thức - Được comment chờ bổ sung)

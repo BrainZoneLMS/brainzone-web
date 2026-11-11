@@ -1,5 +1,7 @@
 import { useState, useCallback } from 'react';
-import { adminController } from '../api/auth-service';
+import { adminController, authController } from '../api/auth-service';
+
+const getEntityId = (user) => user?.userId ?? user?.id;
 
 /**
  * Hook quản lý Quản trị Người dùng & Phân quyền (AdminController)
@@ -19,17 +21,55 @@ export function useAdminUsers() {
       setLoading(true);
       setError(null);
       const res = await adminController.getUsers(params);
-      const data = res?.data || res;
-      setUsers(Array.isArray(data) ? data : data?.content || []);
+      const data = res?.data ?? res;
+      const list = Array.isArray(data) ? data : data?.content || [];
+      setUsers(list);
       return data;
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Không thể tải danh sách người dùng';
+      const msg = err?.response?.data?.message || err?.message || 'Không thể tải danh sách người dùng';
       setError(msg);
       throw err;
     } finally {
       setLoading(false);
     }
   }, []);
+
+  /**
+   * Tạo người dùng mới qua AuthController (/api/v1/auth/register)
+   * và cấp vai trò nếu khác mặc định ROLE_STUDENT
+   */
+  const createUser = async ({ fullName, email, password, roles = ['ROLE_STUDENT'] }) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await authController.register({
+        fullName,
+        email,
+        password,
+        confirmPassword: password
+      });
+      const created = res?.data ?? res;
+      const newUserId = created?.userId ?? created?.id;
+
+      let roleWarning = null;
+      if (newUserId && Array.isArray(roles) && roles.length > 0 && !(roles.length === 1 && roles[0] === 'ROLE_STUDENT')) {
+        try {
+          await adminController.updateUserRoles(newUserId, { roles });
+        } catch (roleErr) {
+          roleWarning = roleErr?.response?.data?.message || 'Đã tạo tài khoản nhưng chưa cập nhật được vai trò.';
+        }
+      }
+
+      await fetchUsers();
+      return { created, roleWarning };
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Tạo tài khoản thất bại';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
 
   /**
    * Cấp phát / thay đổi quyền hạn (vai trò) người dùng
@@ -41,9 +81,9 @@ export function useAdminUsers() {
       setError(null);
       await adminController.updateUserRoles(userId, { roles });
       // Cập nhật state local
-      setUsers(prev => prev.map(u => u.userId === userId ? { ...u, roles } : u));
+      setUsers(prev => prev.map(u => getEntityId(u) === userId ? { ...u, roles } : u));
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Cập nhật vai trò thất bại';
+      const msg = err?.response?.data?.message || err?.message || 'Cập nhật vai trò thất bại';
       setError(msg);
       throw err;
     } finally {
@@ -61,9 +101,9 @@ export function useAdminUsers() {
       setError(null);
       await adminController.updateUserStatus(userId, { status, reason });
       // Cập nhật state local
-      setUsers(prev => prev.map(u => u.userId === userId ? { ...u, status } : u));
+      setUsers(prev => prev.map(u => getEntityId(u) === userId ? { ...u, status } : u));
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Cập nhật trạng thái thất bại';
+      const msg = err?.response?.data?.message || err?.message || 'Cập nhật trạng thái thất bại';
       setError(msg);
       throw err;
     } finally {
@@ -80,9 +120,9 @@ export function useAdminUsers() {
       setLoading(true);
       setError(null);
       await adminController.deleteUser(userId);
-      setUsers(prev => prev.filter(u => u.userId !== userId));
+      setUsers(prev => prev.filter(u => getEntityId(u) !== userId));
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Xóa người dùng thất bại';
+      const msg = err?.response?.data?.message || err?.message || 'Xóa người dùng thất bại';
       setError(msg);
       throw err;
     } finally {
@@ -95,6 +135,7 @@ export function useAdminUsers() {
     loading,
     error,
     fetchUsers,
+    createUser,
     updateUserRoles,
     updateUserStatus,
     deleteUser

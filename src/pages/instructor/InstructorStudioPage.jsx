@@ -1,9 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/instructor-studio.css';
 import { useAuth, useCourses, useCommunity } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import ProfileModal from '../../components/common/ProfileModal';
+import NotificationCenter from '../../components/common/NotificationCenter';
+import RoleSwitcher from '../../components/common/RoleSwitcher';
+import {
+  extractRolesFromToken,
+  getRoleRedirectPath,
+  hasRequiredRole,
+  SYSTEM_ROLES,
+} from '../../utils/roleRouting';
 
 export default function InstructorStudioPage() {
   const navigate = useNavigate();
@@ -13,7 +21,8 @@ export default function InstructorStudioPage() {
   const { courses } = useCourses();
   // TODO: Gọi courseService.createCourse() / updateCourse() cho Studio giảng viên khi API sẵn sàng
 
-  // Bắt buộc xác thực & Phân quyền ROLE_INSTRUCTOR / ROLE_ADMIN
+  // Bắt buộc xác thực & Phân quyền ROLE_INSTRUCTOR (đọc trực tiếp từ JWT token)
+  const hasFetchedRef = useRef(false);
   useEffect(() => {
     const token = tokenStorage.getAccessToken();
     if (!token) {
@@ -23,16 +32,19 @@ export default function InstructorStudioPage() {
       navigate('/login', { replace: true });
       return;
     }
-    const currentRoles = user?.roles || tokenStorage.getCurrentUser()?.roles || [];
-    if (currentRoles.length > 0 && !currentRoles.includes('ROLE_INSTRUCTOR') && !currentRoles.includes('ROLE_ADMIN')) {
+    const currentRoles = extractRolesFromToken(token, user || tokenStorage.getCurrentUser());
+    if (currentRoles.length > 0 && !hasRequiredRole(currentRoles, [SYSTEM_ROLES.INSTRUCTOR])) {
       if (window.showToast) {
         window.showToast('Từ chối quyền hạn', 'Tài khoản của bạn không có vai trò Giảng viên (ROLE_INSTRUCTOR).', 'error');
       }
-      navigate('/student-dashboard', { replace: true });
+      navigate(getRoleRedirectPath(currentRoles), { replace: true });
       return;
     }
-    fetchMe();
-  }, [user, fetchMe, navigate]);
+    if (!hasFetchedRef.current) {
+      hasFetchedRef.current = true;
+      fetchMe();
+    }
+  }, [fetchMe, navigate]);
 
   const instructorName = user?.fullName || 'Giảng viên';
   const instructorEmail = user?.email || 'instructor@brainzone.vn';
@@ -99,11 +111,11 @@ export default function InstructorStudioPage() {
         <button id="courseDropdownBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleCourseDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn group flex items-center gap-1.5 p-1 sm:px-2 sm:py-1 rounded-xl border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer text-left max-w-[190px] sm:max-w-[260px] lg:max-w-[320px] shrink" title="Bấm để chuyển đổi khóa học đang thiết kế">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span id="headerCourseCode" className="text-[10px] font-mono font-bold text-[#6E6E7A]">#CRS-8821</span>
-              <span id="courseStatusBadge" className="badge badge-green font-mono text-[9px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
+              <span id="headerCourseCode" className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-8821</span>
+              <span id="courseStatusBadge" className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
             </div>
             <div className="flex items-center gap-1 mt-0.5">
-              <h1 id="currentCourseTitleDisplay" className="text-xs sm:text-sm font-bold text-[#0E1424] truncate tracking-tight group-hover:text-[#E5382E] transition-colors max-w-[140px] sm:max-w-[200px] lg:max-w-[260px]">
+              <h1 id="currentCourseTitleDisplay" className="text-sm font-bold text-[#0E1424] truncate tracking-tight group-hover:text-[#E5382E] transition-colors max-w-[140px] sm:max-w-[200px] lg:max-w-[260px]">
                 Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
               </h1>
               <span id="courseDropdownArrow" className="material-symbols-outlined text-base text-[#6E6E7A] group-hover:text-[#0E1424] transition-transform duration-200 shrink-0">expand_more</span>
@@ -119,7 +131,7 @@ export default function InstructorStudioPage() {
               <span className="material-symbols-outlined text-sm text-[#E5382E]">history</span>
               <span className="text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">3 Thiết kế mới nhất</span>
             </div>
-            <span className="badge badge-amber font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-none">Gần đây</span>
+            <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-none">Gần đây</span>
           </div>
 
           {/* 3 Latest Designs List (Dynamic from JS) */}
@@ -128,9 +140,9 @@ export default function InstructorStudioPage() {
             <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-8821')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-[#FDECEB]/70 border border-[#FBD8D6] hover:bg-[#FDECEB] transition-all cursor-pointer flex items-center justify-between gap-3 group">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold text-[#E5382E]">#CRS-8821</span>
-                  <span className="badge badge-green font-mono text-[9px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
-                  <span className="text-[10px] text-[#6E6E7A] font-medium">Vừa chỉnh sửa</span>
+                  <span className="text-[11px] font-mono font-bold text-[#E5382E]">#CRS-8821</span>
+                  <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
+                  <span className="text-[11px] text-[#6E6E7A] font-medium">Vừa chỉnh sửa</span>
                 </div>
                 <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
                   Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
@@ -143,9 +155,9 @@ export default function InstructorStudioPage() {
             <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-2048')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-white border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer flex items-center justify-between gap-3 group">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold text-[#6E6E7A]">#CRS-2048</span>
-                  <span className="badge badge-amber font-mono text-[9px] font-bold px-1.5 py-0.2 rounded-none">NHÁP v0.4</span>
-                  <span className="text-[10px] text-[#6E6E7A] font-medium">2 giờ trước</span>
+                  <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-2048</span>
+                  <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">NHÁP v0.4</span>
+                  <span className="text-[11px] text-[#6E6E7A] font-medium">2 giờ trước</span>
                 </div>
                 <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
                   Lập Trình Go &amp; Distributed Systems Core
@@ -158,9 +170,9 @@ export default function InstructorStudioPage() {
             <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-1002')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-white border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer flex items-center justify-between gap-3 group">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold text-[#6E6E7A]">#CRS-1002</span>
-                  <span className="badge badge-green font-mono text-[9px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
-                  <span className="text-[10px] text-[#6E6E7A] font-medium">Hôm qua</span>
+                  <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-1002</span>
+                  <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
+                  <span className="text-[11px] text-[#6E6E7A] font-medium">Hôm qua</span>
                 </div>
                 <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
                   Hướng Dẫn Docker &amp; K8s Từ Cơ Bản Đến Nâng Cao
@@ -203,88 +215,31 @@ export default function InstructorStudioPage() {
       </button>
 
       {/* Dynamic Action Button: Submit for Review */}
-      <button id="btnSubmitReview" onClick={(e) => { try { (new Function('event', 'e', "handleSubmitReviewClick()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-[11px] sm:text-[13px] shadow-xs flex items-center gap-1 cursor-pointer transition-all">
+      <button id="btnSubmitReview" onClick={(e) => { try { (new Function('event', 'e', "handleSubmitReviewClick()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-xs flex items-center gap-1 cursor-pointer transition-all">
         <span className="material-symbols-outlined text-base">send</span>
         <span id="btnSubmitReviewText" className="hidden sm:inline">Gửi Duyệt</span>
         <span className="sm:hidden">Gửi Duyệt</span>
       </button>
 
-      {/* Notification Bell */}
-      <div className="relative" id="notifCenterContainer">
-        <button id="notifBellBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleNotificationDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn relative p-2 sm:p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center" title="Trung tâm thông báo">
-          <span className="material-symbols-outlined text-xl text-[#6E6E7A]">notifications</span>
-          <span className="notif-badge-count absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 bg-[#E5382E] text-white text-[10px] font-bold rounded-full flex items-center justify-center font-mono border-2 border-white">
-            3
-          </span>
-        </button>
-
-        {/* Notification Dropdown Popover */}
-        <div id="notifDropdown" className="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#ECECF1] rounded-2xl shadow-2xl p-4 z-50 text-xs animate-pop-in space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#ECECF1]">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[#E5382E] text-base">notifications_active</span>
-              <span className="font-bold text-sm text-[#0E1424]">Thông Báo Cá Nhân</span>
-            </div>
-            <div className="flex items-center gap-2 text-[11px]">
-              <button onClick={(e) => { try { (new Function('event', 'e', "markAllNotifsAsRead()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#E5382E] hover:underline font-semibold cursor-pointer">
-                Đọc tất cả
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 pb-1" id="notifTabs">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchNotifTab('all')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="all" className="notif-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[#E5382E] text-white transition-colors cursor-pointer">Tất cả</button>
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchNotifTab('unread')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="unread" className="notif-tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-[#6E6E7A] hover:text-[#17171C] transition-colors cursor-pointer border border-[#ECECF1]">Chưa đọc</button>
-          </div>
-
-          <div id="notifListContainer" className="space-y-2 max-h-72 overflow-y-auto custom-scrollbar pr-0.5"></div>
-
-          <div className="pt-2 border-t border-[#ECECF1]">
-            <button onClick={(e) => { try { (new Function('event', 'e', "openAllNotificationsModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn w-full py-2.5 px-3 rounded-xl bg-white hover:bg-[#FDECEB] text-[#17171C] hover:text-[#E5382E] font-bold text-xs transition-colors flex items-center justify-center gap-1.5 border border-[#ECECF1] hover:border-[#FBD8D6] cursor-pointer">
-              <span>Xem chi tiết</span>
-              <span className="material-symbols-outlined text-base">arrow_forward</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Notification Bell (Notification Service) */}
+      <NotificationCenter
+        variant="default"
+        buttonClassName="tactile-btn relative p-2 sm:p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
+        iconClassName="text-xl text-[#6E6E7A]"
+        badgeSizeClassName="min-w-[17px] h-[17px] text-[10px]"
+      />
 
       {/* Role Switcher */}
-      <div className="relative" id="roleSwitcherContainer">
-        <button id="roleSwitcherBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleRoleDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer">
-          <span className="material-symbols-outlined text-base text-[#E5382E]">manage_accounts</span>
-          <span className="hidden md:inline">Giảng viên</span>
-          <span className="material-symbols-outlined text-sm text-[#6E6E7A]">expand_more</span>
-        </button>
-        <div id="roleSwitcherMenu" className="hidden absolute right-0 mt-2 w-64 bg-white border border-[#ECECF1] rounded-2xl shadow-xl p-2 z-50 text-xs">
-          <div className="px-2.5 py-1 text-[10px] text-[#6E6E7A] uppercase tracking-wider border-b border-slate-100 mb-1 font-bold">
-            Chuyển đổi phân hệ làm việc
-          </div>
-          <a href="index.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors mb-1 font-medium">
-            <span className="material-symbols-outlined text-sm text-[#6E6E7A]">person_outline</span>
-            <span>Khách vãng lai &amp; Khám phá</span>
-          </a>
-          <a href="student-dashboard.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors mb-1 font-medium">
-            <span className="material-symbols-outlined text-sm text-blue-600">school</span>
-            <span>Dashboard Sinh viên</span>
-          </a>
-          <a href="admin-console.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors font-medium">
-            <span className="material-symbols-outlined text-sm text-amber-600">admin_panel_settings</span>
-            <span>Trung tâm Quản trị viên</span>
-          </a>
-          <div className="border-t border-slate-100 mt-1 pt-1">
-            <button
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-              className="w-full flex items-center gap-2.5 p-2 rounded-xl text-rose-600 hover:bg-rose-50 font-bold transition-colors cursor-pointer text-xs"
-            >
-              <span className="material-symbols-outlined text-sm">logout</span>
-              <span>Đăng xuất Giảng viên</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <RoleSwitcher
+        currentRole={SYSTEM_ROLES.INSTRUCTOR}
+        buttonLabel="Giảng viên"
+        buttonClassName="tactile-btn flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer"
+        onLogout={() => {
+          logout();
+          navigate('/login');
+        }}
+        logoutLabel="Đăng xuất Giảng viên"
+      />
 
       {/* User Profile Button (Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật) */}
       <button
@@ -300,8 +255,8 @@ export default function InstructorStudioPage() {
           {instructorInitials}
         </div>
         <div className="hidden sm:flex flex-col text-left min-w-0">
-          <span className="text-xs sm:text-sm font-bold text-[#0E1424] truncate leading-tight">{instructorName}</span>
-          <span className="text-[10px] text-[#6E6E7A] font-medium leading-none">{instructorCode}</span>
+          <span className="text-sm font-bold text-[#0E1424] truncate leading-tight">{instructorName}</span>
+          <span className="text-[11px] text-[#6E6E7A] font-medium leading-none">{instructorCode}</span>
         </div>
       </button>
 
@@ -331,9 +286,9 @@ export default function InstructorStudioPage() {
           {instructorInitials}
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-bold text-[#0E1424] truncate">{instructorName}</div>
-          <div className="text-[11px] text-[#6E6E7A] truncate">{instructorBio}</div>
-          <div className="text-[10px] text-[#A6A6B0] font-mono truncate">{instructorCode} • {instructorEmail}</div>
+          <div className="text-lg font-bold text-[#0E1424] truncate">{instructorName}</div>
+          <div className="text-[12px] text-[#6E6E7A] truncate">{instructorBio}</div>
+          <div className="text-[11px] text-[#A6A6B0] font-mono truncate">{instructorCode} • {instructorEmail}</div>
         </div>
       </div>
       <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" title="Đóng menu">
@@ -344,16 +299,16 @@ export default function InstructorStudioPage() {
     {/* 2. Navigation Tabs Nghiệp Vụ */}
     
     <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto custom-scrollbar">
-        <div className="px-2.5 pb-1 text-[10px] font-bold text-[#6E6E7A] uppercase tracking-wider">Tổng quan &amp; Điều hành</div>
+        <div className="px-2.5 pb-1 text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Tổng quan &amp; Điều hành</div>
         
         {/* Tab 0: TRANG CHỦ & THÔNG TIN ƯU TIÊN (Active by default) */}
         <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('home')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavHome" className="w-full text-left px-3.5 py-2.5 text-xs font-bold rounded-xl text-white bg-[#A8241D] border border-[#A8241D] transition-all flex items-center gap-2.5 cursor-pointer shadow-2xs relative">
           <span className="material-symbols-outlined text-lg">dashboard</span>
           <span className="flex-1">Trang Chủ &amp; Ưu Tiên</span>
-          <span className="badge badge-red font-mono text-[9px] font-bold px-1.5 py-0.2">3 GẤP</span>
+          <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">3 GẤP</span>
         </button>
 
-        <div className="px-2.5 pt-2 pb-1 text-[10px] font-bold text-[#6E6E7A] uppercase tracking-wider">Nghiệp vụ giảng dạy</div>
+        <div className="px-2.5 pt-2 pb-1 text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Nghiệp vụ giảng dạy</div>
 
         <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('curriculum')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavCurriculum" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer relative">
           <span className="material-symbols-outlined text-lg">account_tree</span>
@@ -373,7 +328,7 @@ export default function InstructorStudioPage() {
         <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavQa" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer relative">
           <span className="material-symbols-outlined text-lg">question_answer</span>
           <span className="flex-1">Hỏi Đáp Học Viên</span>
-          <span id="qaUnreadBadge" className="px-1.5 py-0.5 rounded-full bg-[#E5382E] text-white text-[10px] font-bold font-mono">3</span>
+          <span id="qaUnreadBadge" className="px-1.5 py-0.5 rounded-full bg-[#E5382E] text-white text-xs font-bold font-mono">3</span>
         </button>
 
         <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('announcements')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavAnnouncements" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer">
@@ -393,7 +348,7 @@ export default function InstructorStudioPage() {
         <span className="material-symbols-outlined text-base">arrow_back</span>
         <span className="font-medium">Về trang chủ</span>
       </a>
-      <span className="text-[10px] text-[#A6A6B0] font-mono">v1.2 Studio</span>
+      <span className="text-[11px] text-[#A6A6B0] font-mono">v1.2 Studio</span>
     </div>
   </aside>
 
@@ -407,7 +362,7 @@ export default function InstructorStudioPage() {
       <div className="sm:hidden px-4 pt-3 pb-2 border-b border-[#ECECF1] bg-white">
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono font-bold text-[#6E6E7A]">#CRS-8821</span>
-          <span className="badge badge-green font-mono text-[9px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
+          <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
         </div>
         <div className="text-sm font-bold text-[#0E1424] truncate">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
       </div>
@@ -473,13 +428,13 @@ export default function InstructorStudioPage() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-mono font-bold text-[#6E6E7A]">#INS-8821</span>
-                <span className="badge badge-green font-mono text-[10px] font-bold px-2 py-0.5">TRỰC TUYẾN</span>
-                <span className="badge badge-amber font-mono text-[10px] font-bold px-2 py-0.5">3 VIỆC GẤP</span>
+                <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">TRỰC TUYẾN</span>
+                <span className="badge badge-amber font-mono text-[11px] font-bold px-2 py-0.5">3 VIỆC GẤP</span>
               </div>
               <h1 className="text-lg sm:text-xl font-extrabold text-[#0E1424] tracking-tight mt-0.5">
                 Trang Chủ Giảng Viên • Tổng Quan Ưu Tiên
               </h1>
-              <p className="text-xs text-[#6E6E7A] mt-0.5">
+              <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
                 Theo dõi tiến độ khóa học, xử lý các phản hồi khẩn cấp và kiểm soát bản nháp song song v1.3.
               </p>
             </div>
@@ -508,10 +463,10 @@ export default function InstructorStudioPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono text-[10px] font-bold px-2.5 py-0.5">TRỌNG TÂM QUẢN TRỊ</span>
+                    <span className="badge badge-amber font-mono text-[11px] font-bold px-2.5 py-0.5">TRỌNG TÂM QUẢN TRỊ</span>
                     <span className="text-[11px] font-bold text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-full">Bản nháp v1.3</span>
                   </div>
-                  <h2 className="text-base sm:text-lg font-bold text-[#0E1424] mt-1 tracking-tight">
+                  <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] mt-1 tracking-tight">
                     Kiểm Soát Phiên Bản Khóa Học &amp; Xuất Bản
                   </h2>
                 </div>
@@ -558,7 +513,7 @@ export default function InstructorStudioPage() {
                     <span className="material-symbols-outlined text-xl">priority_high</span>
                   </div>
                   <div>
-                    <h3 className="text-sm sm:text-base font-bold text-[#0E1424]">Cần Giảng Viên Xử Lý Gấp</h3>
+                    <h3 className="text-base font-bold text-[#0E1424]">Cần Giảng Viên Xử Lý Gấp</h3>
                     <span className="text-xs text-[#6E6E7A]">3 công việc ưu tiên cần phản hồi</span>
                   </div>
                 </div>
@@ -577,7 +532,7 @@ export default function InstructorStudioPage() {
                       <div className="text-[11px] text-[#6E6E7A]">Bài 3.2: Kiến trúc Microservices phân tán</div>
                     </div>
                   </div>
-                  <span className="badge badge-red font-mono text-[10px] font-bold px-2 py-0.5">24h</span>
+                  <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">24h</span>
                 </div>
 
                 {/* Action 2 */}
@@ -591,7 +546,7 @@ export default function InstructorStudioPage() {
                       <div className="text-[11px] text-[#6E6E7A]">Học viên Lê Quốc Bảo phúc khảo câu 14</div>
                     </div>
                   </div>
-                  <span className="badge badge-blue font-mono text-[10px] font-bold px-2 py-0.5">Chấm bài</span>
+                  <span className="badge badge-blue font-mono text-[11px] font-bold px-2 py-0.5">Chấm bài</span>
                 </div>
 
                 {/* Action 3 */}
@@ -605,7 +560,7 @@ export default function InstructorStudioPage() {
                       <div className="text-[11px] text-[#6E6E7A]">Bổ sung file lab-14-debezium.zip</div>
                     </div>
                   </div>
-                  <span className="badge badge-amber font-mono text-[10px] font-bold px-2 py-0.5">Tải file</span>
+                  <span className="badge badge-amber font-mono text-[11px] font-bold px-2 py-0.5">Tải file</span>
                 </div>
               </div>
             </div>
@@ -677,7 +632,7 @@ export default function InstructorStudioPage() {
             <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#E5382E] text-xl">event_upcoming</span>
-                <h3 className="text-sm sm:text-base font-bold text-[#0E1424]">Lịch Trình Ưu Tiên Trong Tuần</h3>
+                <h3 className="text-base font-bold text-[#0E1424]">Lịch Trình Ưu Tiên Trong Tuần</h3>
               </div>
               <span className="text-xs font-semibold text-[#6E6E7A]">Tuần 42 • Tháng 10</span>
             </div>
@@ -689,7 +644,7 @@ export default function InstructorStudioPage() {
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-amber-950 flex items-center justify-between">
                     <span className="text-xs">Hạn chót gửi duyệt bản nháp v1.3</span>
-                    <span className="badge badge-amber text-[10px] font-bold px-2 py-0.5">Còn 2 ngày</span>
+                    <span className="badge badge-amber text-[11px] font-bold px-2 py-0.5">Còn 2 ngày</span>
                   </div>
                   <p className="text-[#6E6E7A] text-[11px] mt-0.5">Hoàn thiện video bài giảng 3.3 và gửi Ban Quản trị phê duyệt trước khi lên lịch phát hành chính thức.</p>
                 </div>
@@ -701,7 +656,7 @@ export default function InstructorStudioPage() {
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-[#0E1424] flex items-center justify-between">
                     <span className="text-xs">Buổi Livestream Q&amp;A: Microservices Resiliency</span>
-                    <span className="badge badge-blue text-[10px] font-bold px-2 py-0.5">20:00 Tối</span>
+                    <span className="badge badge-blue text-[11px] font-bold px-2 py-0.5">20:00 Tối</span>
                   </div>
                   <p className="text-[#6E6E7A] text-[11px] mt-0.5">142 học viên đã đăng ký tham gia đặt câu hỏi trực tiếp về Circuit Breaker và Kafka Outbox.</p>
                 </div>
@@ -713,7 +668,7 @@ export default function InstructorStudioPage() {
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-[#0E1424] flex items-center justify-between">
                     <span className="text-xs">Đợt cấp chứng chỉ số đợt 4</span>
-                    <span className="badge badge-green text-[10px] font-bold px-2 py-0.5">Tự động</span>
+                    <span className="badge badge-green text-[11px] font-bold px-2 py-0.5">Tự động</span>
                   </div>
                   <p className="text-[#6E6E7A] text-[11px] mt-0.5">85 học viên vượt qua bài thi trắc nghiệm cuối khóa sẽ được cấp chứng chỉ số định danh SHA-256.</p>
                 </div>
@@ -727,7 +682,7 @@ export default function InstructorStudioPage() {
               <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#0E1424] text-xl">bolt</span>
-                  <h3 className="text-sm sm:text-base font-bold text-[#0E1424]">Lối Tắt Thao Tác Nhanh</h3>
+                  <h3 className="text-base font-bold text-[#0E1424]">Lối Tắt Thao Tác Nhanh</h3>
                 </div>
                 <span className="text-[11px] text-[#6E6E7A] font-mono">Shortcuts</span>
               </div>
@@ -775,7 +730,7 @@ export default function InstructorStudioPage() {
           <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-[#E5382E] text-xl">reviews</span>
-              <h3 className="text-sm sm:text-base font-bold text-[#0E1424]">Hỏi Đáp &amp; Đánh Giá Mới Nhất Cần Quan Tâm</h3>
+              <h3 className="text-base font-bold text-[#0E1424]">Hỏi Đáp &amp; Đánh Giá Mới Nhất Cần Quan Tâm</h3>
             </div>
             <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-[#E5382E] hover:underline cursor-pointer flex items-center gap-1">
               <span>Xem tất cả câu hỏi</span> →
@@ -790,10 +745,10 @@ export default function InstructorStudioPage() {
                   </div>
                   <div>
                     <div className="font-bold text-[#0E1424]">Lê Quốc Bảo • <span className="text-[#6E6E7A] font-normal">Bài 3.2</span></div>
-                    <div className="text-[10px] text-[#A6A6B0] font-mono">15 phút trước • Chưa trả lời</div>
+                    <div className="text-[11px] text-[#A6A6B0] font-mono">15 phút trước • Chưa trả lời</div>
                   </div>
                 </div>
-                <span className="badge badge-red font-mono text-[9px] font-bold px-2 py-0.5">Ưu tiên cao</span>
+                <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">Ưu tiên cao</span>
               </div>
               <p className="text-[#0E1424] font-medium leading-relaxed">
                 "Thầy ơi cho em hỏi nếu Saga Choreography bị lỗi ở bước thanh toán thì sự kiện bù trừ (Compensating Transaction) phát sinh như thế nào ạ?"
@@ -812,7 +767,7 @@ export default function InstructorStudioPage() {
                   </div>
                   <div>
                     <div className="font-bold text-[#0E1424]">Hoàng Tuấn • <span className="text-[#6E6E7A] font-normal">Đánh giá 5 sao</span></div>
-                    <div className="text-[10px] text-[#A6A6B0] font-mono">1 giờ trước</div>
+                    <div className="text-[11px] text-[#A6A6B0] font-mono">1 giờ trước</div>
                   </div>
                 </div>
                 <div className="flex items-center text-amber-500 text-sm">
@@ -840,9 +795,9 @@ export default function InstructorStudioPage() {
         {/* Action Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-2.5">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-2.5">
               <span>Cây Đề Cương Phân Cấp</span>
-              <span id="curriculumVersionBadge" className="badge badge-amber text-[10px] font-mono font-bold px-2.5 py-0.5">BẢN NHÁP v1.3</span>
+              <span id="curriculumVersionBadge" className="badge badge-amber text-[11px] font-mono font-bold px-2.5 py-0.5">BẢN NHÁP v1.3</span>
             </h2>
             <p className="text-xs text-[#6E6E7A] mt-0.5">
               Quản trị chương mục, bài giảng video, bài đọc lý thuyết và cấu hình học thử Free Preview.
@@ -912,7 +867,7 @@ export default function InstructorStudioPage() {
       
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-3">
+          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
             <span>Quản Lý Video Bài Giảng &amp; Tài Liệu Đính Kèm</span>
           </h2>
           <p className="text-xs text-[#6E6E7A] mt-0.5">
@@ -937,9 +892,9 @@ export default function InstructorStudioPage() {
           <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
             <div className="flex items-center gap-2.5">
               <span className="material-symbols-outlined text-xl text-[#E5382E]">video_settings</span>
-              <h3 className="font-bold text-sm sm:text-base text-[#0E1424]">Nguồn Video Bài Giảng</h3>
+              <h3 className="font-bold text-base text-[#0E1424]">Nguồn Video Bài Giảng</h3>
             </div>
-            <span id="currentVideoStatusTag" className="badge badge-green font-mono text-[10px] font-bold px-2.5 py-1">SẴN SÀNG PHÁT</span>
+            <span id="currentVideoStatusTag" className="badge badge-green font-mono text-[11px] font-bold px-2.5 py-1">SẴN SÀNG PHÁT</span>
           </div>
 
           {/* Free Preview Switch (UC-INS-03) */}
@@ -1039,7 +994,7 @@ export default function InstructorStudioPage() {
           <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
             <div className="flex items-center gap-2.5">
               <span className="material-symbols-outlined text-xl text-[#E5382E]">attach_file</span>
-              <h3 className="font-bold text-sm sm:text-base text-[#0E1424]">Tài Liệu Học Tập Đính Kèm</h3>
+              <h3 className="font-bold text-base text-[#0E1424]">Tài Liệu Học Tập Đính Kèm</h3>
             </div>
             <button onClick={(e) => { try { (new Function('event', 'e', "triggerAddAttachment()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-xl bg-[#FDECEB] text-[#E5382E] font-bold text-xs border border-[#FBD8D6] flex items-center gap-1.5 cursor-pointer">
               <span className="material-symbols-outlined text-base">add</span>
@@ -1075,7 +1030,7 @@ export default function InstructorStudioPage() {
         <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-xl text-[#E5382E]">article</span>
-            <h3 className="font-bold text-sm sm:text-base text-[#0E1424]">Biên Soạn Bài Học Dạng Bài Đọc (Reading Content)</h3>
+            <h3 className="font-bold text-base text-[#0E1424]">Biên Soạn Bài Học Dạng Bài Đọc (Reading Content)</h3>
           </div>
           <span className="text-xs text-[#6E6E7A] font-mono">Định dạng Markdown / Code Highlight</span>
         </div>
@@ -1130,7 +1085,7 @@ services:
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-3">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
               <span>Ngân Hàng Câu Hỏi &amp; Thiết Lập Bài Thi Quiz</span>
             </h2>
             <p className="text-xs text-[#6E6E7A] mt-0.5">
@@ -1193,7 +1148,7 @@ services:
       <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#ECECF1] pb-4">
           <div>
-            <h3 className="font-bold text-sm sm:text-base text-[#0E1424] flex items-center gap-2.5">
+            <h3 className="font-bold text-base text-[#0E1424] flex items-center gap-2.5">
               <span className="material-symbols-outlined text-xl text-[#E5382E]">settings_suggest</span>
               <span>Cấu Hình Bài Kiểm Tra Khảo Thí (Quiz Cuối Khóa)</span>
             </h3>
@@ -1259,7 +1214,7 @@ services:
       
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-3">
+          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
             <span>Điều Phối Thảo Luận &amp; Hỏi Đáp Học Viên</span>
           </h2>
           <p className="text-xs text-[#6E6E7A] mt-0.5">
@@ -1290,7 +1245,7 @@ services:
       
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-3">
+          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
             <span>Bản Tin &amp; Thông Báo Khóa Học</span>
           </h2>
           <p className="text-xs text-[#6E6E7A] mt-0.5">
@@ -1318,7 +1273,7 @@ services:
       {/* Analytics Header & Filter Bar */}
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-[#0E1424] flex items-center gap-3">
+          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
             <span>Báo Cáo Phổ Điểm &amp; Thống Kê Học Tập</span>
           </h2>
           <p className="text-xs text-[#6E6E7A] mt-0.5">
@@ -1481,13 +1436,13 @@ services:
         <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-xl text-[#E5382E]">bar_chart</span>
-            <h3 className="font-bold text-sm sm:text-base text-[#0E1424]">Bảng Phổ Điểm Bài Kiểm Tra Trắc Nghiệm</h3>
+            <h3 className="font-bold text-base text-[#0E1424]">Bảng Phổ Điểm Bài Kiểm Tra Trắc Nghiệm</h3>
           </div>
           <span className="text-xs text-[#6E6E7A] font-medium">Bấm vào bài kiểm tra để xem chi tiết biểu đồ phổ điểm</span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-white border-b border-[#ECECF1] text-[#6E6E7A] uppercase font-mono text-[11px]">
               <tr>
                 <th className="py-3 px-3.5 font-bold">Bài Kiểm Tra Quiz</th>
@@ -1506,7 +1461,7 @@ services:
                 </td>
                 <td className="py-3.5 px-3.5 font-mono font-semibold">2,840 lượt</td>
                 <td className="py-3.5 px-3.5 font-mono font-bold text-emerald-600 text-xs">86.2 / 100</td>
-                <td className="py-3.5 px-3.5"><span className="badge badge-green font-mono font-bold text-[10px] px-2.5 py-0.5">92.4% ĐẠT</span></td>
+                <td className="py-3.5 px-3.5"><span className="badge badge-green font-mono font-bold text-[11px] px-2.5 py-0.5">92.4% ĐẠT</span></td>
                 <td className="py-3.5 px-3.5 font-mono">1.3 lần</td>
                 <td className="py-3.5 px-3.5 text-right">
                   <button className="text-[#E5382E] font-bold hover:underline">Xem phổ điểm →</button>
@@ -1519,7 +1474,7 @@ services:
                 </td>
                 <td className="py-3.5 px-3.5 font-mono font-semibold">1,370 lượt</td>
                 <td className="py-3.5 px-3.5 font-mono font-bold text-amber-600 text-xs">79.5 / 100</td>
-                <td className="py-3.5 px-3.5"><span className="badge badge-amber font-mono font-bold text-[10px] px-2.5 py-0.5">81.0% ĐẠT</span></td>
+                <td className="py-3.5 px-3.5"><span className="badge badge-amber font-mono font-bold text-[11px] px-2.5 py-0.5">81.0% ĐẠT</span></td>
                 <td className="py-3.5 px-3.5 font-mono">2.1 lần</td>
                 <td className="py-3.5 px-3.5 text-right">
                   <button className="text-[#E5382E] font-bold hover:underline">Xem phổ điểm →</button>
@@ -1535,7 +1490,7 @@ services:
         <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-xl text-amber-600">psychology_alt</span>
-            <h3 className="font-bold text-sm sm:text-base text-[#0E1424]">Phân Tích Tỷ Lệ Chọn Đúng / Sai Từng Câu Hỏi</h3>
+            <h3 className="font-bold text-base text-[#0E1424]">Phân Tích Tỷ Lệ Chọn Đúng / Sai Từng Câu Hỏi</h3>
           </div>
           <span className="text-xs text-amber-900 font-bold bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
             Tự động cảnh báo câu hỏi có tỷ lệ sai cao (&gt; 60%)
@@ -1547,7 +1502,7 @@ services:
           <div className="p-5 rounded-2xl border border-rose-200 bg-rose-50/40 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="badge badge-red font-mono text-[10px] font-bold px-2.5 py-0.5">TỶ LỆ SAI CAO: 64.2%</span>
+                <span className="badge badge-red font-mono text-[11px] font-bold px-2.5 py-0.5">TỶ LỆ SAI CAO: 64.2%</span>
                 <h4 className="font-bold text-[#0E1424] mt-1 text-xs sm:text-sm">
                   Khi dùng Saga Orchestration, nếu Orchestrator bị crash giữa chừng thì cơ chế nào đảm bảo tính toàn vẹn trạng thái?
                 </h4>
@@ -1572,7 +1527,7 @@ services:
           <div className="p-5 rounded-2xl border border-[#ECECF1] bg-white space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="badge badge-green font-mono text-[10px] font-bold px-2.5 py-0.5">TỶ LỆ ĐÚNG CAO: 89.4%</span>
+                <span className="badge badge-green font-mono text-[11px] font-bold px-2.5 py-0.5">TỶ LỆ ĐÚNG CAO: 89.4%</span>
                 <h4 className="font-bold text-[#0E1424] mt-1 text-xs sm:text-sm">
                   Aggregate Root trong Domain-Driven Design có vai trò chính là gì?
                 </h4>
@@ -1983,14 +1938,14 @@ services:
               <input type="radio" name="lessonTypeRadio" value="video" checked="" className="text-[#E5382E] focus:ring-[#E5382E]" />
               <div>
                 <div className="font-bold text-[#0E1424]">Video Bài Giảng</div>
-                <div className="text-[10px] text-[#6E6E7A]">HLS MinIO / YouTube</div>
+                <div className="text-[11px] text-[#6E6E7A]">HLS MinIO / YouTube</div>
               </div>
             </label>
             <label className="flex items-center gap-2 p-2.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] cursor-pointer hover:border-[#E5382E]">
               <input type="radio" name="lessonTypeRadio" value="reading" className="text-[#E5382E] focus:ring-[#E5382E]" />
               <div>
                 <div className="font-bold text-[#0E1424]">Bài Đọc Lý Thuyết</div>
-                <div className="text-[10px] text-[#6E6E7A]">Văn bản &amp; Mã nguồn</div>
+                <div className="text-[11px] text-[#6E6E7A]">Văn bản &amp; Mã nguồn</div>
               </div>
             </label>
           </div>
@@ -2160,15 +2115,15 @@ services:
 
       <div className="grid grid-cols-3 gap-3 text-center text-xs font-mono">
         <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[10px] text-[#6E6E7A] font-sans">ĐIỂM TRUNG BÌNH</div>
+          <div className="text-[11px] text-[#6E6E7A] font-sans">ĐIỂM TRUNG BÌNH</div>
           <div className="text-xl font-bold text-emerald-600 mt-1">86.2 / 100</div>
         </div>
         <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[10px] text-[#6E6E7A] font-sans">THỜI GIAN TB</div>
+          <div className="text-[11px] text-[#6E6E7A] font-sans">THỜI GIAN TB</div>
           <div className="text-xl font-bold text-blue-600 mt-1">28:15 phút</div>
         </div>
         <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[10px] text-[#6E6E7A] font-sans">TỔNG LƯỢT THI</div>
+          <div className="text-[11px] text-[#6E6E7A] font-sans">TỔNG LƯỢT THI</div>
           <div className="text-xl font-bold text-[#0E1424] mt-1">2,840 lượt</div>
         </div>
       </div>
@@ -2299,7 +2254,7 @@ services:
         <span className="material-symbols-outlined text-sm">close</span>
       </button>
     </div>
-    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
       <button onClick={(e) => { try { (new Function('event', 'e', "testScenario('emptyCourse')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-left font-medium">
         • Khóa mới chưa có số liệu
       </button>

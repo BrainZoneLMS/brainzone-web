@@ -2,6 +2,9 @@ import Header from './common/Header';
 import Footer from './common/Footer';
 import Toast, { triggerToast } from './common/Toast';
 import ProfileModal from './common/ProfileModal';
+import NotificationCenter from './common/NotificationCenter';
+import RequireRoleRoute from './common/RequireRoleRoute';
+import RoleSwitcher from './common/RoleSwitcher';
 
 // Reusable Dynamic Cards
 import {
@@ -21,6 +24,9 @@ export {
   Toast,
   triggerToast,
   ProfileModal,
+  NotificationCenter,
+  RequireRoleRoute,
+  RoleSwitcher,
   CourseCard,
   EnrolledCourseCard,
   ReviewCard,
@@ -37,6 +43,9 @@ export default {
   Toast,
   triggerToast,
   ProfileModal,
+  NotificationCenter,
+  RequireRoleRoute,
+  RoleSwitcher,
   CourseCard,
   EnrolledCourseCard,
   ReviewCard,

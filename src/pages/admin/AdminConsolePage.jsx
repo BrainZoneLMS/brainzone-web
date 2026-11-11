@@ -1,26 +1,162 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/admin-console.css';
 import { useAuth, useAdminUsers, useAuditLogs, useInternalMetrics } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import ProfileModal from '../../components/common/ProfileModal';
+import NotificationCenter from '../../components/common/NotificationCenter';
+import RoleSwitcher from '../../components/common/RoleSwitcher';
+import AuditDetailModal from '../../components/admin/AuditDetailModal';
+import DateRangePicker from '../../components/admin/DateRangePicker';
+import {
+  extractRolesFromToken,
+  getRoleRedirectPath,
+  hasRequiredRole,
+  SYSTEM_ROLES,
+} from '../../utils/roleRouting';
+import {
+  BACKEND_AUDIT_ACTION_OPTIONS,
+  DEMO_AUDIT_LOGS_INITIAL,
+  buildAuditSummary,
+  exportAuditLogsToCsv,
+  formatAuditDateTime,
+  getAuditActionMeta,
+  plainDateRangeToInstants,
+  resolveAuditActorDisplay,
+  resolveAuditTargetDisplay,
+  toLocalCalendarDateIso,
+} from '../../utils/auditFormatters';
+
+const ROLE_META = {
+  ROLE_ADMIN: { label: 'QUẢN TRỊ VIÊN', shortLabel: 'Quản trị viên', badgeClass: 'badge-amber' },
+  ROLE_INSTRUCTOR: { label: 'GIẢNG VIÊN', shortLabel: 'Giảng viên', badgeClass: 'badge-red' },
+  ROLE_STUDENT: { label: 'HỌC VIÊN', shortLabel: 'Học viên', badgeClass: 'badge-navy' }
+};
+
+const STATUS_META = {
+  ACTIVE: { label: 'HOẠT ĐỘNG', badgeClass: 'badge-green', isLocked: false },
+  LOCKED: { label: 'ĐÃ BỊ KHÓA', badgeClass: 'badge-red', isLocked: true },
+  BANNED: { label: 'ĐÃ BỊ KHÓA', badgeClass: 'badge-red', isLocked: true },
+  PENDING_VERIFICATION: { label: 'CHỜ XÁC MINH', badgeClass: 'badge-amber', isLocked: false }
+};
+
+const DEMO_USERS_INITIAL = [
+  { userId: 'demo-u-1', fullName: 'Lê Quốc Bảo', email: 'bao.le@techcorp.vn', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '4 khóa học', createdAt: '2026-08-12' },
+  { userId: 'demo-u-2', fullName: 'TS. Nguyễn Hoàng Nam', email: 'nam.nguyen@archlab.edu.vn', roles: ['ROLE_INSTRUCTOR'], status: 'ACTIVE', coursesLabel: '3 khóa giảng dạy', createdAt: '2026-05-01' },
+  { userId: 'demo-u-3', fullName: 'Vũ Trọng Đức', email: 'duc.vu@spammer.org', roles: ['ROLE_STUDENT'], status: 'LOCKED', coursesLabel: '1 khóa học', createdAt: '2026-07-04' },
+  { userId: 'demo-u-4', fullName: 'Đỗ Thu Trang', email: 'trang.do@fintechviet.io', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '6 khóa học', createdAt: '2026-06-15' },
+  { userId: 'demo-u-5', fullName: 'ThS. Trần Đình Trọng', email: 'trong.tran@cloudexperts.vn', roles: ['ROLE_INSTRUCTOR'], status: 'ACTIVE', coursesLabel: '5 khóa giảng dạy', createdAt: '2026-03-20' },
+  { userId: 'demo-u-6', fullName: 'Nguyễn Minh Khang', email: 'khang.nguyen@securityhub.com', roles: ['ROLE_ADMIN'], status: 'ACTIVE', coursesLabel: '12 quyền hạn', createdAt: '2026-01-10' },
+  { userId: 'demo-u-7', fullName: 'Phạm Thu Uyên', email: 'uyen.pham@datastat.edu.vn', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '2 khóa học', createdAt: '2026-08-28' },
+  { userId: 'demo-u-8', fullName: 'Hoàng Minh Tuấn', email: 'tuan.hoang@cryptoshadow.net', roles: ['ROLE_STUDENT'], status: 'LOCKED', coursesLabel: '0 khóa học', createdAt: '2026-09-02' }
+];
+
+const getUserId = (u) => u?.userId ?? u?.id;
+
+const normalizeRoleCode = (role) => {
+  const r = String(role || '').trim().toUpperCase();
+  if (r === 'ADMIN' || r === 'ROLE_ADMIN' || r === 'QUẢN TRỊ VIÊN') return 'ROLE_ADMIN';
+  if (r === 'INSTRUCTOR' || r === 'ROLE_INSTRUCTOR' || r === 'GIẢNG VIÊN') return 'ROLE_INSTRUCTOR';
+  return 'ROLE_STUDENT';
+};
+
+const getUserRolesList = (u) => {
+  const raw = Array.isArray(u?.roles) ? u.roles : u?.role ? [u.role] : ['ROLE_STUDENT'];
+  const normalized = Array.from(new Set(raw.map(normalizeRoleCode)));
+  return normalized.length > 0 ? normalized : ['ROLE_STUDENT'];
+};
+
+const getPrimaryRole = (u) => {
+  const list = getUserRolesList(u);
+  if (list.includes('ROLE_ADMIN')) return 'ROLE_ADMIN';
+  if (list.includes('ROLE_INSTRUCTOR')) return 'ROLE_INSTRUCTOR';
+  return 'ROLE_STUDENT';
+};
+
+const formatDateShort = (val) => {
+  if (!val) return '—';
+  const str = String(val);
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? str : d.toISOString().slice(0, 10);
+};
 
 export default function AdminConsolePage() {
   const navigate = useNavigate();
 
   // Hook thông tin Quản trị viên
   const { user, fetchMe, logout } = useAuth();
+  const isDemo = Boolean(user?.isDemo);
 
-  // Hook Quản trị Người dùng & Phân quyền (AdminController: GET /api/v1/admin/users, PUT roles, PATCH status)
-  const { users, fetchUsers, updateUserRoles, updateUserStatus, deleteUser } = useAdminUsers();
+  // Hook Quản trị Người dùng & Phân quyền (AdminController: GET /api/v1/admin/users, PUT roles, PATCH status, DELETE)
+  const {
+    users,
+    loading: usersLoading,
+    error: usersError,
+    fetchUsers,
+    createUser,
+    updateUserRoles,
+    updateUserStatus,
+    deleteUser
+  } = useAdminUsers();
 
   // Hook Quản trị Nhật ký Kiểm toán (AuditLogController: GET /api/v1/admin/audit-logs)
-  const { auditLogs, fetchAuditLogs } = useAuditLogs();
+  const {
+    auditLogs,
+    selectedLog: apiSelectedAuditLog,
+    pageInfo: auditPageInfo,
+    loading: auditLoading,
+    detailLoading: auditDetailLoading,
+    error: auditError,
+    setSelectedLog: setApiSelectedAuditLog,
+    fetchAuditLogs,
+    fetchAuditLogById
+  } = useAuditLogs();
 
-  // Hook Giao tiếp Nội bộ & Số liệu Thống kê Hệ thống (UserMetricsController: GET /api/internal/metrics)
-  const { metrics, fetchMetrics } = useInternalMetrics();
+  // Hook Giao tiếp Nội bộ & Số liệu Thống kê Hệ thống (UserMetricsController & NotificationMetricsController)
+  const { metrics, notificationMetrics, fetchMetrics, fetchNotificationMetrics } = useInternalMetrics();
 
-  // Bắt buộc xác thực & Phân quyền ROLE_ADMIN
+  // State quản lý bảng Người dùng & Phân quyền
+  const [demoUsers, setDemoUsers] = useState(DEMO_USERS_INITIAL);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('ALL');
+  const [userStatusFilter, setUserStatusFilter] = useState('ALL');
+  const [userPage, setUserPage] = useState(1);
+  const userPageSize = 5;
+  const [busyUserId, setBusyUserId] = useState(null);
+
+  // State Modal Phân quyền (PUT /api/v1/admin/{userId}/roles)
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  const [roleTargetUser, setRoleTargetUser] = useState(null);
+  const [selectedRole, setSelectedRole] = useState('ROLE_STUDENT');
+  const [roleModalError, setRoleModalError] = useState('');
+
+  // State Modal Tạo Tài Khoản Mới
+  const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false);
+  const [createUserForm, setCreateUserForm] = useState({
+    fullName: '',
+    email: '',
+    password: 'Lms@Admin2026!',
+    role: 'ROLE_STUDENT'
+  });
+  const [createUserError, setCreateUserError] = useState('');
+
+  // State Modal Xác nhận Xóa Người dùng (DELETE /api/v1/admin/delete/{userId})
+  const [userToDelete, setUserToDelete] = useState(null);
+
+  // State Quản trị Nhật ký Kiểm toán (Pane 6)
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('ALL');
+  const [auditResourceFilter, setAuditResourceFilter] = useState('ALL');
+  const [auditFromDate, setAuditFromDate] = useState('');
+  const [auditToDate, setAuditToDate] = useState('');
+  const [auditActorFilter, setAuditActorFilter] = useState('');
+  const [auditTargetFilter, setAuditTargetFilter] = useState('');
+  const [auditPage, setAuditPage] = useState(0);
+  const auditPageSize = 10;
+  const [activeAuditModalLog, setActiveAuditModalLog] = useState(null);
+
+  // Bắt buộc xác thực & Phân quyền ROLE_ADMIN (đọc trực tiếp từ JWT token)
   useEffect(() => {
     const token = tokenStorage.getAccessToken();
     if (!token) {
@@ -30,16 +166,560 @@ export default function AdminConsolePage() {
       navigate('/login', { replace: true });
       return;
     }
-    const currentRoles = user?.roles || tokenStorage.getCurrentUser()?.roles || [];
-    if (currentRoles.length > 0 && !currentRoles.includes('ROLE_ADMIN')) {
+    const currentRoles = extractRolesFromToken(token, user || tokenStorage.getCurrentUser());
+    if (currentRoles.length > 0 && !hasRequiredRole(currentRoles, [SYSTEM_ROLES.ADMIN])) {
       if (window.showToast) {
         window.showToast('Từ chối quyền hạn', 'Tài khoản của bạn không có vai trò ROLE_ADMIN.', 'error');
       }
-      navigate('/student-dashboard', { replace: true });
+      navigate(getRoleRedirectPath(currentRoles), { replace: true });
+    }
+  }, [user, navigate]);
+
+  const buildAuditQueryParams = useCallback(
+    (overrides = {}) => {
+      const targetPage = overrides.page !== undefined ? overrides.page : auditPage;
+      const targetAction = overrides.action !== undefined ? overrides.action : auditActionFilter;
+      const targetResource =
+        overrides.resourceType !== undefined ? overrides.resourceType : auditResourceFilter;
+      const targetActor =
+        overrides.actorUserId !== undefined ? overrides.actorUserId : auditActorFilter;
+      const targetTarget =
+        overrides.targetUserId !== undefined ? overrides.targetUserId : auditTargetFilter;
+      const targetFrom = overrides.fromDate !== undefined ? overrides.fromDate : auditFromDate;
+      const targetTo = overrides.toDate !== undefined ? overrides.toDate : auditToDate;
+
+      const params = {
+        page: targetPage,
+        size: auditPageSize,
+        sort: 'createdAt,desc'
+      };
+      if (targetAction && targetAction !== 'ALL') params.action = targetAction;
+      if (targetResource && targetResource !== 'ALL') params.resourceType = targetResource;
+      if (targetActor) params.actorUserId = targetActor;
+      if (targetTarget) params.targetUserId = targetTarget;
+      if (targetFrom || targetTo) {
+        const rangeInstants = plainDateRangeToInstants(targetFrom, targetTo);
+        if (rangeInstants.from) params.from = rangeInstants.from;
+        if (rangeInstants.to) params.to = rangeInstants.to;
+      }
+      return params;
+    },
+    [
+      auditPage,
+      auditActionFilter,
+      auditResourceFilter,
+      auditActorFilter,
+      auditTargetFilter,
+      auditFromDate,
+      auditToDate
+    ]
+  );
+
+  // Tải thông tin Admin & danh sách dữ liệu khi vào trang
+  useEffect(() => {
+    if (!tokenStorage.getAccessToken()) return;
+    fetchMe();
+    if (!isDemo) {
+      fetchUsers().catch(() => {});
+      fetchMetrics().catch(() => {});
+      fetchNotificationMetrics().catch(() => {});
+    }
+  }, [isDemo, fetchMe, fetchUsers, fetchMetrics, fetchNotificationMetrics]);
+
+  // Đồng bộ Nhật ký Kiểm toán qua GET /api/v1/admin/audit-logs khi bộ lọc / phân trang thay đổi
+  useEffect(() => {
+    if (isDemo || !tokenStorage.getAccessToken()) return;
+    fetchAuditLogs(buildAuditQueryParams()).catch(() => {});
+  }, [isDemo, fetchAuditLogs, buildAuditQueryParams]);
+
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState('info');
+
+  const handleOpenCreateUserModal = useCallback(() => {
+    setCreateUserForm({
+      fullName: '',
+      email: '',
+      password: 'Lms@Admin2026!',
+      role: 'ROLE_STUDENT'
+    });
+    setCreateUserError('');
+    setIsCreateUserModalOpen(true);
+  }, []);
+
+  const handleOpenRoleModal = useCallback((targetUser) => {
+    setRoleTargetUser(targetUser);
+    setSelectedRole(getPrimaryRole(targetUser));
+    setRoleModalError('');
+    setIsRoleModalOpen(true);
+  }, []);
+
+  const handleConfirmRoleChange = async (e) => {
+    e?.preventDefault?.();
+    if (!roleTargetUser) return;
+    const targetId = getUserId(roleTargetUser);
+    const nextRoles = [selectedRole];
+    const roleLabel = ROLE_META[selectedRole]?.shortLabel || selectedRole;
+
+    if (isDemo) {
+      setDemoUsers((prev) =>
+        prev.map((u) => (getUserId(u) === targetId ? { ...u, roles: nextRoles } : u))
+      );
+      setIsRoleModalOpen(false);
+      setRoleTargetUser(null);
+      if (window.showToast) {
+        window.showToast('Phân quyền thành công', `Tài khoản ${roleTargetUser.fullName} đã được cấp vai trò mới: ${roleLabel}.`, 'success');
+      }
       return;
     }
-    fetchMe();
-  }, [user, fetchMe, navigate]);
+
+    try {
+      setRoleModalError('');
+      await updateUserRoles(targetId, nextRoles);
+      setIsRoleModalOpen(false);
+      setRoleTargetUser(null);
+      if (window.showToast) {
+        window.showToast('Phân quyền thành công', `Tài khoản ${roleTargetUser.fullName || roleTargetUser.email} đã được cập nhật vai trò: ${roleLabel}.`, 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Cập nhật vai trò thất bại.';
+      setRoleModalError(msg);
+      if (window.showToast) {
+        window.showToast('Phân quyền thất bại', msg, 'error');
+      }
+    }
+  };
+
+  const handleToggleUserStatus = async (targetUser) => {
+    const targetId = getUserId(targetUser);
+    const currentStatus = String(targetUser?.status || 'ACTIVE').toUpperCase();
+    const isLocked = currentStatus === 'LOCKED' || currentStatus === 'BANNED';
+    const nextStatus = isLocked ? 'ACTIVE' : 'LOCKED';
+    const reason = isLocked ? 'Quản trị viên mở khóa tài khoản' : 'Quản trị viên khóa tài khoản';
+    const displayName = targetUser.fullName || targetUser.email || targetId;
+
+    if (getUserId(user) && targetId === getUserId(user)) {
+      if (window.showToast) {
+        window.showToast('Không thể thực hiện', 'Bạn không thể tự khóa tài khoản Quản trị viên đang đăng nhập.', 'warning');
+      }
+      return;
+    }
+
+    if (isDemo) {
+      setDemoUsers((prev) =>
+        prev.map((u) => (getUserId(u) === targetId ? { ...u, status: nextStatus } : u))
+      );
+      if (window.showToast) {
+        window.showToast(
+          isLocked ? 'Mở khóa tài khoản' : 'Đã khóa tài khoản',
+          isLocked
+            ? `Tài khoản ${displayName} đã được phục hồi quyền truy cập.`
+            : `Tài khoản ${displayName} đã bị vô hiệu hóa quyền đăng nhập.`,
+          isLocked ? 'success' : 'error'
+        );
+      }
+      return;
+    }
+
+    try {
+      setBusyUserId(targetId);
+      await updateUserStatus(targetId, nextStatus, reason);
+      if (window.showToast) {
+        window.showToast(
+          isLocked ? 'Mở khóa tài khoản' : 'Đã khóa tài khoản',
+          isLocked
+            ? `Tài khoản ${displayName} đã chuyển sang trạng thái ACTIVE.`
+            : `Tài khoản ${displayName} đã bị khóa (LOCKED).`,
+          isLocked ? 'success' : 'warning'
+        );
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Cập nhật trạng thái tài khoản thất bại.';
+      if (window.showToast) {
+        window.showToast('Thao tác thất bại', msg, 'error');
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRequestDeleteUser = (targetUser) => {
+    const targetId = getUserId(targetUser);
+    if (getUserId(user) && targetId === getUserId(user)) {
+      if (window.showToast) {
+        window.showToast('Không thể thực hiện', 'Bạn không thể xóa chính tài khoản đang đăng nhập.', 'warning');
+      }
+      return;
+    }
+    setUserToDelete(targetUser);
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    const targetId = getUserId(userToDelete);
+    const displayName = userToDelete.fullName || userToDelete.email || targetId;
+
+    if (isDemo) {
+      setDemoUsers((prev) => prev.filter((u) => getUserId(u) !== targetId));
+      setUserToDelete(null);
+      if (window.showToast) {
+        window.showToast('Đã xóa người dùng', `Tài khoản ${displayName} đã được xóa khỏi danh sách mẫu.`, 'success');
+      }
+      return;
+    }
+
+    try {
+      setBusyUserId(targetId);
+      await deleteUser(targetId);
+      setUserToDelete(null);
+      if (window.showToast) {
+        window.showToast('Đã xóa người dùng', `Đã xóa tài khoản ${displayName} khỏi hệ thống.`, 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể xóa người dùng.';
+      if (window.showToast) {
+        window.showToast('Xóa thất bại', msg, 'error');
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleConfirmCreateUser = async (e) => {
+    e?.preventDefault?.();
+    setCreateUserError('');
+
+    const fullName = createUserForm.fullName.trim();
+    const email = createUserForm.email.trim();
+    const password = createUserForm.password;
+    const role = createUserForm.role;
+
+    if (!fullName) {
+      setCreateUserError('Vui lòng nhập họ và tên người dùng.');
+      return;
+    }
+    if (!email) {
+      setCreateUserError('Vui lòng nhập địa chỉ email hợp lệ.');
+      return;
+    }
+    if (!password || password.length < 8) {
+      setCreateUserError('Mật khẩu khởi tạo phải có tối thiểu 8 ký tự.');
+      return;
+    }
+
+    if (isDemo) {
+      const newDemoUser = {
+        userId: `demo-u-${Date.now()}`,
+        fullName,
+        email,
+        roles: [role],
+        status: 'ACTIVE',
+        coursesLabel: '0 khóa học',
+        createdAt: new Date().toISOString().slice(0, 10)
+      };
+      setDemoUsers((prev) => [newDemoUser, ...prev]);
+      setUserPage(1);
+      setIsCreateUserModalOpen(false);
+      if (window.showToast) {
+        window.showToast('Tạo tài khoản thành công', `Người dùng "${fullName}" đã được tạo với vai trò ${ROLE_META[role]?.shortLabel || role}.`, 'success');
+      }
+      return;
+    }
+
+    try {
+      const { roleWarning } = await createUser({
+        fullName,
+        email,
+        password,
+        roles: [role]
+      });
+      setUserPage(1);
+      setIsCreateUserModalOpen(false);
+      if (window.showToast) {
+        window.showToast(
+          'Tạo tài khoản thành công',
+          `Đã tạo tài khoản "${fullName}" (${email}) qua API.`,
+          'success'
+        );
+        if (roleWarning) {
+          window.showToast('Lưu ý phân quyền', roleWarning, 'warning');
+        }
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể tạo tài khoản người dùng.';
+      setCreateUserError(msg);
+      if (window.showToast) {
+        window.showToast('Tạo tài khoản thất bại', msg, 'error');
+      }
+    }
+  };
+
+  const handleRefreshUsers = async () => {
+    if (isDemo) {
+      if (window.showToast) {
+        window.showToast('Chế độ Demo', 'Đang hiển thị danh sách tài khoản mẫu.', 'info');
+      }
+      return;
+    }
+    try {
+      await fetchUsers();
+      fetchMetrics().catch(() => {});
+      if (window.showToast) {
+        window.showToast('Đã đồng bộ', 'Danh sách người dùng đã được tải mới từ máy chủ.', 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể tải danh sách người dùng.';
+      if (window.showToast) {
+        window.showToast('Lỗi đồng bộ', msg, 'error');
+      }
+    }
+  };
+
+  const displayUsers = isDemo ? demoUsers : users;
+
+  const filteredUsers = useMemo(() => {
+    const searchLower = userSearch.trim().toLowerCase();
+    return displayUsers.filter((u) => {
+      const name = (u.fullName || u.name || '').toLowerCase();
+      const email = (u.email || '').toLowerCase();
+      const userRoles = getUserRolesList(u);
+      const userStatus = String(u.status || 'ACTIVE').toUpperCase();
+
+      const matchSearch = !searchLower || name.includes(searchLower) || email.includes(searchLower);
+      const matchRole = userRoleFilter === 'ALL' || userRoles.includes(userRoleFilter);
+      const matchStatus =
+        userStatusFilter === 'ALL' ||
+        userStatus === userStatusFilter ||
+        (userStatusFilter === 'LOCKED' && userStatus === 'BANNED');
+
+      return matchSearch && matchRole && matchStatus;
+    });
+  }, [displayUsers, userSearch, userRoleFilter, userStatusFilter]);
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / userPageSize));
+  const safeUserPage = Math.min(userPage, totalUserPages);
+  const paginatedUsers = useMemo(() => {
+    const start = (safeUserPage - 1) * userPageSize;
+    return filteredUsers.slice(start, start + userPageSize);
+  }, [filteredUsers, safeUserPage]);
+
+  const userStartIdx = filteredUsers.length === 0 ? 0 : (safeUserPage - 1) * userPageSize + 1;
+  const userEndIdx = Math.min(safeUserPage * userPageSize, filteredUsers.length);
+
+  const totalMembersCount = isDemo
+    ? '2,450'
+    : (metrics?.totalUsers ?? metrics?.total ?? displayUsers.length);
+  const activeMembersCount = isDemo
+    ? '1,842 đang trực tuyến'
+    : `${metrics?.activeUsers ?? metrics?.active ?? displayUsers.filter((u) => String(u.status || '').toUpperCase() === 'ACTIVE').length} đang hoạt động`;
+
+  const userByIdMap = useMemo(() => {
+    const map = new Map();
+    if (user && getUserId(user)) {
+      map.set(getUserId(user), user);
+    }
+    for (const u of displayUsers) {
+      const id = getUserId(u);
+      if (id) map.set(id, u);
+    }
+    return map;
+  }, [displayUsers, user]);
+
+  const filteredDemoAuditLogs = useMemo(() => {
+    const searchLower = auditSearch.trim().toLowerCase();
+    return DEMO_AUDIT_LOGS_INITIAL.filter((item) => {
+      const actionMeta = getAuditActionMeta(item);
+      const actor = resolveAuditActorDisplay(item, userByIdMap);
+      const target = resolveAuditTargetDisplay(item, userByIdMap);
+      const summary = buildAuditSummary(item, userByIdMap);
+      const matchAction = auditActionFilter === 'ALL' || item.action === auditActionFilter;
+      const matchResource =
+        auditResourceFilter === 'ALL' ||
+        String(item.resourceType || '').toUpperCase() === auditResourceFilter;
+      const matchActor = !auditActorFilter || item.actorUserId === auditActorFilter;
+      const matchTarget = !auditTargetFilter || item.targetUserId === auditTargetFilter;
+      const itemDate = toLocalCalendarDateIso(item.createdAt);
+      const matchFrom = !auditFromDate || (itemDate && itemDate >= auditFromDate);
+      const matchTo = !auditToDate || (itemDate && itemDate <= auditToDate);
+      const matchSearch =
+        !searchLower ||
+        actor.label.toLowerCase().includes(searchLower) ||
+        target.label.toLowerCase().includes(searchLower) ||
+        String(item.ipAddress || '').toLowerCase().includes(searchLower) ||
+        String(item.action || '').toLowerCase().includes(searchLower) ||
+        actionMeta.label.toLowerCase().includes(searchLower) ||
+        summary.toLowerCase().includes(searchLower);
+      return (
+        matchAction &&
+        matchResource &&
+        matchActor &&
+        matchTarget &&
+        matchFrom &&
+        matchTo &&
+        matchSearch
+      );
+    });
+  }, [
+    auditSearch,
+    auditActionFilter,
+    auditResourceFilter,
+    auditActorFilter,
+    auditTargetFilter,
+    auditFromDate,
+    auditToDate,
+    userByIdMap
+  ]);
+
+  const filteredRealAuditLogs = useMemo(() => {
+    const searchLower = auditSearch.trim().toLowerCase();
+    if (!searchLower) return auditLogs;
+    return auditLogs.filter((item) => {
+      const actionMeta = getAuditActionMeta(item);
+      const actor = resolveAuditActorDisplay(item, userByIdMap);
+      const target = resolveAuditTargetDisplay(item, userByIdMap);
+      const summary = buildAuditSummary(item, userByIdMap);
+      return (
+        String(item.auditLogId || '').toLowerCase().includes(searchLower) ||
+        String(item.actorUserId || '').toLowerCase().includes(searchLower) ||
+        String(item.targetUserId || '').toLowerCase().includes(searchLower) ||
+        actor.label.toLowerCase().includes(searchLower) ||
+        actor.subLabel.toLowerCase().includes(searchLower) ||
+        target.label.toLowerCase().includes(searchLower) ||
+        target.subLabel.toLowerCase().includes(searchLower) ||
+        String(item.ipAddress || '').toLowerCase().includes(searchLower) ||
+        String(item.resourceId || '').toLowerCase().includes(searchLower) ||
+        String(item.action || '').toLowerCase().includes(searchLower) ||
+        actionMeta.label.toLowerCase().includes(searchLower) ||
+        summary.toLowerCase().includes(searchLower)
+      );
+    });
+  }, [auditLogs, auditSearch, userByIdMap]);
+
+  const matchedAuditSearchUser = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q || isDemo) return null;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
+      return { userId: q, label: q };
+    }
+    const found = displayUsers.find(
+      (u) =>
+        (u.email || '').toLowerCase() === q ||
+        (u.fullName || '').toLowerCase() === q
+    );
+    return found
+      ? { userId: getUserId(found), label: found.fullName || found.email }
+      : null;
+  }, [auditSearch, displayUsers, isDemo]);
+
+  const demoAuditPageSize = 5;
+  const totalAuditPages = isDemo
+    ? Math.max(1, Math.ceil(filteredDemoAuditLogs.length / demoAuditPageSize))
+    : Math.max(1, auditPageInfo.totalPages || 1);
+  const safeAuditPage = Math.min(auditPage, totalAuditPages - 1);
+  const displayedAuditRows = useMemo(() => {
+    if (isDemo) {
+      const start = safeAuditPage * demoAuditPageSize;
+      return filteredDemoAuditLogs.slice(start, start + demoAuditPageSize);
+    }
+    return filteredRealAuditLogs;
+  }, [isDemo, filteredDemoAuditLogs, filteredRealAuditLogs, safeAuditPage]);
+
+  const totalAuditElements = isDemo
+    ? filteredDemoAuditLogs.length
+    : auditSearch.trim()
+      ? filteredRealAuditLogs.length
+      : (auditPageInfo.totalElements ?? filteredRealAuditLogs.length);
+  const effectiveAuditSize = isDemo ? demoAuditPageSize : auditPageSize;
+  const auditStartIdx =
+    displayedAuditRows.length === 0 ? 0 : safeAuditPage * effectiveAuditSize + 1;
+  const auditEndIdx =
+    displayedAuditRows.length === 0 ? 0 : auditStartIdx + displayedAuditRows.length - 1;
+
+  const auditPageNumbers = useMemo(() => {
+    const maxButtons = 5;
+    const half = Math.floor(maxButtons / 2);
+    let start = Math.max(0, safeAuditPage - half);
+    const end = Math.min(totalAuditPages - 1, start + maxButtons - 1);
+    start = Math.max(0, end - maxButtons + 1);
+    const pages = [];
+    for (let i = start; i <= end; i++) pages.push(i);
+    return pages;
+  }, [safeAuditPage, totalAuditPages]);
+
+  const handleRefreshAuditLogs = useCallback(async () => {
+    if (isDemo) {
+      if (window.showToast) {
+        window.showToast('Chế độ Demo', 'Đang hiển thị nhật ký kiểm toán mẫu.', 'info');
+      }
+      return;
+    }
+    try {
+      await fetchAuditLogs(buildAuditQueryParams());
+      if (window.showToast) {
+        window.showToast('Đã đồng bộ', 'Nhật ký kiểm toán đã được tải mới từ máy chủ.', 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể tải nhật ký kiểm toán.';
+      if (window.showToast) {
+        window.showToast('Lỗi đồng bộ', msg, 'error');
+      }
+    }
+  }, [isDemo, fetchAuditLogs, buildAuditQueryParams]);
+
+  const handleOpenAuditDetail = useCallback(
+    async (log) => {
+      setActiveAuditModalLog(log);
+      setApiSelectedAuditLog(log);
+      if (!isDemo && log?.auditLogId) {
+        try {
+          const fresh = await fetchAuditLogById(log.auditLogId);
+          if (fresh) setActiveAuditModalLog(fresh);
+        } catch (err) {
+          if (window.showToast) {
+            window.showToast(
+              'Không thể tải chi tiết mới nhất',
+              err?.message || 'Hiển thị dữ liệu từ danh sách hiện tại.',
+              'warning'
+            );
+          }
+        }
+      }
+    },
+    [isDemo, fetchAuditLogById, setApiSelectedAuditLog]
+  );
+
+  const handleCloseAuditDetail = useCallback(() => {
+    setActiveAuditModalLog(null);
+    setApiSelectedAuditLog(null);
+  }, [setApiSelectedAuditLog]);
+
+  const handleResetAuditFilters = useCallback(() => {
+    setAuditSearch('');
+    setAuditActionFilter('ALL');
+    setAuditResourceFilter('ALL');
+    setAuditFromDate('');
+    setAuditToDate('');
+    setAuditActorFilter('');
+    setAuditTargetFilter('');
+    setAuditPage(0);
+  }, []);
+
+  const handleExportAuditCsv = useCallback(() => {
+    const rowsToExport = isDemo ? filteredDemoAuditLogs : filteredRealAuditLogs;
+    if (rowsToExport.length === 0) {
+      if (window.showToast) {
+        window.showToast('Không có dữ liệu', 'Không có bản ghi nhật ký kiểm toán nào để xuất CSV.', 'warning');
+      }
+      return;
+    }
+    exportAuditLogsToCsv(rowsToExport, userByIdMap);
+    if (window.showToast) {
+      window.showToast(
+        'Xuất file thành công',
+        `Đã xuất ${rowsToExport.length} bản ghi nhật ký kiểm toán ra file CSV.`,
+        'success'
+      );
+    }
+  }, [isDemo, filteredDemoAuditLogs, filteredRealAuditLogs, userByIdMap]);
 
   const adminName = user?.fullName || 'Quản trị viên';
   const adminEmail = user?.email || 'admin@brainzone.vn';
@@ -47,26 +727,50 @@ export default function AdminConsolePage() {
   const adminInitials = adminName.split(' ').filter(Boolean).map(w => w[0]).slice(-2).join('').toUpperCase() || 'AD';
 
   useEffect(() => {
-    fetchUsers();
-    fetchAuditLogs();
-    fetchMetrics();
-    // TODO: courseService.getPendingApprovalCourses() cho Pane duyệt khóa học
-  }, [fetchUsers, fetchAuditLogs, fetchMetrics]);
-
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [profileModalTab, setProfileModalTab] = useState('info');
-
-  useEffect(() => {
+    window.__reactUsersManaged = true;
+    window.__reactAuditManaged = true;
+    window.openCreateUserModal = handleOpenCreateUserModal;
+    window.__exportReactAuditLogsCSV = handleExportAuditCsv;
+    window.__onReactAuditTabOpen = () => {
+      if (!isDemo && tokenStorage.getAccessToken()) {
+        fetchAuditLogs(buildAuditQueryParams()).catch(() => {});
+      }
+    };
     window.__openReactProfileModal = (tab = 'info') => {
       setProfileModalTab(tab);
       setIsProfileModalOpen(true);
     };
     window.openProfileModal = window.__openReactProfileModal;
+
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setIsRoleModalOpen(false);
+        setIsCreateUserModalOpen(false);
+        setUserToDelete(null);
+        setActiveAuditModalLog(null);
+        setApiSelectedAuditLog(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+
     return () => {
+      window.__reactUsersManaged = false;
+      window.__reactAuditManaged = false;
+      window.openCreateUserModal = null;
+      window.__exportReactAuditLogsCSV = null;
+      window.__onReactAuditTabOpen = null;
       window.__openReactProfileModal = null;
       window.openProfileModal = null;
+      window.removeEventListener('keydown', handleEsc);
     };
-  }, []);
+  }, [
+    handleOpenCreateUserModal,
+    handleExportAuditCsv,
+    isDemo,
+    fetchAuditLogs,
+    buildAuditQueryParams,
+    setApiSelectedAuditLog
+  ]);
 
   useEffect(() => {
     const scriptEl = document.createElement('script');
@@ -103,13 +807,6 @@ export default function AdminConsolePage() {
         <span style={{"display":"none"}} className="font-mono font-bold text-2xl text-navy-900">STUDIO<span className="text-brand-500">.LMS</span></span>
       </a>
 
-      {/* Admin Console Badge (Khoảng cách gap tự nhiên, bỏ breadcrumb / /) */}
-      <div className="hidden sm:flex items-center gap-2">
-        <span className="px-2.5 py-1 rounded-lg bg-[#FDECEB] text-[#E5382E] font-mono text-xs font-bold border border-[#FBD8D6]">
-          ADMIN CONSOLE
-        </span>
-        <span className="text-xs text-[#6E6E7A] font-medium hidden xl:inline">Trung Tâm Quản Trị Hệ Thống</span>
-      </div>
       {/* Hidden span for JS backward compatibility */}
       <span id="breadcrumbCurrent" className="hidden">Kiểm duyệt khóa mới</span>
     </div>
@@ -146,81 +843,30 @@ export default function AdminConsolePage() {
         <span className="text-emerald-700 font-semibold">Uptime 99.98%</span>
       </div>
 
-      {/* In-app Notification Bell */}
-      <div className="relative" id="notifCenterContainer">
-        <button id="notifBellBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleNotificationDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shadow-2xs" title="Trung tâm thông báo hệ thống">
-          <span className="material-symbols-outlined text-xl text-[#6E6E7A]">notifications</span>
-          <span id="notifBellBadge" className="notif-badge-count absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#E5382E] text-white text-[10px] font-bold rounded-full flex items-center justify-center font-mono border-2 border-white">
-            2
-          </span>
-        </button>
-
-        {/* Notifications Dropdown Popover */}
-        <div id="notifDropdown" className="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#ECECF1] rounded-2xl shadow-2xl z-50 overflow-hidden text-xs animate-pop-in">
-          <div className="p-3.5 border-b border-[#ECECF1] bg-white flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-sm text-[#17171C]">Cảnh Báo Quản Trị</span>
-              <span id="notifDropdownBadge" className="px-2 py-0.5 rounded-full bg-[#FDECEB] text-[#E5382E] text-[10px] font-mono font-bold">
-                2 mới
-              </span>
-            </div>
-            <button onClick={(e) => { try { (new Function('event', 'e', "markAllAdminNotifsRead()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[11px] text-[#E5382E] hover:text-[#CC2E25] font-semibold flex items-center gap-1 cursor-pointer">
-              <span className="material-symbols-outlined text-xs">done_all</span>
-              <span>Đọc tất cả</span>
-            </button>
-          </div>
-
-          <div className="max-h-[300px] overflow-y-auto custom-scrollbar divide-y divide-[#ECECF1]" id="adminNotifDropdownList">
-            {/* Rendered dynamically by JS */}
-          </div>
-
-          {/* Bottom Action: Xem chi tiết (Mở form chi tiết) */}
-          <div className="p-2.5 border-t border-[#ECECF1] bg-slate-50/70">
-            <button onClick={(e) => { try { (new Function('event', 'e', "openAdminNotificationsModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn w-full py-2.5 px-3 rounded-xl bg-white hover:bg-[#FDECEB] text-[#17171C] hover:text-[#E5382E] font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 border border-[#ECECF1] hover:border-[#FBD8D6] cursor-pointer shadow-2xs">
-              <span>Xem chi tiết</span>
-              <span className="material-symbols-outlined text-base">arrow_forward</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* In-app Notification Bell (Notification Service) */}
+      <NotificationCenter
+        variant="admin"
+        allowDelete={false}
+        onNavigateTab={(tabId) => {
+          if (typeof window.switchAdminTab === 'function') {
+            window.switchAdminTab(tabId);
+          }
+        }}
+        buttonClassName="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shadow-2xs"
+        iconClassName="text-xl text-[#6E6E7A]"
+        badgeSizeClassName="min-w-[18px] h-[18px] text-[10px]"
+      />
 
       {/* Role Switching Dropdown */}
-      <div className="relative" id="roleSwitcherContainer">
-        <button id="roleSwitcherBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleRoleDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer shadow-2xs">
-          <span className="material-symbols-outlined text-base text-[#E5382E]">manage_accounts</span>
-          <span className="hidden sm:inline">Quản trị viên</span>
-          <span className="material-symbols-outlined text-xs text-[#6E6E7A]">expand_more</span>
-        </button>
-        <div id="roleSwitcherMenu" className="hidden absolute right-0 mt-2 w-64 bg-white border border-[#ECECF1] rounded-2xl shadow-xl p-2 z-50 text-xs">
-          <div className="px-2.5 py-1 text-[10px] text-[#6E6E7A] uppercase tracking-wider border-b border-slate-100 mb-1 font-bold">
-            Chuyển đổi phân hệ làm việc
-          </div>
-          <a href="index.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors mb-1 font-medium">
-            <span className="material-symbols-outlined text-sm text-[#6E6E7A]">person_outline</span>
-            <span>Khách vãng lai &amp; Khám phá</span>
-          </a>
-          <a href="student-dashboard.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors mb-1 font-medium">
-            <span className="material-symbols-outlined text-sm text-blue-600">school</span>
-            <span>Dashboard Sinh viên</span>
-          </a>
-          <a href="instructor-studio.html" className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-[#17171C] transition-colors font-medium">
-            <span className="material-symbols-outlined text-sm text-indigo-600">draw</span>
-            <span>Studio Giảng viên</span>
-          </a>
-          <div className="border-t border-slate-100 mt-1 pt-1">
-            <button
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-              className="w-full flex items-center gap-2.5 p-2 rounded-xl text-rose-600 hover:bg-rose-50 font-bold transition-colors cursor-pointer text-xs"
-            >
-              <span className="material-symbols-outlined text-sm">logout</span>
-              <span>Đăng xuất Quản trị viên</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <RoleSwitcher
+        currentRole={SYSTEM_ROLES.ADMIN}
+        buttonLabel="Quản trị viên"
+        onLogout={() => {
+          logout();
+          navigate('/login');
+        }}
+        logoutLabel="Đăng xuất Quản trị viên"
+      />
 
       {/* Admin Profile Button (Xem Thông Tin Cá Nhân) */}
       <button onClick={(e) => { try { (new Function('event', 'e', "openAdminProfileModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="adminProfileBtn" className="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424] cursor-pointer transition-colors shadow-2xs" title="Xem và chỉnh sửa thông tin cá nhân">
@@ -228,8 +874,8 @@ export default function AdminConsolePage() {
           {adminInitials}
         </div>
         <div className="hidden sm:flex flex-col text-left min-w-0">
-          <span className="text-xs sm:text-sm font-bold text-[#0E1424] truncate leading-tight">{adminName}</span>
-          <span className="text-[10px] text-[#6E6E7A] font-medium leading-none">{adminCode}</span>
+          <span className="text-sm font-bold text-[#0E1424] truncate leading-tight">{adminName}</span>
+          <span className="text-[11px] text-[#6E6E7A] font-medium leading-none">{adminCode}</span>
         </div>
         <span className="material-symbols-outlined text-xs text-[#6E6E7A] hidden md:inline">keyboard_arrow_down</span>
       </button>
@@ -256,9 +902,9 @@ export default function AdminConsolePage() {
             AD
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-[#0E1424] truncate">Quản Trị Viên Trưởng</div>
-            <div className="text-[11px] text-[#6E6E7A] truncate">System Administrator</div>
-            <div className="text-[10px] text-[#A6A6B0] font-mono truncate">#ADM-001 • root@lms.vn</div>
+            <div className="text-lg font-bold text-[#0E1424] truncate">Quản Trị Viên Trưởng</div>
+            <div className="text-[12px] text-[#6E6E7A] truncate">System Administrator</div>
+            <div className="text-[11px] text-[#A6A6B0] font-mono truncate">#ADM-001 • root@lms.vn</div>
           </div>
         </div>
         <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" title="Đóng menu">
@@ -271,7 +917,7 @@ export default function AdminConsolePage() {
 
         {/* Group 0: TỔNG QUAN HỆ THỐNG */}
         <div>
-          <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
+          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
             Tổng Quan Hệ Thống
           </div>
           <div className="space-y-1">
@@ -287,7 +933,7 @@ export default function AdminConsolePage() {
 
         {/* Group 1: VÒNG ĐỜI KHÓA HỌC */}
         <div>
-          <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
+          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
             Vòng Đời Khóa Học
           </div>
           <div className="space-y-1">
@@ -296,7 +942,7 @@ export default function AdminConsolePage() {
                 <span className="material-symbols-outlined text-lg">fact_check</span>
                 <span>Kiểm duyệt khóa mới</span>
               </div>
-              <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md bg-[#E5382E] text-white">2</span>
+              <span className="px-1.5 py-0.5 text-xs font-mono font-bold rounded-md bg-[#E5382E] text-white">2</span>
             </button>
 
             <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabApprovalUpdate" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
@@ -304,7 +950,7 @@ export default function AdminConsolePage() {
                 <span className="material-symbols-outlined text-lg">difference</span>
                 <span>Duyệt bản cập nhật</span>
               </div>
-              <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-md bg-amber-100 text-amber-800">2</span>
+              <span className="px-1.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-amber-100 text-amber-800">2</span>
             </button>
 
             <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabViolations" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
@@ -312,7 +958,7 @@ export default function AdminConsolePage() {
                 <span className="material-symbols-outlined text-lg">gavel</span>
                 <span>Khóa học vi phạm</span>
               </div>
-              <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-md bg-rose-100 text-[#E5382E]">1</span>
+              <span className="px-1.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-rose-100 text-[#E5382E]">1</span>
             </button>
 
             <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('categories')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabCategories" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 group cursor-pointer">
@@ -324,7 +970,7 @@ export default function AdminConsolePage() {
 
         {/* Group 2: NGƯỜI DÙNG & AN NINH */}
         <div>
-          <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
+          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
             Người Dùng &amp; An Ninh
           </div>
           <div className="space-y-1">
@@ -342,7 +988,7 @@ export default function AdminConsolePage() {
 
         {/* Group 3: BÁO CÁO & HẠ TẦNG */}
         <div>
-          <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
+          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
             Báo Cáo &amp; Hạ Tầng
           </div>
           <div className="space-y-1">
@@ -365,11 +1011,11 @@ export default function AdminConsolePage() {
 
       {/* 3. Sidebar Footer (matching instructor-studio.html) */}
       <div className="p-3 border-t border-[#ECECF1] bg-white flex items-center justify-between text-xs">
-        <a href="index.html" className="flex items-center gap-1.5 text-xs text-[#6E6E7A] hover:text-[#E5382E] transition-colors py-1 px-2 rounded-lg hover:bg-slate-50" title="Trở về cổng chính">
+        <a href="index.html" className="flex items-center gap-1.5 text-xs sm:text-sm text-[#6E6E7A] hover:text-[#E5382E] transition-colors py-1 px-2 rounded-lg hover:bg-slate-50" title="Trở về cổng chính">
           <span className="material-symbols-outlined text-base">arrow_back</span>
           <span className="font-medium">Về trang chủ</span>
         </a>
-        <span className="text-[10px] text-[#A6A6B0] font-mono">v2.4 Console</span>
+        <span className="text-[11px] text-[#A6A6B0] font-mono">v2.4 Console</span>
       </div>
     </aside>
 
@@ -382,7 +1028,7 @@ export default function AdminConsolePage() {
           <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-[#0E1424] tracking-tight">
             Bảng Điều Khiển Quản Trị Hệ Thống
           </h1>
-          <p id="pageDescription" className="text-xs text-[#6E6E7A] mt-0.5">
+          <p id="pageDescription" className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
             Tổng quan tình trạng vận hành toàn sàn, các nhiệm vụ phê duyệt cần xử lý và cảnh báo hạ tầng quan trọng.
           </p>
         </div>
@@ -414,7 +1060,7 @@ export default function AdminConsolePage() {
                 <div className="w-10 h-10 rounded-xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center">
                   <span className="material-symbols-outlined text-xl">fact_check</span>
                 </div>
-                <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-[#FDECEB] text-[#E5382E] border border-[#FBD8D6]">
+                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-[#FDECEB] text-[#E5382E] border border-[#FBD8D6]">
                   ƯU TIÊN 24H
                 </span>
               </div>
@@ -435,7 +1081,7 @@ export default function AdminConsolePage() {
                 <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                   <span className="material-symbols-outlined text-xl">difference</span>
                 </div>
-                <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">
                   SHADOW DRAFT
                 </span>
               </div>
@@ -456,7 +1102,7 @@ export default function AdminConsolePage() {
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                   <span className="material-symbols-outlined text-xl">dns</span>
                 </div>
-                <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                   100% HEALTHY
                 </span>
@@ -478,7 +1124,7 @@ export default function AdminConsolePage() {
                 <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                   <span className="material-symbols-outlined text-xl">group</span>
                 </div>
-                <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-blue-50 text-blue-700 border border-blue-200">
                   REALTIME
                 </span>
               </div>
@@ -591,7 +1237,7 @@ export default function AdminConsolePage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-xs text-[#E5382E]">#CRS-8821</span>
-                        <span className="badge badge-red font-mono text-[9px] font-bold px-1.5 py-0.2">DUYỆT MỚI</span>
+                        <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">DUYỆT MỚI</span>
                         <span className="text-xs text-slate-400">• TS. Nguyễn Nam</span>
                       </div>
                       <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
@@ -612,7 +1258,7 @@ export default function AdminConsolePage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-xs text-amber-700">#CRS-7719</span>
-                        <span className="badge badge-amber font-mono text-[9px] font-bold px-1.5 py-0.2">BẢN CẬP NHẬT</span>
+                        <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.2">BẢN CẬP NHẬT</span>
                         <span className="text-xs text-slate-400">• KS. Lê Minh Đức</span>
                       </div>
                       <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Cloud-Native DevOps &amp; CI/CD Pipeline với Docker</div>
@@ -633,7 +1279,7 @@ export default function AdminConsolePage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-xs text-rose-700">#CRS-6520</span>
-                        <span className="badge badge-red font-mono text-[9px] font-bold px-1.5 py-0.2">KHIẾU NẠI BẢN QUYỀN</span>
+                        <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">KHIẾU NẠI BẢN QUYỀN</span>
                         <span className="text-xs text-slate-400">• 3 Báo cáo</span>
                       </div>
                       <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Khóa Học UI/UX Figma Design System Chuyên Sâu</div>
@@ -655,7 +1301,7 @@ export default function AdminConsolePage() {
                     <span className="material-symbols-outlined text-lg text-emerald-600">health_and_safety</span>
                     <h3 className="font-bold text-base text-[#0E1424]">Sức Khỏe Microservices</h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold border border-emerald-200">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-mono font-bold border border-emerald-200">
                     6 UP
                   </span>
                 </div>
@@ -1301,7 +1947,7 @@ export default function AdminConsolePage() {
           <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-[#17171C]">Danh Sách Giám Sát:</span>
-              <span className="badge badge-red font-mono text-[10px] font-bold px-2 py-0.5">1 Báo Cáo Vi Phạm</span>
+              <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">1 Báo Cáo Vi Phạm</span>
               <span className="text-xs text-[#6E6E7A] hidden sm:inline">• 6 khóa đang phát hành theo dõi</span>
             </div>
             <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
@@ -1505,7 +2151,7 @@ export default function AdminConsolePage() {
           <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-[#17171C]">Cây Phân Cấp:</span>
-              <span className="badge badge-navy font-mono text-[10px] font-bold px-2 py-0.5">8 Danh Mục Chính</span>
+              <span className="badge badge-navy font-mono text-[11px] font-bold px-2 py-0.5">8 Danh Mục Chính</span>
               <span className="text-xs text-[#6E6E7A] hidden sm:inline">• 24 chuyên đề đào tạo trực thuộc</span>
             </div>
             <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
@@ -1759,26 +2405,66 @@ export default function AdminConsolePage() {
           <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-[#17171C]">Tài Khoản Toàn Sàn:</span>
-              <span className="badge badge-green font-mono text-[10px] font-bold px-2 py-0.5">2,450 Thành Viên</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• 1,842 đang trực tuyến</span>
+              <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">{totalMembersCount} Thành Viên</span>
+              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• {activeMembersCount}</span>
             </div>
             <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
               <div className="relative flex items-center w-full sm:w-60 lg:w-64">
                 <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-                <input type="text" id="userSearchInput" onInput={(e) => { try { (new Function('event', 'e', "executeUserSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') executeUserSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm theo họ tên, email..." className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs" />
+                <input
+                  type="text"
+                  id="userSearchInput"
+                  value={userSearch}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserPage(1);
+                  }}
+                  placeholder="Tìm theo họ tên, email..."
+                  className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs"
+                />
               </div>
-              <select id="userRoleFilter" onChange={(e) => { try { (new Function('event', 'e', "executeUserSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs">
+              <select
+                id="userRoleFilter"
+                value={userRoleFilter}
+                onChange={(e) => {
+                  setUserRoleFilter(e.target.value);
+                  setUserPage(1);
+                }}
+                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
+              >
                 <option value="ALL">Tất cả vai trò</option>
-                <option value="HỌC VIÊN">Học viên</option>
-                <option value="GIẢNG VIÊN">Giảng viên</option>
-                <option value="QUẢN TRỊ VIÊN">Quản trị viên</option>
+                <option value="ROLE_STUDENT">Học viên</option>
+                <option value="ROLE_INSTRUCTOR">Giảng viên</option>
+                <option value="ROLE_ADMIN">Quản trị viên</option>
               </select>
-              <select id="userStatusFilter" onChange={(e) => { try { (new Function('event', 'e', "executeUserSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs">
+              <select
+                id="userStatusFilter"
+                value={userStatusFilter}
+                onChange={(e) => {
+                  setUserStatusFilter(e.target.value);
+                  setUserPage(1);
+                }}
+                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
+              >
                 <option value="ALL">Tất cả trạng thái</option>
                 <option value="ACTIVE">Đang hoạt động</option>
-                <option value="BANNED">Đã bị khóa</option>
+                <option value="LOCKED">Đã bị khóa</option>
+                <option value="PENDING_VERIFICATION">Chờ xác minh</option>
               </select>
-              <button onClick={(e) => { try { (new Function('event', 'e', "openCreateUserModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-sm shadow-xs hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer">
+              <button
+                type="button"
+                onClick={handleRefreshUsers}
+                disabled={usersLoading}
+                className="tactile-btn px-3 py-2.5 rounded-xl border border-[#ECECF1] bg-white text-[#17171C] font-semibold text-sm shadow-2xs hover:bg-slate-50 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="Làm mới danh sách từ GET /api/v1/admin/users"
+              >
+                <span className={`material-symbols-outlined text-base ${usersLoading ? 'animate-spin' : ''}`}>refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenCreateUserModal}
+                className="tactile-btn px-4 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-sm shadow-xs hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
+              >
                 <span className="material-symbols-outlined text-base">person_add</span>
                 <span>Thêm Mới</span>
               </button>
@@ -1799,189 +2485,147 @@ export default function AdminConsolePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECECF1] text-[#17171C]" id="userTableBody">
-                  {/* User 1 */}
-                  <tr id="userRow-1" className="user-row hover:bg-slate-50/70 transition-colors" data-name="Lê Quốc Bảo" data-email="bao.le@techcorp.vn" data-role="HỌC VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">Lê Quốc Bảo</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">bao.le@techcorp.vn</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">HỌC VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">4 khóa học</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-08-12</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Lê Quốc Bảo', 'Học viên', 'userRow-1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-1', 'Lê Quốc Bảo')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
+                  {!isDemo && usersLoading && displayUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-[#6E6E7A]">
+                        <div className="inline-flex items-center gap-2">
+                          <span className="material-symbols-outlined animate-spin text-base text-[#E5382E]">sync</span>
+                          <span>Đang tải danh sách người dùng từ GET /api/v1/admin/users...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : !isDemo && usersError && displayUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-rose-600 space-y-2">
+                        <div className="font-semibold">{usersError}</div>
+                        <button
+                          type="button"
+                          onClick={handleRefreshUsers}
+                          className="px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold hover:bg-rose-100 cursor-pointer"
+                        >
+                          Thử tải lại
+                        </button>
+                      </td>
+                    </tr>
+                  ) : paginatedUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-[#6E6E7A] space-y-2">
+                        <div>Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.</div>
+                        {(userSearch || userRoleFilter !== 'ALL' || userStatusFilter !== 'ALL') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserSearch('');
+                              setUserRoleFilter('ALL');
+                              setUserStatusFilter('ALL');
+                              setUserPage(1);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] text-[#17171C] font-semibold hover:bg-slate-100 cursor-pointer"
+                          >
+                            Đặt lại bộ lọc
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedUsers.map((u) => {
+                      const uId = getUserId(u);
+                      const uName = u.fullName || u.name || 'Người dùng';
+                      const uEmail = u.email || '—';
+                      const uRoles = getUserRolesList(u);
+                      const primaryRoleMeta = ROLE_META[getPrimaryRole(u)] || ROLE_META.ROLE_STUDENT;
+                      const uStatus = String(u.status || 'ACTIVE').toUpperCase();
+                      const statusMeta = STATUS_META[uStatus] || { label: uStatus, badgeClass: 'badge-navy', isLocked: false };
+                      const isRowBusy = busyUserId === uId;
+                      const activityLabel =
+                        u.coursesLabel ||
+                        (typeof u.coursesCount === 'number'
+                          ? `${u.coursesCount} khóa học`
+                          : u.lastLoginAt
+                            ? `Đăng nhập: ${formatDateShort(u.lastLoginAt)}`
+                            : '—');
 
-                  {/* User 2 */}
-                  <tr id="userRow-2" className="user-row hover:bg-slate-50/70 transition-colors" data-name="TS. Nguyễn Hoàng Nam" data-email="nam.nguyen@archlab.edu.vn" data-role="GIẢNG VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">TS. Nguyễn Hoàng Nam</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">nam.nguyen@archlab.edu.vn</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-red">GIẢNG VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">3 khóa giảng dạy</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-05-01</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('TS. Nguyễn Hoàng Nam', 'Giảng viên', 'userRow-2')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-2', 'TS. Nguyễn Hoàng Nam')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 3 */}
-                  <tr id="userRow-3" className="bg-rose-50/20 user-row hover:bg-rose-50/40 transition-colors" data-name="Vũ Trọng Đức" data-email="duc.vu@spammer.org" data-role="HỌC VIÊN" data-status="BANNED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#6E6E7A] user-name">Vũ Trọng Đức</div>
-                      <div className="text-[11px] text-[#A6A6B0] font-mono user-email">duc.vu@spammer.org</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">HỌC VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-red">ĐÃ BỊ KHÓA</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">1 khóa học</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-07-04</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Vũ Trọng Đức', 'Học viên', 'userRow-3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-3', 'Vũ Trọng Đức')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer">Mở khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 4 */}
-                  <tr id="userRow-4" className="user-row hover:bg-slate-50/70 transition-colors" data-name="Đỗ Thu Trang" data-email="trang.do@fintechviet.io" data-role="HỌC VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">Đỗ Thu Trang</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">trang.do@fintechviet.io</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">HỌC VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">6 khóa học</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-06-15</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Đỗ Thu Trang', 'Học viên', 'userRow-4')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-4', 'Đỗ Thu Trang')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 5 */}
-                  <tr id="userRow-5" className="user-row hover:bg-slate-50/70 transition-colors" data-name="ThS. Trần Đình Trọng" data-email="trong.tran@cloudexperts.vn" data-role="GIẢNG VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">ThS. Trần Đình Trọng</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">trong.tran@cloudexperts.vn</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-red">GIẢNG VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">5 khóa giảng dạy</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-03-20</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('ThS. Trần Đình Trọng', 'Giảng viên', 'userRow-5')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-5', 'ThS. Trần Đình Trọng')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 6 */}
-                  <tr id="userRow-6" className="user-row hover:bg-slate-50/70 transition-colors" data-name="Nguyễn Minh Khang" data-email="khang.nguyen@securityhub.com" data-role="QUẢN TRỊ VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">Nguyễn Minh Khang</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">khang.nguyen@securityhub.com</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">QUẢN TRỊ VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">12 quyền hạn</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-01-10</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Nguyễn Minh Khang', 'Quản trị viên', 'userRow-6')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-6', 'Nguyễn Minh Khang')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 7 */}
-                  <tr id="userRow-7" className="user-row hover:bg-slate-50/70 transition-colors" data-name="Phạm Thu Uyên" data-email="uyen.pham@datastat.edu.vn" data-role="HỌC VIÊN" data-status="ACTIVE">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] user-name">Phạm Thu Uyên</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono user-email">uyen.pham@datastat.edu.vn</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">HỌC VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-green">HOẠT ĐỘNG</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono">2 khóa học</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-08-28</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Phạm Thu Uyên', 'Học viên', 'userRow-7')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-7', 'Phạm Thu Uyên')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Khóa</button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* User 8 */}
-                  <tr id="userRow-8" className="bg-rose-50/20 user-row hover:bg-rose-50/40 transition-colors" data-name="Hoàng Minh Tuấn" data-email="tuan.hoang@cryptoshadow.net" data-role="HỌC VIÊN" data-status="BANNED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#6E6E7A] user-name">Hoàng Minh Tuấn</div>
-                      <div className="text-[11px] text-[#A6A6B0] font-mono user-email">tuan.hoang@cryptoshadow.net</div>
-                    </td>
-                    <td className="py-3.5 px-4 user-role-col">
-                      <span className="badge badge-navy">HỌC VIÊN</span>
-                    </td>
-                    <td className="py-3.5 px-4 user-status-col">
-                      <span className="badge badge-red">ĐÃ BỊ KHÓA</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">0 khóa học</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-09-02</td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openRoleModal('Hoàng Minh Tuấn', 'Học viên', 'userRow-8')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer">Phân quyền</button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "toggleUserBanRow('userRow-8', 'Hoàng Minh Tuấn')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="user-ban-btn text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer">Mở khóa</button>
-                      </div>
-                    </td>
-                  </tr>
+                      return (
+                        <tr
+                          key={uId}
+                          id={`userRow-${uId}`}
+                          className={`user-row transition-colors ${
+                            statusMeta.isLocked
+                              ? 'bg-rose-50/20 hover:bg-rose-50/40'
+                              : 'hover:bg-slate-50/70'
+                          }`}
+                          data-name={uName}
+                          data-email={uEmail}
+                          data-role={primaryRoleMeta.label}
+                          data-status={uStatus}
+                        >
+                          <td className="py-3.5 px-4">
+                            <div className={`font-bold user-name ${statusMeta.isLocked ? 'text-[#6E6E7A]' : 'text-[#0E1424]'}`}>
+                              {uName}
+                            </div>
+                            <div className={`text-[11px] font-mono user-email ${statusMeta.isLocked ? 'text-[#A6A6B0]' : 'text-[#6E6E7A]'}`}>
+                              {uEmail}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 user-role-col">
+                            <div className="flex flex-wrap gap-1">
+                              {uRoles.map((r) => {
+                                const meta = ROLE_META[r] || { label: r, badgeClass: 'badge-navy' };
+                                return (
+                                  <span key={r} className={`badge ${meta.badgeClass}`}>
+                                    {meta.label}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 user-status-col">
+                            <span className={`badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
+                          </td>
+                          <td className={`py-3.5 px-4 font-mono ${statusMeta.isLocked ? 'text-[#A6A6B0]' : ''}`}>
+                            {activityLabel}
+                          </td>
+                          <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">
+                            {formatDateShort(u.createdAt)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => handleOpenRoleModal(u)}
+                                className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Phân quyền
+                              </button>
+                              <span className="text-slate-300">|</span>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => handleToggleUserStatus(u)}
+                                className={`user-ban-btn font-bold cursor-pointer disabled:opacity-50 ${
+                                  statusMeta.isLocked
+                                    ? 'text-emerald-700 hover:text-emerald-900'
+                                    : 'text-rose-600 hover:text-rose-800'
+                                }`}
+                              >
+                                {isRowBusy ? 'Đang xử lý...' : statusMeta.isLocked ? 'Mở khóa' : 'Khóa'}
+                              </button>
+                              <span className="text-slate-300">|</span>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => handleRequestDeleteUser(u)}
+                                className="text-slate-500 hover:text-rose-700 font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1989,46 +2633,210 @@ export default function AdminConsolePage() {
             {/* Pagination Bar for Pane 5 */}
             <div id="userPagination" className="border-t border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
               <div className="text-[#6E6E7A]" id="userPaginationInfo">
-                Đang tải người dùng...
+                {filteredUsers.length === 0 ? (
+                  <span className="text-rose-600 font-semibold inline-flex items-center gap-1">
+                    <span className="material-symbols-outlined text-xs">search_off</span>
+                    Không tìm thấy kết quả phù hợp
+                  </span>
+                ) : (
+                  <>
+                    Hiển thị <span className="font-bold text-[#0E1424] font-mono">{userStartIdx}-{userEndIdx}</span> trên tổng số{' '}
+                    <span className="font-bold text-[#0E1424] font-mono">{filteredUsers.length}</span> bản ghi
+                  </>
+                )}
               </div>
-              <div className="flex items-center gap-1.5" id="userPaginationControls">
-                {/* Dynamically populated buttons */}
-              </div>
+              {filteredUsers.length > 0 && (
+                <div className="flex items-center gap-1.5" id="userPaginationControls">
+                  <button
+                    type="button"
+                    disabled={safeUserPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
+                      safeUserPage <= 1
+                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
+                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-sm">chevron_left</span>
+                    <span>Trước</span>
+                  </button>
+                  {Array.from({ length: totalUserPages }, (_, idx) => idx + 1).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setUserPage(p)}
+                      className={`w-7 h-7 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        p === safeUserPage
+                          ? 'bg-[#E5382E] text-white shadow-xs'
+                          : 'border border-[#ECECF1] hover:bg-slate-100 text-[#17171C]'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeUserPage >= totalUserPages}
+                    onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
+                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
+                      safeUserPage >= totalUserPages
+                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
+                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
+                    }`}
+                  >
+                    <span>Sau</span>
+                    <span className="material-symbols-outlined text-sm">chevron_right</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
 
         {/* ================= PANE 6: NHẬT KÝ KIỂM TOÁN ================= */}
         <section id="paneAudit" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
+          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-[#17171C]">Nhật Ký Kiểm Toán:</span>
-              <span className="badge badge-navy font-mono text-[10px] font-bold px-2 py-0.5">BẤT BIẾN</span>
+              <span className="badge badge-navy font-mono text-[11px] font-bold px-2 py-0.5">BẤT BIẾN</span>
               <span className="text-xs text-[#6E6E7A] hidden sm:inline">• Lưu trữ đối soát bảo mật hệ thống</span>
             </div>
-            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-              <div className="relative flex items-center w-full sm:w-60 lg:w-64">
+            <div className="flex items-center gap-2 flex-wrap w-full xl:w-auto">
+              <div className="relative flex items-center w-full sm:w-56 lg:w-60">
                 <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-                <input type="text" id="auditSearchInput" onInput={(e) => { try { (new Function('event', 'e', "executeAuditSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') executeAuditSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm theo tác nhân, IP..." className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs" />
+                <input
+                  type="text"
+                  id="auditSearchInput"
+                  value={auditSearch}
+                  onChange={(e) => {
+                    setAuditSearch(e.target.value);
+                    if (isDemo) setAuditPage(0);
+                  }}
+                  placeholder="Tìm tác nhân, email, IP, UUID..."
+                  className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs"
+                />
               </div>
-              <select id="auditActionFilter" onChange={(e) => { try { (new Function('event', 'e', "executeAuditSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs">
+              <select
+                id="auditActionFilter"
+                value={auditActionFilter}
+                onChange={(e) => {
+                  setAuditActionFilter(e.target.value);
+                  setAuditPage(0);
+                }}
+                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs max-w-[220px]"
+              >
                 <option value="ALL">Tất cả hành động</option>
-                <option value="DUYỆT KHÓA HỌC">Duyệt khóa học</option>
-                <option value="TẠM ẨN KHÓA">Tạm ẩn khóa</option>
-                <option value="KHÓA TÀI KHOẢN">Khóa tài khoản</option>
-                <option value="CẬP NHẬT DANH MỤC">Cập nhật danh mục</option>
-                <option value="THU HỒI PHIÊN">Thu hồi phiên</option>
-                <option value="PHÂN QUYỀN">Phân quyền</option>
-                <option value="CẤU HÌNH HỆ THỐNG">Cấu hình hệ thống</option>
-                <option value="CẢNH BÁO AN NINH">Cảnh báo an ninh</option>
-                <option value="SAO LƯU HỆ THỐNG">Sao lưu hệ thống</option>
+                {BACKEND_AUDIT_ACTION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
-              <button onClick={(e) => { try { (new Function('event', 'e', "exportAuditLogsCSV()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-sm font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer">
+              <select
+                id="auditResourceFilter"
+                value={auditResourceFilter}
+                onChange={(e) => {
+                  setAuditResourceFilter(e.target.value);
+                  setAuditPage(0);
+                }}
+                className="px-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
+              >
+                <option value="ALL">Tất cả tài nguyên</option>
+                <option value="AUTH">AUTH (Xác thực)</option>
+                <option value="USER">USER (Người dùng)</option>
+              </select>
+              <DateRangePicker
+                id="auditDateRange"
+                fromDate={auditFromDate}
+                toDate={auditToDate}
+                onChange={(nextFrom, nextTo) => {
+                  setAuditFromDate(nextFrom);
+                  setAuditToDate(nextTo);
+                  setAuditPage(0);
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleRefreshAuditLogs}
+                disabled={auditLoading}
+                className="tactile-btn px-3 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-sm font-semibold flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
+                title="Làm mới nhật ký từ GET /api/v1/admin/audit-logs"
+              >
+                <span className={`material-symbols-outlined text-base ${auditLoading ? 'animate-spin' : ''}`}>refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportAuditCsv}
+                className="tactile-btn px-4 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-sm font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
                 <span className="material-symbols-outlined text-base text-[#E5382E]">download</span>
                 <span>Xuất CSV</span>
               </button>
             </div>
           </div>
+
+          {(auditActorFilter || auditTargetFilter || matchedAuditSearchUser) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {auditActorFilter && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-[#E5382E] font-semibold">
+                  <span>Actor UUID: {userByIdMap.get(auditActorFilter)?.email || auditActorFilter}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditActorFilter('');
+                      setAuditPage(0);
+                    }}
+                    className="hover:text-rose-800 cursor-pointer font-bold"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {auditTargetFilter && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                  <span>Target UUID: {userByIdMap.get(auditTargetFilter)?.email || auditTargetFilter}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditTargetFilter('');
+                      setAuditPage(0);
+                    }}
+                    className="hover:text-indigo-900 cursor-pointer font-bold"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {matchedAuditSearchUser && !auditActorFilter && !auditTargetFilter && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800">
+                  <span>Tra cứu toàn hệ thống theo <strong>{matchedAuditSearchUser.label}</strong>:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditActorFilter(matchedAuditSearchUser.userId);
+                      setAuditSearch('');
+                      setAuditPage(0);
+                    }}
+                    className="font-bold underline hover:text-blue-950 cursor-pointer"
+                  >
+                    Là Tác nhân
+                  </button>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditTargetFilter(matchedAuditSearchUser.userId);
+                      setAuditSearch('');
+                      setAuditPage(0);
+                    }}
+                    className="font-bold underline hover:text-blue-950 cursor-pointer"
+                  >
+                    Là Mục tiêu
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
@@ -2045,135 +2853,103 @@ export default function AdminConsolePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECECF1]" id="auditTableBody">
-                  {/* Row 1 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94821038" data-time="2026-09-22 21:15:02" data-actor="admin_root" data-action="DUYỆT KHÓA HỌC" data-detail="Phê duyệt bản cập nhật đề cương khóa Microservices v1.3" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;course_id&quot;: &quot;CRS-8821&quot;, &quot;version&quot;: &quot;1.3&quot;, &quot;previous_status&quot;: &quot;PENDING_REVIEW&quot;, &quot;new_status&quot;: &quot;PUBLISHED&quot;, &quot;modules_added&quot;: [&quot;Transactional Outbox&quot;, &quot;Idempotent Kafka Consumer&quot;], &quot;approved_by&quot;: &quot;admin_root&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 21:15:02</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_root</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-green">DUYỆT KHÓA HỌC</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Phê duyệt bản cập nhật đề cương khóa Microservices v1.3</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
+                  {!isDemo && auditLoading && displayedAuditRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-[#6E6E7A]">
+                        <div className="inline-flex items-center gap-2">
+                          <span className="material-symbols-outlined animate-spin text-base text-[#E5382E]">sync</span>
+                          <span>Đang tải nhật ký kiểm toán từ GET /api/v1/admin/audit-logs...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : !isDemo && auditError && displayedAuditRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-rose-600 space-y-2">
+                        <div className="font-semibold">{auditError}</div>
+                        <button
+                          type="button"
+                          onClick={handleRefreshAuditLogs}
+                          className="px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold hover:bg-rose-100 cursor-pointer"
+                        >
+                          Thử tải lại
+                        </button>
+                      </td>
+                    </tr>
+                  ) : displayedAuditRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-[#6E6E7A] space-y-2">
+                        <div>Không có bản ghi nhật ký kiểm toán phù hợp với bộ lọc hiện tại.</div>
+                        {(auditSearch ||
+                          auditActionFilter !== 'ALL' ||
+                          auditResourceFilter !== 'ALL' ||
+                          auditFromDate ||
+                          auditToDate ||
+                          auditActorFilter ||
+                          auditTargetFilter) && (
+                          <button
+                            type="button"
+                            onClick={handleResetAuditFilters}
+                            className="px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] text-[#17171C] font-semibold hover:bg-slate-100 cursor-pointer"
+                          >
+                            Đặt lại bộ lọc
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    displayedAuditRows.map((logItem, idx) => {
+                      const rowId = logItem.auditLogId || logItem.id || `audit-${idx}`;
+                      const timeStr = formatAuditDateTime(logItem.createdAt);
+                      const actorDisplay = resolveAuditActorDisplay(logItem, userByIdMap);
+                      const actionMeta = getAuditActionMeta(logItem);
+                      const summaryText = buildAuditSummary(logItem, userByIdMap);
+                      const ipText = logItem.ipAddress || '—';
 
-                  {/* Row 2 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94820991" data-time="2026-09-22 20:42:18" data-actor="he_thong_tu_dong" data-action="THU HỒI PHIÊN" data-detail="Thu hồi token đăng nhập hết hạn người dùng trên Redis session cache" data-ip="10.0.4.12" data-status="Thành công" data-diff="{&quot;job&quot;: &quot;SessionReaperJob&quot;, &quot;expired_tokens_revoked&quot;: 142, &quot;cache_node&quot;: &quot;redis-cluster-master-01&quot;, &quot;execution_time_ms&quot;: 48}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 20:42:18</td>
-                    <td className="py-3 px-4 font-bold text-[#0E1424] audit-actor">he_thong_tu_dong</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-amber">THU HỒI PHIÊN</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Thu hồi token đăng nhập hết hạn người dùng</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">10.0.4.12</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 3 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94820715" data-time="2026-09-22 18:30:10" data-actor="admin_root" data-action="KHÓA TÀI KHOẢN" data-detail="Khóa tài khoản duc.vu@spammer.org do vi phạm bình luận" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;target_user&quot;: &quot;duc.vu@spammer.org&quot;, &quot;previous_status&quot;: &quot;ACTIVE&quot;, &quot;new_status&quot;: &quot;BANNED&quot;, &quot;reason&quot;: &quot;Spam quảng cáo sai lệch chính sách&quot;, &quot;session_invalidated&quot;: true}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 18:30:10</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_root</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-red">KHÓA TÀI KHOẢN</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Khóa tài khoản duc.vu@spammer.org do vi phạm bình luận</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 4 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94820420" data-time="2026-09-22 15:10:45" data-actor="admin_root" data-action="CẬP NHẬT DANH MỤC" data-detail="Đổi tên danh mục 'Kiến Trúc Phân Tán'" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;category_id&quot;: &quot;CAT-01&quot;, &quot;old_name&quot;: &quot;Kiến Trúc Đám Mây & Microservice&quot;, &quot;new_name&quot;: &quot;Kiến Trúc Phân Tán&quot;, &quot;slug&quot;: &quot;kien-truc-phan-tan&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 15:10:45</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_root</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-navy">CẬP NHẬT DANH MỤC</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Đổi tên danh mục 'Kiến Trúc Phân Tán'</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 5 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94820104" data-time="2026-09-22 11:05:30" data-actor="admin_root" data-action="PHÂN QUYỀN" data-detail="Thăng cấp tài khoản nam.nguyen@archlab.edu.vn lên Giảng viên" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;user_email&quot;: &quot;nam.nguyen@archlab.edu.vn&quot;, &quot;old_role&quot;: &quot;STUDENT&quot;, &quot;new_role&quot;: &quot;INSTRUCTOR&quot;, &quot;assigned_by&quot;: &quot;admin_root&quot;, &quot;approved_reason&quot;: &quot;Hồ sơ tiến sĩ và lý lịch khoa học hợp lệ&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 11:05:30</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_root</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-red">PHÂN QUYỀN</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Thăng cấp tài khoản nam.nguyen@archlab.edu.vn lên Giảng viên</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 6 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94819882" data-time="2026-09-22 09:40:12" data-actor="admin_root" data-action="TẠM ẨN KHÓA" data-detail="Tạm ẩn khóa 'Luyện Thi Chứng Chỉ AWS Solutions Architect' do vi phạm nhãn hiệu" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;course_id&quot;: &quot;CRS-4921&quot;, &quot;action&quot;: &quot;HIDE_COURSE&quot;, &quot;reason&quot;: &quot;Vi phạm thương hiệu AWS Logo&quot;, &quot;status&quot;: &quot;HIDDEN&quot;, &quot;operator&quot;: &quot;admin_root&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-22 09:40:12</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_root</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-amber">TẠM ẨN KHÓA</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Tạm ẩn khóa 'Luyện Thi AWS' do vi phạm nhãn hiệu</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 7 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94819430" data-time="2026-09-21 16:20:05" data-actor="admin_security" data-action="PHÂN QUYỀN" data-detail="Duyệt nâng cấp quyền Giảng viên cho TS. Nguyễn Trọng Hải" data-ip="14.161.32.19" data-status="Thành công" data-diff="{&quot;user_email&quot;: &quot;hai.nguyen@aiuniv.edu.vn&quot;, &quot;role&quot;: &quot;INSTRUCTOR&quot;, &quot;verified_documents&quot;: [&quot;PhD_Diploma_AI.pdf&quot;, &quot;Identity_Card.pdf&quot;], &quot;status&quot;: &quot;APPROVED&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-21 16:20:05</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">admin_security</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-red">PHÂN QUYỀN</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Duyệt hồ sơ Giảng viên TS. Nguyễn Trọng Hải</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">14.161.32.19</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 8 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94818901" data-time="2026-09-21 14:05:40" data-actor="admin_finance" data-action="CẤU HÌNH HỆ THỐNG" data-detail="Cập nhật tỷ lệ chia sẻ doanh thu khóa học: Giảng viên 75% / Sàn 25%" data-ip="118.69.14.82" data-status="Thành công" data-diff="{&quot;config_key&quot;: &quot;REVENUE_SHARE_RATIO&quot;, &quot;previous_value&quot;: &quot;70/30&quot;, &quot;new_value&quot;: &quot;75/25&quot;, &quot;effective_date&quot;: &quot;2026-10-01&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-21 14:05:40</td>
-                    <td className="py-3 px-4 font-bold text-[#0E1424] audit-actor">admin_finance</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-navy">CẤU HÌNH HỆ THỐNG</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Cập nhật tỷ lệ chia sẻ doanh thu: GV 75% / Sàn 25%</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">118.69.14.82</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 9 */}
-                  <tr className="audit-row hover:bg-rose-50/20 cursor-pointer transition-colors" data-trace="TRC-94818112" data-time="2026-09-21 03:12:59" data-actor="he_thong_tu_dong" data-action="CẢNH BÁO AN NINH" data-detail="Phát hiện dải IP 194.26.29.112 quét cổng API - Tự động đưa vào Blacklist" data-ip="194.26.29.112" data-status="Đã chặn" data-diff="{&quot;threat_type&quot;: &quot;PORT_SCAN_ATTEMPT&quot;, &quot;source_ip&quot;: &quot;194.26.29.112&quot;, &quot;firewall_rule&quot;: &quot;DROP_ALL_TRAFFIC&quot;, &quot;duration&quot;: &quot;86400s&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-21 03:12:59</td>
-                    <td className="py-3 px-4 font-bold text-[#E5382E] audit-actor">he_thong_tu_dong</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-red">CẢNH BÁO AN NINH</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Phát hiện quét cổng API - Tự động đưa vào Blacklist</td>
-                    <td className="py-3 px-4 text-rose-600 font-bold audit-ip">194.26.29.112</td>
-                    <td className="py-3 px-4 text-rose-600 font-bold">Đã chặn</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
-
-                  {/* Row 10 */}
-                  <tr className="audit-row hover:bg-slate-50 cursor-pointer transition-colors" data-trace="TRC-94817550" data-time="2026-09-20 23:59:00" data-actor="he_thong_tu_dong" data-action="SAO LƯU HỆ THỐNG" data-detail="Hoàn tất sao lưu toàn vẹn Snapshot cơ sở dữ liệu học tập định kỳ cuối ngày" data-ip="10.0.4.15" data-status="Thành công" data-diff="{&quot;backup_id&quot;: &quot;BKP-20260920-DB&quot;, &quot;size_bytes&quot;: 4829104820, &quot;checksum_sha256&quot;: &quot;8f3b...12a9&quot;, &quot;storage_target&quot;: &quot;s3-cold-backup-ap-southeast-1&quot;}" onClick={(e) => { try { (new Function('event', 'e', "openAuditDetail(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">2026-09-20 23:59:00</td>
-                    <td className="py-3 px-4 font-bold text-[#0E1424] audit-actor">he_thong_tu_dong</td>
-                    <td className="py-3 px-4 audit-action"><span className="badge badge-navy">SAO LƯU HỆ THỐNG</span></td>
-                    <td className="py-3 px-4 font-sans audit-detail">Hoàn tất sao lưu toàn vẹn Snapshot CSDL định kỳ</td>
-                    <td className="py-3 px-4 text-[#6E6E7A] audit-ip">10.0.4.15</td>
-                    <td className="py-3 px-4 text-emerald-600 font-bold">Thành công</td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                    </td>
-                  </tr>
+                      return (
+                        <tr
+                          key={rowId}
+                          onClick={() => handleOpenAuditDetail(logItem)}
+                          className={`audit-row cursor-pointer transition-colors ${
+                            actionMeta.isError ? 'bg-rose-50/20 hover:bg-rose-50/40' : 'hover:bg-slate-50'
+                          }`}
+                          data-trace={rowId}
+                          data-time={timeStr}
+                          data-actor={actorDisplay.label}
+                          data-action={logItem.action || actionMeta.label}
+                          data-detail={summaryText}
+                          data-ip={ipText}
+                          data-status={actionMeta.statusText}
+                        >
+                          <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">{timeStr}</td>
+                          <td className="py-3 px-4 audit-actor">
+                            <div className={`font-bold ${actionMeta.isError ? 'text-[#E5382E]' : 'text-[#0E1424]'}`}>
+                              {actorDisplay.label}
+                            </div>
+                            {actorDisplay.subLabel && (
+                              <div className="text-[11px] text-[#6E6E7A] truncate max-w-[180px]" title={actorDisplay.subLabel}>
+                                {actorDisplay.subLabel}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 audit-action whitespace-nowrap">
+                            <span className={`badge ${actionMeta.badgeClass}`}>{actionMeta.label}</span>
+                          </td>
+                          <td className="py-3 px-4 font-sans audit-detail max-w-md">
+                            <div className="line-clamp-2 text-[#17171C]">{summaryText}</div>
+                          </td>
+                          <td className={`py-3 px-4 audit-ip whitespace-nowrap ${actionMeta.isError ? 'text-rose-600 font-bold' : 'text-[#6E6E7A]'}`}>
+                            {ipText}
+                          </td>
+                          <td className={`py-3 px-4 font-bold whitespace-nowrap ${actionMeta.isError ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {actionMeta.statusText}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2181,11 +2957,67 @@ export default function AdminConsolePage() {
             {/* Pagination Bar for Pane 6 */}
             <div id="auditPagination" className="border-t border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
               <div className="text-[#6E6E7A]" id="auditPaginationInfo">
-                Đang tải nhật ký kiểm toán...
+                {displayedAuditRows.length === 0 ? (
+                  <span className="text-rose-600 font-semibold inline-flex items-center gap-1">
+                    <span className="material-symbols-outlined text-xs">search_off</span>
+                    Không có bản ghi nào
+                  </span>
+                ) : (
+                  <>
+                    Hiển thị{' '}
+                    <span className="font-bold text-[#0E1424] font-mono">
+                      {auditStartIdx}-{auditEndIdx}
+                    </span>{' '}
+                    trên tổng số{' '}
+                    <span className="font-bold text-[#0E1424] font-mono">{totalAuditElements}</span> bản ghi
+                  </>
+                )}
               </div>
-              <div className="flex items-center gap-1.5" id="auditPaginationControls">
-                {/* Dynamically populated buttons */}
-              </div>
+              {totalAuditElements > 0 && (
+                <div className="flex items-center gap-1.5" id="auditPaginationControls">
+                  <button
+                    type="button"
+                    disabled={safeAuditPage <= 0 || auditLoading}
+                    onClick={() => setAuditPage((p) => Math.max(0, p - 1))}
+                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
+                      safeAuditPage <= 0 || auditLoading
+                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
+                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-sm">chevron_left</span>
+                    <span>Trước</span>
+                  </button>
+                  {auditPageNumbers.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      disabled={auditLoading}
+                      onClick={() => setAuditPage(p)}
+                      className={`w-7 h-7 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        p === safeAuditPage
+                          ? 'bg-[#E5382E] text-white shadow-xs'
+                          : 'border border-[#ECECF1] hover:bg-slate-100 text-[#17171C]'
+                      }`}
+                    >
+                      {p + 1}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeAuditPage >= totalAuditPages - 1 || auditLoading}
+                    onClick={() => setAuditPage((p) => Math.min(totalAuditPages - 1, p + 1))}
+                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
+                      safeAuditPage >= totalAuditPages - 1 || auditLoading
+                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
+                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
+                    }`}
+                  >
+                    <span>Sau</span>
+                    <span className="material-symbols-outlined text-sm">chevron_right</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -2276,7 +3108,7 @@ export default function AdminConsolePage() {
                   <span className="material-symbols-outlined text-lg">trending_up</span>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Đỉnh điểm chu kỳ</div>
+                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Đỉnh điểm chu kỳ</div>
                   <div id="chartMetricPeak" className="font-bold font-mono text-[#0E1424] text-sm">452 lượt / ngày</div>
                 </div>
               </div>
@@ -2285,7 +3117,7 @@ export default function AdminConsolePage() {
                   <span className="material-symbols-outlined text-lg">speed</span>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Trung bình chu kỳ</div>
+                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Trung bình chu kỳ</div>
                   <div id="chartMetricAvg" className="font-bold font-mono text-[#0E1424] text-sm">295 lượt / ngày</div>
                 </div>
               </div>
@@ -2294,7 +3126,7 @@ export default function AdminConsolePage() {
                   <span className="material-symbols-outlined text-lg">check_circle</span>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Tổng ghi danh chu kỳ</div>
+                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Tổng ghi danh chu kỳ</div>
                   <div id="chartMetricTotal" className="font-bold font-mono text-emerald-700 text-sm">2,067 lượt (+18.4%)</div>
                 </div>
               </div>
@@ -2324,11 +3156,11 @@ export default function AdminConsolePage() {
           {/* Top Courses Performance Table */}
           <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-[#0E1424]">Top Khóa Học Có Lượng Học Viên Tích Cực Nhất</h3>
+              <h3 className="font-bold text-base text-[#0E1424]">Top Khóa Học Có Lượng Học Viên Tích Cực Nhất</h3>
               <span className="text-xs text-[#6E6E7A]">Xếp hạng theo lượt học thực tế</span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-sm">
                 <thead className="bg-[#F8FAFC] border-b border-[#ECECF1] text-[#6E6E7A] uppercase tracking-wider font-mono">
                   <tr>
                     <th className="py-2.5 px-3">Tên Khóa Học</th>
@@ -2343,7 +3175,7 @@ export default function AdminConsolePage() {
                   <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Thiết Kế Kiến Trúc Microservices Chịu Tải Cao" data-instructor="TS. Nguyễn Hoàng Nam" data-enrollments="1,420" data-completion="68.2%" data-quiz="84.2%" data-rating="4.9 (328 đánh giá)" data-revenue="1.240.000.000 VNĐ" data-category="Kiến Trúc Phân Tán" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
                     <td className="py-3 px-3 font-semibold text-[#0E1424]">
                       <div className="hover:text-[#E5382E] transition-colors">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
-                      <div className="text-[10px] text-[#6E6E7A] font-mono">Mã số: 8821 • 6 Module • 38 bài học</div>
+                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 8821 • 6 Module • 38 bài học</div>
                     </td>
                     <td className="py-3 px-3">TS. Nguyễn Hoàng Nam</td>
                     <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">1,420</td>
@@ -2356,7 +3188,7 @@ export default function AdminConsolePage() {
                   <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp" data-instructor="Trần Minh Quân" data-enrollments="980" data-completion="71.5%" data-quiz="78.5%" data-rating="4.8 (192 đánh giá)" data-revenue="680.000.000 VNĐ" data-category="Lập Trình Di Động" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
                     <td className="py-3 px-3 font-semibold text-[#0E1424]">
                       <div className="hover:text-[#E5382E] transition-colors">Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp</div>
-                      <div className="text-[10px] text-[#6E6E7A] font-mono">Mã số: 6419 • 8 Module • 45 bài học</div>
+                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 6419 • 8 Module • 45 bài học</div>
                     </td>
                     <td className="py-3 px-3">Trần Minh Quân</td>
                     <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">980</td>
@@ -2369,7 +3201,7 @@ export default function AdminConsolePage() {
                   <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Kiến Trúc Clean Architecture trong Dự Án Lớn" data-instructor="Đỗ Tuấn Kiệt" data-enrollments="750" data-completion="64.0%" data-quiz="81.0%" data-rating="4.9 (145 đánh giá)" data-revenue="520.000.000 VNĐ" data-category="Kiến Trúc Phần Mềm" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
                     <td className="py-3 px-3 font-semibold text-[#0E1424]">
                       <div className="hover:text-[#E5382E] transition-colors">Kiến Trúc Clean Architecture trong Dự Án Lớn</div>
-                      <div className="text-[10px] text-[#6E6E7A] font-mono">Mã số: 5102 • 5 Module • 26 bài học</div>
+                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 5102 • 5 Module • 26 bài học</div>
                     </td>
                     <td className="py-3 px-3">Đỗ Tuấn Kiệt</td>
                     <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">750</td>
@@ -2391,7 +3223,7 @@ export default function AdminConsolePage() {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
               <span className="text-sm font-bold text-[#0E1424]">Cụm 6 Microservices Hoạt Động 100%</span>
-              <span className="badge badge-green font-mono text-[10px] font-bold px-2 py-0.5">HEALTHY</span>
+              <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">HEALTHY</span>
               <span className="text-xs text-[#6E6E7A] hidden sm:inline">• Giám sát độ trễ viễn trắc qua Spring Boot Actuator</span>
             </div>
             <button onClick={(e) => { try { (new Function('event', 'e', "refreshServicesTelemetry()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-[#F7F7F9] text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer">
@@ -2406,7 +3238,7 @@ export default function AdminConsolePage() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <h3 className="font-bold text-sm text-[#0E1424]">Sơ Đồ Viễn Trắc Độ Trễ Thời Gian Thực (P99 Latency Timeline - 60 Phút Qua)</h3>
+                  <h3 className="font-bold text-base text-[#0E1424]">Sơ Đồ Viễn Trắc Độ Trễ Thời Gian Thực (P99 Latency Timeline - 60 Phút Qua)</h3>
                 </div>
                 <p className="text-xs text-[#6E6E7A] mt-0.5">Biểu đồ đo độ trễ phản hồi của 4 dịch vụ trọng yếu theo chu kỳ 10 phút để phát hiện sớm các điểm thắt cổ chai.</p>
               </div>
@@ -2455,7 +3287,7 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-blue-600 transition-colors">Xác Thực &amp; Người Dùng</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Auth Service • Cổng :8081</span>
@@ -2463,15 +3295,15 @@ export default function AdminConsolePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
                   <div className="font-bold text-emerald-600">14ms</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">LƯỢNG TẢI</div>
+                  <div className="text-[11px] text-[#A6A6B0]">LƯỢNG TẢI</div>
                   <div className="font-bold text-[#17171C]">480 req/s</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
+                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
                   <div className="font-bold text-[#17171C]">18% / 512M</div>
                 </div>
               </div>
@@ -2484,7 +3316,7 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-[#E5382E] transition-colors">Khóa Học &amp; Nội Dung</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Course Service • Cổng :8082</span>
@@ -2492,15 +3324,15 @@ export default function AdminConsolePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
                   <div className="font-bold text-emerald-600">22ms</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">LƯỢNG TẢI</div>
+                  <div className="text-[11px] text-[#A6A6B0]">LƯỢNG TẢI</div>
                   <div className="font-bold text-[#17171C]">320 req/s</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
+                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
                   <div className="font-bold text-[#17171C]">24% / 780M</div>
                 </div>
               </div>
@@ -2513,7 +3345,7 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-emerald-600 transition-colors">Cộng Đồng &amp; Thảo Luận</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Community Service • Cổng :8083</span>
@@ -2521,15 +3353,15 @@ export default function AdminConsolePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
                   <div className="font-bold text-emerald-600">18ms</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">KẾT NỐI WS</div>
+                  <div className="text-[11px] text-[#A6A6B0]">KẾT NỐI WS</div>
                   <div className="font-bold text-[#17171C]">1,412 conn</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
+                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
                   <div className="font-bold text-[#17171C]">12% / 410M</div>
                 </div>
               </div>
@@ -2542,7 +3374,7 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-indigo-600 transition-colors">Ghi Danh &amp; Tiến Độ</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Enrollment Service • Cổng :8084</span>
@@ -2550,15 +3382,15 @@ export default function AdminConsolePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
                   <div className="font-bold text-emerald-600">9ms</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">SỰ KIỆN ĐỒNG BỘ</div>
+                  <div className="text-[11px] text-[#A6A6B0]">SỰ KIỆN ĐỒNG BỘ</div>
                   <div className="font-bold text-[#17171C]">820 ev/s</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
+                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
                   <div className="font-bold text-[#17171C]">29% / 640M</div>
                 </div>
               </div>
@@ -2571,7 +3403,7 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-amber-600 transition-colors">Đánh Giá &amp; Kiểm Tra</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Assessment Service • Cổng :8085</span>
@@ -2579,15 +3411,15 @@ export default function AdminConsolePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
                   <div className="font-bold text-emerald-600">31ms</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">BÀI THI LIVE</div>
+                  <div className="text-[11px] text-[#A6A6B0]">BÀI THI LIVE</div>
                   <div className="font-bold text-[#17171C]">42 phiên</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
+                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
                   <div className="font-bold text-[#17171C]">15% / 490M</div>
                 </div>
               </div>
@@ -2600,25 +3432,50 @@ export default function AdminConsolePage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   <span className="font-bold text-sm text-[#0E1424] group-hover:text-purple-600 transition-colors">Thông Báo &amp; Email</span>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">HOẠT ĐỘNG (UP)</span>
+                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
               </div>
               <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
                 <span>Notification Service • RabbitMQ</span>
                 <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[10px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">12ms</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#A6A6B0]">HÀNG ĐỢI EMAIL</div>
-                  <div className="font-bold text-[#17171C]">0 tồn đọng</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">10% / 320M</div>
-                </div>
+                {!isDemo && notificationMetrics ? (
+                  <>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">IN-APP / EMAIL</div>
+                      <div className="font-bold text-[#17171C]">
+                        {notificationMetrics.totalInAppSent ?? 0} / {notificationMetrics.totalEmailSent ?? 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">EMAIL OK</div>
+                      <div className="font-bold text-emerald-600">
+                        {Number(notificationMetrics.emailSuccessRate ?? 0).toFixed(1)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">CHƯA ĐỌC</div>
+                      <div className="font-bold text-[#17171C]">
+                        {Number(notificationMetrics.unreadRate ?? 0).toFixed(1)}%
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
+                      <div className="font-bold text-emerald-600">12ms</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">HÀNG ĐỢI EMAIL</div>
+                      <div className="font-bold text-[#17171C]">0 tồn đọng</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
+                      <div className="font-bold text-[#17171C]">10% / 320M</div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -2682,7 +3539,7 @@ export default function AdminConsolePage() {
       <div className="p-6 overflow-y-auto space-y-4 text-xs">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-            <div className="font-bold text-[#6E6E7A] font-mono uppercase text-[10px]">Bản Đang Phát Hành (v1.2)</div>
+            <div className="font-bold text-[#6E6E7A] font-mono uppercase text-[11px]">Bản Đang Phát Hành (v1.2)</div>
             <div className="font-bold text-sm">Module 3: Giao Dịch Phân Tán (3 bài học)</div>
             <ul className="space-y-1.5 text-[#6E6E7A] list-disc list-inside">
               <li>Bài 3.1: Hạn chế của Two-Phase Commit (2PC)</li>
@@ -2691,7 +3548,7 @@ export default function AdminConsolePage() {
             </ul>
           </div>
           <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
-            <div className="font-bold text-emerald-700 font-mono uppercase text-[10px]">Bản Nháp Mới Đề Xuất (v1.3)</div>
+            <div className="font-bold text-emerald-700 font-mono uppercase text-[11px]">Bản Nháp Mới Đề Xuất (v1.3)</div>
             <div className="font-bold text-sm text-emerald-900">Module 3: Giao Dịch Phân Tán (5 bài học)</div>
             <ul className="space-y-1.5 text-emerald-800 list-disc list-inside font-medium">
               <li>Bài 3.1: Hạn chế của Two-Phase Commit (2PC)</li>
@@ -2832,31 +3689,58 @@ export default function AdminConsolePage() {
 
   
 {/* ================= CHANGE ROLE RBAC MODAL ================= */}
-
-  
-<div id="roleModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+{isRoleModalOpen && roleTargetUser && (
+  <div id="roleModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
+    <form onSubmit={handleConfirmRoleChange} className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
       <div className="flex items-center gap-2 text-[#0E1424]">
         <span className="material-symbols-outlined text-2xl text-blue-600">manage_accounts</span>
         <h3 className="font-bold text-base">Phân Quyền Vai Trò Người Dùng</h3>
       </div>
       <p className="text-xs text-[#6E6E7A]" id="roleModalUserLabel">
-        Điều chỉnh vai trò hệ thống cho người dùng. Quyền hạn mới sẽ có hiệu lực ngay trong phiên làm việc tiếp theo.
+        Điều chỉnh vai trò cho <strong className="text-[#17171C]">{roleTargetUser.fullName || roleTargetUser.email}</strong> ({roleTargetUser.email}) — hiện tại:{' '}
+        <span className="font-semibold text-[#17171C]">
+          {(ROLE_META[getPrimaryRole(roleTargetUser)] || ROLE_META.ROLE_STUDENT).label}
+        </span>. Quyền hạn mới sẽ có hiệu lực ngay trong phiên làm việc tiếp theo.
       </p>
+      {roleModalError && (
+        <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+          {roleModalError}
+        </div>
+      )}
       <div>
-        <label className="block font-bold text-xs text-[#17171C] mb-1">Chọn vai trò mới</label>
-        <select id="userRoleSelect" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]">
-          <option value="STUDENT">Học viên (Quyền truy cập học liệu và thi quiz)</option>
-          <option value="INSTRUCTOR">Giảng viên (Quyền tạo khóa học, soạn đề thi và trả lời Q&amp;A)</option>
-          <option value="ADMIN">Quản trị viên (Quyền quản trị toàn sàn và giám sát hệ thống)</option>
+        <label htmlFor="userRoleSelect" className="block font-bold text-xs text-[#17171C] mb-1">Chọn vai trò mới</label>
+        <select
+          id="userRoleSelect"
+          value={selectedRole}
+          onChange={(e) => setSelectedRole(e.target.value)}
+          disabled={usersLoading}
+          className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+        >
+          <option value="ROLE_STUDENT">Học viên (Quyền truy cập học liệu và thi quiz)</option>
+          <option value="ROLE_INSTRUCTOR">Giảng viên (Quyền tạo khóa học, soạn đề thi và trả lời Q&amp;A)</option>
+          <option value="ROLE_ADMIN">Quản trị viên (Quyền quản trị toàn sàn và giám sát hệ thống)</option>
         </select>
       </div>
       <div className="flex justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('roleModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmRoleChange()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Lưu Thay Đổi</button>
+        <button
+          type="button"
+          onClick={() => { setIsRoleModalOpen(false); setRoleTargetUser(null); }}
+          disabled={usersLoading}
+          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+        >
+          Hủy
+        </button>
+        <button
+          type="submit"
+          disabled={usersLoading}
+          className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs disabled:opacity-50"
+        >
+          {usersLoading ? 'Đang lưu...' : 'Lưu Thay Đổi'}
+        </button>
       </div>
-    </div>
+    </form>
   </div>
+)}
 
 
   
@@ -2869,7 +3753,7 @@ export default function AdminConsolePage() {
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-[#E5382E]">menu_book</span>
           <div>
-            <h3 className="font-bold text-sm text-[#0E1424]">Thẩm Định Đề Cương &amp; Nội Dung Bài Giảng</h3>
+            <h3 className="font-bold text-base text-[#0E1424]">Thẩm Định Đề Cương &amp; Nội Dung Bài Giảng</h3>
             <p className="text-[11px] text-[#6E6E7A] line-clamp-1" id="curriculumPreviewTitle">Khóa học</p>
           </div>
         </div>
@@ -2901,14 +3785,14 @@ export default function AdminConsolePage() {
                   <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
                   1.1 Giới thiệu kiến trúc hệ thống và mục tiêu khóa học
                 </span>
-                <span className="badge badge-green font-mono text-[10px]">1080p HLS Ready</span>
+                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="flex items-center gap-2 text-[#17171C]">
                   <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
                   1.2 Cài đặt công cụ Docker compose và môi trường thực hành
                 </span>
-                <span className="badge badge-green font-mono text-[10px]">1080p HLS Ready</span>
+                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="flex items-center gap-2 text-[#17171C]">
@@ -2932,21 +3816,21 @@ export default function AdminConsolePage() {
                   <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
                   2.1 Cấu trúc mã nguồn theo Clean Architecture
                 </span>
-                <span className="badge badge-green font-mono text-[10px]">1080p HLS Ready</span>
+                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="flex items-center gap-2 text-[#17171C]">
                   <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
                   2.2 Tích hợp Service Discovery và API Gateway
                 </span>
-                <span className="badge badge-green font-mono text-[10px]">1080p HLS Ready</span>
+                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="flex items-center gap-2 text-[#17171C]">
                   <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
                   2.3 Xử lý Distributed Caching với Redis Cluster
                 </span>
-                <span className="badge badge-green font-mono text-[10px]">1080p HLS Ready</span>
+                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="flex items-center gap-2 text-[#17171C]">
@@ -3057,12 +3941,12 @@ export default function AdminConsolePage() {
           <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
             <div className="text-[11px] text-[#6E6E7A] font-medium">Khóa học trực thuộc</div>
             <div id="detailCatCoursesCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">14</div>
-            <div className="text-[10px] text-emerald-600 mt-0.5 font-medium">Tất cả đang xuất bản</div>
+            <div className="text-[11px] text-emerald-600 mt-0.5 font-medium">Tất cả đang xuất bản</div>
           </div>
           <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
             <div className="text-[11px] text-[#6E6E7A] font-medium">Lượt học viên đăng ký</div>
             <div id="detailCatStudentsCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">8,420</div>
-            <div className="text-[10px] text-blue-600 mt-0.5 font-medium">Tăng trưởng +18% tháng này</div>
+            <div className="text-[11px] text-blue-600 mt-0.5 font-medium">Tăng trưởng +18% tháng này</div>
           </div>
           <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
             <div className="text-[11px] text-[#6E6E7A] font-medium">Đánh giá trung bình</div>
@@ -3070,12 +3954,12 @@ export default function AdminConsolePage() {
               <span id="detailCatRating" className="text-xl font-bold font-mono text-[#0E1424]">4.89</span>
               <span className="text-amber-500 material-symbols-outlined text-base">star</span>
             </div>
-            <div className="text-[10px] text-[#6E6E7A] mt-0.5 font-medium">Dựa trên phản hồi học viên</div>
+            <div className="text-[11px] text-[#6E6E7A] mt-0.5 font-medium">Dựa trên phản hồi học viên</div>
           </div>
           <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
             <div className="text-[11px] text-[#6E6E7A] font-medium">Chủ đề con (Topics)</div>
             <div id="detailCatTopicsCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">6</div>
-            <div className="text-[10px] text-purple-600 mt-0.5 font-medium">Tags phân loại tìm kiếm</div>
+            <div className="text-[11px] text-purple-600 mt-0.5 font-medium">Tags phân loại tìm kiếm</div>
           </div>
         </div>
 
@@ -3203,109 +4087,145 @@ export default function AdminConsolePage() {
 
   
 {/* ================= 3. CREATE USER MODAL ================= */}
-
-  
-<div id="createUserModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+{isCreateUserModalOpen && (
+  <div id="createUserModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
+    <form onSubmit={handleConfirmCreateUser} className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
       <div className="flex items-center gap-2 text-[#0E1424]">
         <span className="material-symbols-outlined text-2xl text-[#E5382E]">person_add</span>
         <h3 className="font-bold text-base">Thêm Mới Tài Khoản Người Dùng</h3>
       </div>
+      {createUserError && (
+        <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+          {createUserError}
+        </div>
+      )}
       <div className="space-y-3">
         <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Họ và tên</label>
-          <input type="text" id="createUserName" placeholder="Ví dụ: Nguyễn Văn An" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
+          <label htmlFor="createUserName" className="block font-bold text-xs text-[#17171C] mb-1">Họ và tên</label>
+          <input
+            type="text"
+            id="createUserName"
+            placeholder="Ví dụ: Nguyễn Văn An"
+            value={createUserForm.fullName}
+            onChange={(e) => setCreateUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
+            disabled={usersLoading}
+            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+          />
         </div>
         <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Địa chỉ Email</label>
-          <input type="email" id="createUserEmail" placeholder="nguyenvanan@techcorp.vn" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono" />
+          <label htmlFor="createUserEmail" className="block font-bold text-xs text-[#17171C] mb-1">Địa chỉ Email</label>
+          <input
+            type="email"
+            id="createUserEmail"
+            placeholder="nguyenvanan@techcorp.vn"
+            value={createUserForm.email}
+            onChange={(e) => setCreateUserForm((prev) => ({ ...prev, email: e.target.value }))}
+            disabled={usersLoading}
+            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono"
+          />
         </div>
         <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Mật khẩu khởi tạo</label>
-          <input type="password" id="createUserPassword" value="Lms@Admin2026!" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono" />
-          <p className="text-[10px] text-[#6E6E7A] mt-1">Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
+          <label htmlFor="createUserPassword" className="block font-bold text-xs text-[#17171C] mb-1">Mật khẩu khởi tạo</label>
+          <input
+            type="password"
+            id="createUserPassword"
+            value={createUserForm.password}
+            onChange={(e) => setCreateUserForm((prev) => ({ ...prev, password: e.target.value }))}
+            disabled={usersLoading}
+            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono"
+          />
+          <p className="text-[11px] text-[#6E6E7A] mt-1">Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
         </div>
         <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Vai trò hệ thống</label>
-          <select id="createUserRole" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]">
-            <option value="HỌC VIÊN">Học viên (STUDENT)</option>
-            <option value="GIẢNG VIÊN">Giảng viên (INSTRUCTOR)</option>
-            <option value="QUẢN TRỊ VIÊN">Quản trị viên (ADMIN)</option>
+          <label htmlFor="createUserRole" className="block font-bold text-xs text-[#17171C] mb-1">Vai trò hệ thống</label>
+          <select
+            id="createUserRole"
+            value={createUserForm.role}
+            onChange={(e) => setCreateUserForm((prev) => ({ ...prev, role: e.target.value }))}
+            disabled={usersLoading}
+            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+          >
+            <option value="ROLE_STUDENT">Học viên (STUDENT)</option>
+            <option value="ROLE_INSTRUCTOR">Giảng viên (INSTRUCTOR)</option>
+            <option value="ROLE_ADMIN">Quản trị viên (ADMIN)</option>
           </select>
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('createUserModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmCreateUser()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Tạo Tài Khoản</button>
+        <button
+          type="button"
+          onClick={() => setIsCreateUserModalOpen(false)}
+          disabled={usersLoading}
+          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+        >
+          Hủy
+        </button>
+        <button
+          type="submit"
+          disabled={usersLoading}
+          className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs disabled:opacity-50"
+        >
+          {usersLoading ? 'Đang tạo...' : 'Tạo Tài Khoản'}
+        </button>
+      </div>
+    </form>
+  </div>
+)}
+
+{/* ================= DELETE USER CONFIRMATION MODAL ================= */}
+{userToDelete && (
+  <div id="deleteUserModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
+    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+      <div className="flex items-center gap-2 text-red-600">
+        <span className="material-symbols-outlined text-2xl">delete_forever</span>
+        <h3 className="font-bold text-base text-[#0E1424]">Xác Nhận Xóa Người Dùng</h3>
+      </div>
+      <p className="text-xs text-[#6E6E7A] leading-relaxed">
+        Bạn có chắc chắn muốn xóa tài khoản{' '}
+        <strong className="text-[#17171C]">{userToDelete.fullName || userToDelete.email}</strong>{' '}
+        (<span className="font-mono">{userToDelete.email}</span>)? Thao tác này không thể hoàn tác.
+      </p>
+      <div className="flex justify-end gap-2 pt-2">
+        <button
+          type="button"
+          onClick={() => setUserToDelete(null)}
+          disabled={usersLoading || busyUserId === getUserId(userToDelete)}
+          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+        >
+          Hủy
+        </button>
+        <button
+          type="button"
+          onClick={handleConfirmDeleteUser}
+          disabled={usersLoading || busyUserId === getUserId(userToDelete)}
+          className="tactile-btn px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs disabled:opacity-50"
+        >
+          {usersLoading || busyUserId === getUserId(userToDelete) ? 'Đang xóa...' : 'Xác Nhận Xóa'}
+        </button>
       </div>
     </div>
   </div>
+)}
 
 
   
 {/* ================= 4. AUDIT DETAIL & DIFF JSON MODAL ================= */}
-
-  
-<div id="auditDetailModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-4 border-b border-[#ECECF1] flex items-center justify-between bg-[#F8FAFC]">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#E5382E]">fingerprint</span>
-          <div>
-            <h3 className="font-bold text-sm text-[#0E1424]">Chi Tiết Bản Ghi Nhật Ký Kiểm Toán</h3>
-            <span className="font-mono text-[11px] text-[#6E6E7A]" id="auditDetailTraceId">TRC-94821038</span>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('auditDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C]">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="p-5 overflow-y-auto space-y-4 text-xs">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] font-mono text-[11px]">
-          <div>
-            <div className="text-[#6E6E7A] uppercase text-[9px] font-sans">Thời Gian</div>
-            <div id="auditDetailTime" className="font-bold text-[#17171C] mt-0.5">2026-09-22 21:15:02</div>
-          </div>
-          <div>
-            <div className="text-[#6E6E7A] uppercase text-[9px] font-sans">Tác Nhân</div>
-            <div id="auditDetailActor" className="font-bold text-[#E5382E] mt-0.5">admin_root</div>
-          </div>
-          <div>
-            <div className="text-[#6E6E7A] uppercase text-[9px] font-sans">Địa Chỉ IP</div>
-            <div id="auditDetailIp" className="font-bold text-[#17171C] mt-0.5">118.69.14.82</div>
-          </div>
-          <div>
-            <div className="text-[#6E6E7A] uppercase text-[9px] font-sans">Trạng Thái</div>
-            <div id="auditDetailStatus" className="font-bold text-emerald-600 mt-0.5">Thành công</div>
-          </div>
-        </div>
-
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Mô tả hành động</label>
-          <div id="auditDetailContent" className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[#3F3F49]">
-            Phê duyệt bản cập nhật đề cương khóa Microservices v1.3
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="block font-bold text-xs text-[#17171C]">Dữ liệu thay đổi (Audit Diff JSON Payload)</label>
-            <span className="text-[10px] text-[#6E6E7A] font-mono">Bất biến • Chữ ký điện tử SHA-256</span>
-          </div>
-          <pre id="auditDetailDiffJson" className="p-3.5 rounded-xl bg-[#0E1424] text-emerald-400 font-mono text-xs overflow-x-auto border border-slate-700"></pre>
-        </div>
-      </div>
-
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex justify-between items-center">
-        <button onClick={(e) => { try { (new Function('event', 'e', "copyTraceId()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-semibold text-xs flex items-center gap-1 hover:underline cursor-pointer">
-          <span className="material-symbols-outlined text-sm">content_copy</span>
-          <span>Sao chép Trace ID</span>
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('auditDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg bg-[#0E1424] text-white font-bold text-xs">Đóng</button>
-      </div>
-    </div>
-  </div>
+<AuditDetailModal
+  log={activeAuditModalLog || apiSelectedAuditLog}
+  loading={auditDetailLoading}
+  userByIdMap={userByIdMap}
+  onClose={handleCloseAuditDetail}
+  onFilterByActor={(actorId) => {
+    setAuditActorFilter(actorId);
+    setAuditTargetFilter('');
+    setAuditPage(0);
+  }}
+  onFilterByTarget={(targetId) => {
+    setAuditTargetFilter(targetId);
+    setAuditActorFilter('');
+    setAuditPage(0);
+  }}
+/>
 
 
   
@@ -3317,7 +4237,7 @@ export default function AdminConsolePage() {
       <div className="p-3 border-b border-[#ECECF1] flex items-center gap-2 bg-[#F8FAFC]">
         <span className="material-symbols-outlined text-slate-400 text-lg">search</span>
         <input type="text" id="commandPaletteInput" onInput={(e) => { try { (new Function('event', 'e', "filterCommandPalette(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Gõ lệnh hoặc điều hướng nhanh... (Ví dụ: duyệt, vi phạm, người dùng, microservices)" className="w-full bg-transparent text-xs text-[#0E1424] focus:outline-none font-medium" />
-        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-mono text-[10px]">ESC</span>
+        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-mono text-[11px]">ESC</span>
       </div>
 
       <div className="p-2 max-h-80 overflow-y-auto space-y-1 text-xs" id="commandPaletteList">
@@ -3326,77 +4246,83 @@ export default function AdminConsolePage() {
             <span className="material-symbols-outlined text-sm text-[#E5382E]">add_circle</span>
             <span className="font-medium">Kiểm duyệt xuất bản khóa học mới</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-amber-600">difference</span>
             <span className="font-medium">Kiểm duyệt bản cập nhật song song (Diff)</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-rose-600">shield_with_heart</span>
             <span className="font-medium">Giám sát &amp; Xử lý khóa học vi phạm</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('categories')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-blue-600">category</span>
             <span className="font-medium">Quản trị danh mục &amp; chủ đề đào tạo</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('users')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-purple-600">group</span>
             <span className="font-medium">Quản trị người dùng &amp; phân quyền</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('audit')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-slate-700">history</span>
             <span className="font-medium">Nhật ký kiểm toán an ninh hệ thống</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('dashboard')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-emerald-600">insights</span>
             <span className="font-medium">Báo cáo hoạt động &amp; sơ đồ tăng trưởng</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-teal-600">dns</span>
             <span className="font-medium">Giám sát sức khỏe 6 Microservices</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
         </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "closeModal('commandPaletteModal'); openCreateUserModal();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
+        <div
+          onClick={() => {
+            window.closeModal?.('commandPaletteModal');
+            handleOpenCreateUserModal();
+          }}
+          className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]"
+        >
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-indigo-600">person_add</span>
             <span className="font-medium">Thêm mới tài khoản người dùng</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Thao Tác</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Thao Tác</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "closeModal('commandPaletteModal'); openAddCategoryModal();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-orange-600">create_new_folder</span>
             <span className="font-medium">Thêm mới danh mục đào tạo</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Thao Tác</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Thao Tác</span>
         </div>
         <div onClick={(e) => { try { (new Function('event', 'e', "closeModal('commandPaletteModal'); exportAuditLogsCSV();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
           <div className="flex items-center gap-2.5">
             <span className="material-symbols-outlined text-sm text-green-600">download</span>
             <span className="font-medium">Xuất file CSV nhật ký kiểm toán</span>
           </div>
-          <span className="text-[10px] text-[#6E6E7A] font-mono">Xuất Dữ Liệu</span>
+          <span className="text-[11px] text-[#6E6E7A] font-mono">Xuất Dữ Liệu</span>
         </div>
       </div>
     </div>
@@ -3493,7 +4419,7 @@ export default function AdminConsolePage() {
         <div className="flex items-center gap-2">
           <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
           <div>
-            <h3 className="font-bold text-sm text-[#0E1424]" id="serviceDetailName">Service Name</h3>
+            <h3 className="font-bold text-base text-[#0E1424]" id="serviceDetailName">Service Name</h3>
             <div className="text-[11px] text-[#6E6E7A] font-mono">
               Cổng nội bộ: <span id="serviceDetailPort" className="font-bold text-[#E5382E]">:8080</span> • Trạng thái: <span id="serviceDetailStatus" className="text-emerald-600 font-bold">UP</span>
             </div>
@@ -3508,19 +4434,19 @@ export default function AdminConsolePage() {
         {/* 4 Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Độ trễ P99</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Độ trễ P99</div>
             <div id="serviceDetailLatency" className="text-base font-bold text-emerald-600 mt-1">14ms</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">CPU / Heap RAM</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">CPU / Heap RAM</div>
             <div id="serviceDetailResources" className="text-base font-bold text-[#0E1424] mt-1">18% / 512M</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Thread Pool</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Thread Pool</div>
             <div id="serviceDetailThreadPool" className="text-base font-bold text-blue-600 mt-1">24 / 200</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">DB Conn Pool</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">DB Conn Pool</div>
             <div id="serviceDetailDbPool" className="text-base font-bold text-indigo-600 mt-1">12 / 30</div>
           </div>
         </div>
@@ -3580,7 +4506,7 @@ export default function AdminConsolePage() {
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-[#E5382E]">analytics</span>
           <div>
-            <h3 className="font-bold text-sm text-[#0E1424]" id="analyticsCourseName">Tên Khóa Học</h3>
+            <h3 className="font-bold text-base text-[#0E1424]" id="analyticsCourseName">Tên Khóa Học</h3>
             <p className="text-[11px] text-[#6E6E7A]">Giảng viên: <span id="analyticsCourseInstructor" className="font-semibold text-[#17171C]">...</span> • Danh mục: <span id="analyticsCourseCategory" className="font-semibold text-[#17171C]">...</span></p>
           </div>
         </div>
@@ -3593,19 +4519,19 @@ export default function AdminConsolePage() {
         {/* 4 Core Metrics */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Lượt Ghi Danh</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Lượt Ghi Danh</div>
             <div id="analyticsEnrollments" className="text-lg font-bold text-[#E5382E] mt-1">1,420</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Tỷ Lệ Hoàn Thành</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Tỷ Lệ Hoàn Thành</div>
             <div id="analyticsCompletion" className="text-lg font-bold text-emerald-600 mt-1">68.2%</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Đạt Bài Quiz</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Đạt Bài Quiz</div>
             <div id="analyticsQuizPass" className="text-lg font-bold text-blue-600 mt-1">84.2%</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[10px] text-[#6E6E7A] uppercase font-sans">Doanh Thu</div>
+            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Doanh Thu</div>
             <div id="analyticsRevenue" className="text-xs font-bold text-[#0E1424] mt-2">1.240.000.000 đ</div>
           </div>
         </div>
@@ -3660,97 +4586,7 @@ export default function AdminConsolePage() {
 
 
   
-{/* ================= 10. ADMIN NOTIFICATIONS DETAIL MODAL ================= */}
-
-  
-<div id="adminNotificationsModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-3 sm:p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      
-      {/* Modal Header */}
-      <div className="p-4 sm:p-5 border-b border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-2xl">notifications_active</span>
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-base text-[#0E1424]">Trung Tâm Cảnh Báo &amp; Thông Báo Hệ Thống</h3>
-              <span id="modalNotifUnreadCountBadge" className="px-2 py-0.5 rounded-full bg-[#E5382E] text-white text-[10px] font-mono font-bold">2 chưa đọc</span>
-            </div>
-            <p className="text-xs text-[#6E6E7A] mt-0.5">Toàn bộ cảnh báo vận hành, yêu cầu kiểm duyệt và sự kiện an ninh toàn sàn LMS</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "markAllAdminNotifsRead()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17171C] transition-colors cursor-pointer shadow-2xs">
-            <span className="material-symbols-outlined text-sm text-[#E5382E]">done_all</span>
-            <span>Đánh dấu đã đọc</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('adminNotificationsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 text-[#6E6E7A] hover:text-[#17171C] rounded-lg hover:bg-slate-200/50 transition-colors cursor-pointer" title="Đóng">
-            <span className="material-symbols-outlined text-xl">close</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Audit Notice Banner (Admin không thể xóa thông báo) */}
-      <div className="px-4 sm:px-5 py-2.5 bg-amber-50/80 border-b border-amber-200/70 flex items-center gap-2.5 text-xs text-amber-950">
-        <span className="material-symbols-outlined text-base text-amber-700 shrink-0">verified_user</span>
-        <div className="flex-1 leading-relaxed">
-          <span className="font-bold">Quy chuẩn kiểm toán an toàn (Audit Trail Policy):</span>
-          <span>Đối với tài khoản Quản trị viên (Admin), toàn bộ lịch sử thông báo và cảnh báo vận hành được lưu vết bất biến và <strong>không thể bị xóa</strong> nhằm bảo đảm tính minh bạch đối soát.</span>
-        </div>
-      </div>
-
-      {/* Filter Controls & Search Bar */}
-      <div className="p-3.5 sm:p-4 border-b border-[#ECECF1] bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 sm:pb-0" id="adminNotifFilterTabs">
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAdminNotifs('all')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="all" className="admin-notif-tab px-3 py-1.5 rounded-lg text-xs font-bold bg-[#A8241D] text-white transition-colors cursor-pointer shadow-2xs shrink-0">
-            Tất cả (<span id="countTabAll">6</span>)
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAdminNotifs('unread')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="unread" className="admin-notif-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1] transition-colors cursor-pointer shrink-0">
-            Chưa đọc (<span id="countTabUnread">2</span>)
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAdminNotifs('approval')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="approval" className="admin-notif-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1] transition-colors cursor-pointer shrink-0">
-            Kiểm duyệt
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAdminNotifs('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="violations" className="admin-notif-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1] transition-colors cursor-pointer shrink-0">
-            Vi phạm
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAdminNotifs('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-tab="services" className="admin-notif-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1] transition-colors cursor-pointer shrink-0">
-            Hạ tầng
-          </button>
-        </div>
-
-        {/* Quick Filter Input */}
-        <div className="relative w-full sm:w-60">
-          <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">search</span>
-          <input type="text" id="adminNotifSearchInput" onInput={(e) => { try { (new Function('event', 'e', "handleAdminNotifSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm kiếm cảnh báo..." className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-[#ECECF1] rounded-xl focus:bg-white focus:outline-none focus:border-[#E5382E] transition-colors" />
-        </div>
-      </div>
-
-      {/* Notifications List Container */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[#ECECF1] p-3 sm:p-4 space-y-2 bg-slate-50/40" id="adminNotifModalList">
-        {/* Rendered dynamically by JS */}
-      </div>
-
-      {/* Modal Footer */}
-      <div className="p-3.5 sm:p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between text-xs">
-        <div className="flex items-center gap-1.5 text-[#6E6E7A]">
-          <span className="material-symbols-outlined text-base text-slate-400">lock</span>
-          <span>Chế độ kiểm toán lưu trữ (Immutable Event Log)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "markAllAdminNotifsRead()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn sm:hidden px-3 py-1.5 rounded-xl border border-[#ECECF1] bg-white text-xs font-semibold text-[#17171C]">
-            Đọc tất cả
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('adminNotificationsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl bg-[#0E1424] text-white hover:bg-slate-800 font-bold transition-colors cursor-pointer">
-            Đóng
-          </button>
-        </div>
-      </div>
-
-    </div>
-  </div>
+{/* ================= 10. ADMIN NOTIFICATIONS DETAIL MODAL (Managed by React NotificationCenter) ================= */}
 
 
   

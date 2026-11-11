@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/login.css';
 import { useAuth } from '../../hooks';
+import { tokenStorage } from '../../api/axiosClientApi';
+import { extractRolesFromToken } from '../../utils/roleRouting';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { login, loading, isAuthenticated, getRoleRedirectPath, user } = useAuth();
+  const { login, loading, isAuthenticated, getRoleRedirectPath, roles } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -14,13 +16,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Nếu đã đăng nhập thì tự động chuyển hướng theo vai trò (role)
+  // Nếu đã đăng nhập thì tự động chuyển hướng theo vai trò đọc trực tiếp từ token
   useEffect(() => {
-    if (isAuthenticated && user?.roles) {
-      const redirectPath = getRoleRedirectPath(user.roles);
+    if (isAuthenticated && roles.length > 0) {
+      const redirectPath = getRoleRedirectPath(roles);
       navigate(redirectPath, { replace: true });
     }
-  }, [isAuthenticated, user, getRoleRedirectPath, navigate]);
+  }, [isAuthenticated, roles, getRoleRedirectPath, navigate]);
 
   // Mascot video autoplay
   useEffect(() => {
@@ -53,7 +55,13 @@ export default function LoginPage() {
     try {
       // Gọi trực tiếp AuthController: POST /api/v1/auth/login
       const result = await login({ email: cleanEmail, password });
-      const userRoles = result?.roles || result?.data?.roles || ['ROLE_STUDENT'];
+      const userRoles =
+        result?.roles?.length > 0
+          ? result.roles
+          : extractRolesFromToken(
+              result?.data?.accessToken || tokenStorage.getAccessToken(),
+              result?.isDemo ? { isDemo: true, roles: result?.roles } : { roles: result?.data?.roles }
+            );
 
       if (window.showToast) {
         window.showToast('Đăng nhập thành công', 'Chào mừng bạn quay trở lại!', 'success');

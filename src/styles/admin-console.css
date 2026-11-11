@@ -11,59 +11,19 @@
 
 /* =========================================================================
    ADMIN CONSOLE HARMONIZED TYPOGRAPHY
-   Đồng bộ kích thước font chữ đồng nhất toàn bộ nội dung các pane
+   Đồng bộ font scale tự nhiên theo Tailwind (khớp trang User)
    ========================================================================= */
 .adminconsolepage-wrapper main {
-  font-size: 0.8125rem; /* 13px chuẩn toàn trang */
   line-height: 1.5;
 }
 
-/* Headings chuẩn mực */
-.adminconsolepage-wrapper main h1 {
-  font-size: 1.125rem !important; /* ~18px */
-}
-
-.adminconsolepage-wrapper main h2 {
-  font-size: 1rem !important; /* ~16px */
-}
-
-.adminconsolepage-wrapper main h3 {
-  font-size: 0.875rem !important; /* ~14px */
-}
-
-/* Paragraphs & text spans */
+.adminconsolepage-wrapper main h1,
+.adminconsolepage-wrapper main h2,
+.adminconsolepage-wrapper main h3,
 .adminconsolepage-wrapper main p,
-.adminconsolepage-wrapper main .content-text {
-  font-size: 0.8125rem !important;
-}
-
-/* Bảng biểu quản trị (Tables) */
-.adminconsolepage-wrapper main table th {
-  font-size: 0.75rem !important; /* 12px */
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
-}
-
-.adminconsolepage-wrapper main table td {
-  font-size: 0.8125rem !important; /* 13px */
-}
-
-/* Form Controls & Buttons */
-.adminconsolepage-wrapper main input,
-.adminconsolepage-wrapper main select,
-.adminconsolepage-wrapper main textarea {
-  font-size: 0.8125rem !important;
-}
-
-.adminconsolepage-wrapper main button {
-  font-size: 0.8125rem;
-}
-
-/* Badges & Meta */
-.adminconsolepage-wrapper main .badge,
-.adminconsolepage-wrapper main .meta-label {
-  font-size: 0.6875rem !important; /* 11px */
+.adminconsolepage-wrapper main a,
+.adminconsolepage-wrapper main span {
+  overflow-wrap: anywhere;
 }
 
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }

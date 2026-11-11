@@ -33,37 +33,18 @@ header .wrap {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
 
 /* =========================================================================
-   INSTRUCTOR STUDIO CONTENT TYPOGRAPHY OPTIMIZATION
-   Cân chỉnh font chữ phần nội dung vừa vặn, thanh thoát, tránh quá to
+   INSTRUCTOR STUDIO CONTENT TYPOGRAPHY
+   Đồng bộ font scale tự nhiên theo Tailwind (khớp trang User)
    ========================================================================= */
 .instructorstudiopage-wrapper main {
-  font-size: 0.8125rem; /* 13px */
   line-height: 1.5;
 }
 
-.instructorstudiopage-wrapper main h1 {
-  font-size: 1.125rem !important; /* ~18px */
-}
-
-.instructorstudiopage-wrapper main h2 {
-  font-size: 1rem !important; /* ~16px */
-}
-
-.instructorstudiopage-wrapper main h3 {
-  font-size: 0.875rem !important; /* ~14px */
-}
-
-.instructorstudiopage-wrapper main p {
-  font-size: 0.8125rem !important;
-}
-
-.instructorstudiopage-wrapper main input,
-.instructorstudiopage-wrapper main select,
-.instructorstudiopage-wrapper main textarea {
-  font-size: 0.8125rem !important;
-}
-
-.instructorstudiopage-wrapper main table th,
-.instructorstudiopage-wrapper main table td {
-  font-size: 0.75rem !important;
+.instructorstudiopage-wrapper main h1,
+.instructorstudiopage-wrapper main h2,
+.instructorstudiopage-wrapper main h3,
+.instructorstudiopage-wrapper main p,
+.instructorstudiopage-wrapper main a,
+.instructorstudiopage-wrapper main span {
+  overflow-wrap: anywhere;
 }

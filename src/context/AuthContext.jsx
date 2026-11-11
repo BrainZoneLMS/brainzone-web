@@ -1,7 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import authService, { authController, userController } from '../api/auth-service';
 import { tokenStorage } from '../api/axiosClientApi';
+import {
+  extractRolesFromToken,
+  getRoleRedirectPath as resolveRoleRedirectPath,
+  hasRequiredRole,
+} from '../utils/roleRouting';
 
 const AuthContext = createContext(null);
 
@@ -12,7 +17,10 @@ export function AuthProvider({ children }) {
   const [authInitialized, setAuthInitialized] = useState(false);
 
   const isAuthenticated = Boolean(accessToken);
-  const roles = user?.roles || [];
+  const roles = useMemo(
+    () => extractRolesFromToken(accessToken, user),
+    [accessToken, user]
+  );
 
   const DEMO_EMAIL = (import.meta.env.VITE_DEMO_EMAIL || 'demo@demo.com').trim().toLowerCase();
   const DEMO_PASSWORD = (import.meta.env.VITE_DEMO_PASSWORD || 'demo.demo').trim();
@@ -43,7 +51,9 @@ export function AuthProvider({ children }) {
       const res = await userController.getMe();
       const userData = res?.data || res;
       if (userData) {
-        const mergedUser = { ...storedUser, ...userData, isDemo: false };
+        const baseUser = { ...storedUser, ...userData, isDemo: false };
+        const tokenRoles = extractRolesFromToken(tokenStorage.getAccessToken() || token, baseUser);
+        const mergedUser = { ...baseUser, roles: tokenRoles };
         setUser(mergedUser);
         tokenStorage.setCurrentUser(mergedUser);
         return mergedUser;
@@ -79,18 +89,40 @@ export function AuthProvider({ children }) {
     // Lắng nghe cập nhật profile từ common.js hoặc các form con
     const handleProfileUpdated = (e) => {
       if (e?.detail) {
-        setUser(prev => ({ ...prev, ...e.detail }));
-        tokenStorage.setCurrentUser(e.detail);
+        setUser((prev) => {
+          const updated = { ...prev, ...e.detail };
+          const tokenRoles = extractRolesFromToken(tokenStorage.getAccessToken(), updated);
+          const synced = tokenRoles.length > 0 ? { ...updated, roles: tokenRoles } : updated;
+          tokenStorage.setCurrentUser(synced);
+          return synced;
+        });
       } else {
         fetchMe();
       }
     };
 
+    const handleTokenRefreshed = (e) => {
+      const nextToken = e?.detail?.accessToken || tokenStorage.getAccessToken();
+      if (nextToken) {
+        setAccessToken(nextToken);
+        const tokenRoles = extractRolesFromToken(nextToken, tokenStorage.getCurrentUser());
+        if (tokenRoles.length > 0) {
+          setUser((prev) => {
+            const nextUser = prev ? { ...prev, roles: tokenRoles } : prev;
+            if (nextUser) tokenStorage.setCurrentUser(nextUser);
+            return nextUser;
+          });
+        }
+      }
+    };
+
     window.addEventListener('auth:session-expired', handleSessionExpired);
     window.addEventListener('auth:profile-updated', handleProfileUpdated);
+    window.addEventListener('auth:token-refreshed', handleTokenRefreshed);
     return () => {
       window.removeEventListener('auth:session-expired', handleSessionExpired);
       window.removeEventListener('auth:profile-updated', handleProfileUpdated);
+      window.removeEventListener('auth:token-refreshed', handleTokenRefreshed);
     };
   }, [fetchMe]);
 
@@ -152,11 +184,14 @@ export function AuthProvider({ children }) {
 
       setAccessToken(data.accessToken);
 
-      // Lưu thông tin người dùng thực (isDemo = false)
+      const tokenRoles = extractRolesFromToken(data.accessToken, { roles: data.roles });
+      const resolvedRoles = tokenRoles.length > 0 ? tokenRoles : ['ROLE_STUDENT'];
+
+      // Lưu thông tin người dùng thực (isDemo = false) với vai trò chuẩn hóa từ token
       const initialUser = {
         userId: data.userId,
         status: data.status,
-        roles: data.roles || ['ROLE_STUDENT'],
+        roles: resolvedRoles,
         lastLoginAt: data.lastLoginAt,
         email: cleanEmail,
         isDemo: false
@@ -170,11 +205,15 @@ export function AuthProvider({ children }) {
       });
 
       // Tải profile chi tiết ngay lập tức từ GET /api/v1/user/me
+      let finalRoles = resolvedRoles;
       try {
         const fullProfile = await userController.getMe();
         if (fullProfile) {
           const profileData = fullProfile.data || fullProfile;
-          const mergedUser = { ...initialUser, ...profileData, isDemo: false };
+          const mergedBase = { ...initialUser, ...profileData, isDemo: false };
+          const refreshedTokenRoles = extractRolesFromToken(data.accessToken, mergedBase);
+          finalRoles = refreshedTokenRoles.length > 0 ? refreshedTokenRoles : resolvedRoles;
+          const mergedUser = { ...mergedBase, roles: finalRoles };
           setUser(mergedUser);
           tokenStorage.setCurrentUser(mergedUser);
         }
@@ -184,7 +223,7 @@ export function AuthProvider({ children }) {
 
       return {
         data,
-        roles: data.roles || ['ROLE_STUDENT'],
+        roles: finalRoles,
         isDemo: false
       };
     } finally {
@@ -256,17 +295,25 @@ export function AuthProvider({ children }) {
   };
 
   /**
-   * Tính toán đường dẫn điều hướng theo vai trò (Role-based Routing)
+   * Tính toán đường dẫn điều hướng theo vai trò từ JWT token (Role-based Routing)
    */
-  const getRoleRedirectPath = (userRoles = roles) => {
-    if (userRoles.includes('ROLE_ADMIN')) {
-      return '/admin-console';
-    }
-    if (userRoles.includes('ROLE_INSTRUCTOR')) {
-      return '/instructor-studio';
-    }
-    return '/student-dashboard';
-  };
+  const getRoleRedirectPath = useCallback(
+    (inputRoles) => {
+      const targetRoles =
+        inputRoles && (!Array.isArray(inputRoles) || inputRoles.length > 0)
+          ? inputRoles
+          : roles.length > 0
+          ? roles
+          : extractRolesFromToken(tokenStorage.getAccessToken(), tokenStorage.getCurrentUser());
+      return resolveRoleRedirectPath(targetRoles);
+    },
+    [roles]
+  );
+
+  const hasRole = useCallback(
+    (requiredRoles) => hasRequiredRole(roles, Array.isArray(requiredRoles) ? requiredRoles : [requiredRoles]),
+    [roles]
+  );
 
   return (
     <AuthContext.Provider
@@ -282,7 +329,8 @@ export function AuthProvider({ children }) {
         logout,
         fetchMe,
         updateProfile,
-        getRoleRedirectPath
+        getRoleRedirectPath,
+        hasRole
       }}
     >
       {children}

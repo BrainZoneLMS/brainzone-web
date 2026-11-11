@@ -1,11 +1,15 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../hooks';
 
 /**
  * Global Footer Component (BrainZone / StudioLMS)
  * Đảm bảo 100% giao diện và phong cách như thiết kế gốc
  */
 export default function Footer() {
+  const { isAuthenticated, roles, getRoleRedirectPath } = useAuth();
+  const dashboardPath = isAuthenticated ? getRoleRedirectPath(roles) : '/student-dashboard';
+
   return (
     <footer id="lien-he" className="bg-navy-900 text-slate-300 text-sm">
       <div className="wrap py-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
@@ -33,7 +37,7 @@ export default function Footer() {
           <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
           <Link to="/" className="block hover:text-white">Trang chủ</Link>
           <Link to="/#khoa-hoc" className="block hover:text-white">Khóa học</Link>
-          <Link to="/student-dashboard" className="block hover:text-white">Góc học tập</Link>
+          <Link to={dashboardPath} className="block hover:text-white">Góc học tập</Link>
           <Link to="/course-detail" className="block hover:text-white">Chi tiết khóa học</Link>
         </div>
 

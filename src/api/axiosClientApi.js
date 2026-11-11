@@ -180,6 +180,12 @@ axiosClientApi.interceptors.response.use(
           axiosClientApi.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
           originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
 
+          window.dispatchEvent(
+            new CustomEvent('auth:token-refreshed', {
+              detail: { accessToken: newAccessToken, user: tokenData.user || null },
+            })
+          );
+
           processQueue(null, newAccessToken);
           return axiosClientApi(originalRequest);
         } else {
@@ -199,13 +205,89 @@ axiosClientApi.interceptors.response.use(
   }
 );
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Factory helper: Tạo Axios client riêng cho từng microservice độc lập (Courses: 8082, Enrollment: 8083,...)
- * Kế thừa cơ chế tự động gắn Bearer Token và xử lý lỗi đồng nhất
+ * Giải mã payload JWT (không verify chữ ký) để đọc fallback userId / roles khi cần header định danh.
  */
-export const createServiceClient = (serviceBaseUrl) => {
+export const decodeJwtPayload = (token) => {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const jsonStr = decodeURIComponent(
+      atob(padded)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    return JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Trả về thông tin định danh người dùng hiện tại từ localStorage / JWT payload.
+ */
+export const resolveSessionIdentity = () => {
+  const currentUser = tokenStorage.getCurrentUser();
+  const accessToken = tokenStorage.getAccessToken();
+  const isDemo = Boolean(currentUser?.isDemo);
+
+  if (isDemo || !accessToken) {
+    return { isDemo, userId: null, roles: [] };
+  }
+
+  const payload = decodeJwtPayload(accessToken);
+  const rawUserId =
+    currentUser?.userId ||
+    currentUser?.id ||
+    payload?.userId ||
+    payload?.uid ||
+    payload?.sub ||
+    payload?.id ||
+    '';
+
+  const normalizedId = String(rawUserId).trim();
+  const userId = UUID_REGEX.test(normalizedId) ? normalizedId : null;
+
+  const rawRoles = currentUser?.roles || payload?.roles || payload?.authorities || [];
+  const roles = Array.isArray(rawRoles)
+    ? rawRoles.map((r) => (typeof r === 'string' ? r : r?.authority || r?.name)).filter(Boolean)
+    : typeof rawRoles === 'string'
+      ? rawRoles.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+  return { isDemo: false, userId, roles };
+};
+
+/**
+ * Tạo bộ header định danh Gateway (X-User-Id, X-User-Roles) khi gọi microservice hoặc Vite dev proxy.
+ */
+export const getUserIdentityHeaders = () => {
+  const { isDemo, userId, roles } = resolveSessionIdentity();
+  if (isDemo || !userId) return {};
+  const headers = { 'X-User-Id': userId };
+  if (roles.length > 0) {
+    headers['X-User-Roles'] = roles.join(',');
+  }
+  return headers;
+};
+
+/**
+ * Factory helper: Tạo Axios client riêng cho từng microservice độc lập (Courses: 8082, Enrollment: 8083, Notification: 8086,...)
+ * Kế thừa cơ chế tự động gắn Bearer Token, header định danh và unwrap dữ liệu đồng nhất.
+ * @param {string} serviceBaseUrl
+ * @param {{ unwrapData?: boolean, attachIdentityHeaders?: boolean }} [options]
+ */
+export const createServiceClient = (serviceBaseUrl, options = {}) => {
+  const { unwrapData = false, attachIdentityHeaders = false } = options;
+
   const client = axios.create({
-    baseURL: serviceBaseUrl || AUTH_SERVICE_BASE_URL,
+    baseURL: serviceBaseUrl !== undefined ? serviceBaseUrl : AUTH_SERVICE_BASE_URL,
     timeout: 30000,
     headers: {
       'Content-Type': 'application/json',
@@ -219,10 +301,25 @@ export const createServiceClient = (serviceBaseUrl) => {
       if (token && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+      if (attachIdentityHeaders && !config.headers['X-User-Id']) {
+        const identityHeaders = getUserIdentityHeaders();
+        Object.entries(identityHeaders).forEach(([key, val]) => {
+          if (!config.headers[key]) {
+            config.headers[key] = val;
+          }
+        });
+      }
       return config;
     },
     (error) => Promise.reject(error)
   );
+
+  if (unwrapData) {
+    client.interceptors.response.use(
+      (response) => response.data,
+      (error) => Promise.reject(error)
+    );
+  }
 
   return client;
 };

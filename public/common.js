@@ -124,10 +124,12 @@
       roleMenu.classList.add('hidden');
     }
 
-    const notifBtn = document.getElementById('notifBellBtn');
-    const notifMenu = document.getElementById('notifDropdown');
-    if (notifBtn && notifMenu && !notifBtn.contains(e.target) && !notifMenu.contains(e.target)) {
-      notifMenu.classList.add('hidden');
+    if (!window.__reactNotificationsManaged) {
+      const notifBtn = document.getElementById('notifBellBtn');
+      const notifMenu = document.getElementById('notifDropdown');
+      if (notifBtn && notifMenu && !notifBtn.contains(e.target) && !notifMenu.contains(e.target)) {
+        notifMenu.classList.add('hidden');
+      }
     }
   });
 
@@ -181,6 +183,7 @@
   let notifCurrentTab = 'all'; // 'all' | 'unread'
 
   window.toggleNotificationDropdown = function () {
+    if (window.__reactNotificationsManaged) return;
     const menu = document.getElementById('notifDropdown');
     if (menu) {
       menu.classList.toggle('hidden');
@@ -191,11 +194,13 @@
   };
 
   window.switchNotifTab = function (tab) {
+    if (window.__reactNotificationsManaged) return;
     notifCurrentTab = tab;
     window.renderNotifications();
   };
 
   window.openAllNotificationsModal = function () {
+    if (window.__reactNotificationsManaged) return;
     const menu = document.getElementById('notifDropdown');
     if (menu) menu.classList.add('hidden');
     window.renderNotifications();
@@ -249,6 +254,7 @@
   };
 
   window.renderNotifications = function () {
+    if (window.__reactNotificationsManaged) return;
     // 1. Update Badge Count
     const unreadCount = notificationsData.filter(n => !n.read).length;
     document.querySelectorAll('.notif-badge-count').forEach(el => {

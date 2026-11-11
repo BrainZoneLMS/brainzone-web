@@ -141,7 +141,7 @@ export default function Header({ activeNav }) {
             Khóa học
           </a>
           <Link
-            to="/student-dashboard"
+            to={dashboardPath}
             data-nav="student"
             className={`navlink ${currentActive === 'student' ? 'active' : ''}`}
           >
@@ -241,7 +241,7 @@ export default function Header({ activeNav }) {
           Khóa học
         </a>
         <Link
-          to="/student-dashboard"
+          to={dashboardPath}
           data-nav="student"
           className={`navlink text-base ${currentActive === 'student' ? 'active' : ''}`}
         >

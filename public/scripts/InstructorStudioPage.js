@@ -533,9 +533,9 @@
             class="w-full text-left p-3 rounded-none ${isActive ? 'bg-[#FDECEB]/70 border border-[#FBD8D6]' : 'bg-white border border-transparent hover:border-[#ECECF1] hover:bg-slate-50'} transition-all cursor-pointer flex items-center justify-between gap-3 group">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="text-[10px] font-mono font-bold ${isActive ? 'text-[#E5382E]' : 'text-[#6E6E7A]'}">#${c.id}</span>
-                <span class="badge ${c.badgeClass} font-mono text-[9px] font-bold px-1.5 py-0.2 rounded-none">${c.status === 'live' ? 'LIVE' : (c.status === 'draft' ? 'NHÁP' : 'CHỜ DUYỆT')}</span>
-                <span class="text-[10px] text-[#6E6E7A] font-medium">${c.updatedAt}</span>
+                <span class="text-[11px] font-mono font-bold ${isActive ? 'text-[#E5382E]' : 'text-[#6E6E7A]'}">#${c.id}</span>
+                <span class="badge ${c.badgeClass} font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">${c.status === 'live' ? 'LIVE' : (c.status === 'draft' ? 'NHÁP' : 'CHỜ DUYỆT')}</span>
+                <span class="text-[11px] text-[#6E6E7A] font-medium">${c.updatedAt}</span>
               </div>
               <div class="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
                 ${c.title}
@@ -594,7 +594,7 @@
             <div>
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-mono font-bold ${isActive ? 'text-[#E5382E]' : 'text-[#6E6E7A]'}">#${c.id}</span>
-                <span class="badge ${c.badgeClass} font-mono text-[10px] font-bold px-2 py-0.5">${c.statusText}</span>
+                <span class="badge ${c.badgeClass} font-mono text-[11px] font-bold px-2 py-0.5">${c.statusText}</span>
               </div>
               <h4 class="font-bold text-sm text-[#0E1424] mt-1.5 leading-snug line-clamp-2">${c.title}</h4>
               <div class="flex items-center gap-3 text-[11px] text-[#6E6E7A] mt-2 font-mono">
@@ -606,7 +606,7 @@
               </div>
             </div>
             <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-              <span class="text-[10px] text-[#A6A6B0]">${c.updatedAt}</span>
+              <span class="text-[11px] text-[#A6A6B0]">${c.updatedAt}</span>
               ${isActive ? `
                 <span class="inline-flex items-center gap-1 text-xs font-bold text-[#E5382E] px-3 py-1.5 rounded-xl bg-[#FDECEB]">
                   <span class="material-symbols-outlined text-sm">check_circle</span>
@@ -722,13 +722,13 @@ function toggleMobileSidebar() {
         if (btnDraft) btnDraft.className = 'px-3 py-1.5 rounded-xl text-[#6E6E7A] hover:text-[#17171C] font-semibold transition-all flex items-center gap-1 cursor-pointer';
         if (infoBanner) infoBanner.classList.add('hidden');
         if (curVersionBadge) {
-          curVersionBadge.className = 'badge badge-green text-[10px] font-mono font-bold px-2.5 py-0.5';
+          curVersionBadge.className = 'badge badge-green text-[11px] font-mono font-bold px-2.5 py-0.5';
           curVersionBadge.textContent = 'BẢN TRỰC TIẾP v1.2';
         }
         if (btnSubmit) btnSubmit.textContent = 'Nộp Duyệt Xuất Bản Mới';
         if (btnDiscard) btnDiscard.classList.add('hidden');
         if (sideBadge) {
-          sideBadge.className = 'badge badge-green font-mono text-[10px] font-bold px-2 py-0.5';
+          sideBadge.className = 'badge badge-green font-mono text-[11px] font-bold px-2 py-0.5';
           sideBadge.textContent = 'LIVE';
         }
         showToast('Chế độ xem trực tiếp', 'Đang xem cấu trúc đề cương v1.2 đang phục vụ học viên (Chỉ đọc).', 'info');
@@ -737,13 +737,13 @@ function toggleMobileSidebar() {
         if (btnDraft) btnDraft.className = 'px-3 py-1.5 rounded-xl bg-amber-100 text-amber-950 font-bold border border-amber-300 transition-all flex items-center gap-1 cursor-pointer shadow-2xs';
         if (infoBanner) infoBanner.classList.remove('hidden');
         if (curVersionBadge) {
-          curVersionBadge.className = 'badge badge-amber text-[10px] font-mono font-bold px-2.5 py-0.5';
+          curVersionBadge.className = 'badge badge-amber text-[11px] font-mono font-bold px-2.5 py-0.5';
           curVersionBadge.textContent = 'BẢN NHÁP v1.3';
         }
         if (btnSubmit) btnSubmit.textContent = 'Gửi Duyệt';
         if (btnDiscard) btnDiscard.classList.remove('hidden');
         if (sideBadge) {
-          sideBadge.className = 'badge badge-amber font-mono text-[10px] font-bold px-2 py-0.5';
+          sideBadge.className = 'badge badge-amber font-mono text-[11px] font-bold px-2 py-0.5';
           sideBadge.textContent = 'DRAFT';
         }
         showToast('Bản nháp song song', 'Bạn đang ở không gian soạn thảo bản nháp song song (Shadow Draft v1.3).', 'info');
@@ -815,7 +815,7 @@ function toggleMobileSidebar() {
                 <div>
                   <div class="flex items-center gap-2.5 flex-wrap">
                     <span class="font-bold text-sm sm:text-base text-[#0E1424]">${module.title}</span>
-                    ${isDraftModule ? '<span class="badge badge-amber font-mono text-[10px] font-bold px-2.5 py-0.5">CÓ THAY ĐỔI NHÁP</span>' : '<span class="badge badge-green font-mono text-[10px] font-bold px-2.5 py-0.5">ĐÃ XUẤT BẢN</span>'}
+                    ${isDraftModule ? '<span class="badge badge-amber font-mono text-[11px] font-bold px-2.5 py-0.5">CÓ THAY ĐỔI NHÁP</span>' : '<span class="badge badge-green font-mono text-[11px] font-bold px-2.5 py-0.5">ĐÃ XUẤT BẢN</span>'}
                   </div>
                   <div class="text-xs text-[#6E6E7A] mt-0.5 font-normal">
                     ${visibleLessons.length} bài học &bull; ${module.quiz ? '1 bài kiểm tra cuối chương' : 'Chưa gắn bài kiểm tra'}
@@ -864,8 +864,8 @@ function toggleMobileSidebar() {
                     <div>
                       <div class="flex items-center gap-2 flex-wrap">
                         <span class="font-bold text-xs sm:text-sm text-[#0E1424]">${lesson.title}</span>
-                        ${lesson.isNewInDraft ? '<span class="badge badge-amber text-[10px] font-bold px-2 py-0.5">[MỚI TRONG BẢN NHÁP]</span>' : ''}
-                        ${lesson.freePreview ? '<span class="badge badge-green text-[10px] font-bold px-2 py-0.5">HỌC THỬ MIỄN PHÍ</span>' : ''}
+                        ${lesson.isNewInDraft ? '<span class="badge badge-amber text-[11px] font-bold px-2 py-0.5">[MỚI TRONG BẢN NHÁP]</span>' : ''}
+                        ${lesson.freePreview ? '<span class="badge badge-green text-[11px] font-bold px-2 py-0.5">HỌC THỬ MIỄN PHÍ</span>' : ''}
                       </div>
                       <div class="text-[11px] text-[#6E6E7A] font-mono mt-0.5 flex items-center gap-2">
                         <span>${lesson.type === 'video' ? 'Video HLS 1080p' : 'Bài đọc lý thuyết'} &bull; ${lesson.duration}</span>
@@ -896,7 +896,7 @@ function toggleMobileSidebar() {
                     <div>
                       <div class="flex items-center gap-2.5">
                         <span class="font-bold text-xs sm:text-sm text-purple-950">${module.quiz.title}</span>
-                        <span class="badge badge-blue text-[10px] font-bold px-2 py-0.5">BÀI THI CUỐI CHƯƠNG</span>
+                        <span class="badge badge-blue text-[11px] font-bold px-2 py-0.5">BÀI THI CUỐI CHƯƠNG</span>
                       </div>
                       <div class="text-[11px] text-purple-700 font-mono mt-0.5">
                         Thời gian: ${module.quiz.duration} phút &bull; Điểm đạt: ${module.quiz.passScore}% &bull; ${module.quiz.questionCount} câu hỏi
@@ -1217,7 +1217,7 @@ function toggleMobileSidebar() {
             </span>
             <div class="truncate">
               <div class="font-bold text-[#0E1424] truncate">${att.name}</div>
-              <div class="text-[10px] text-[#6E6E7A] font-mono">${att.size} &bull; Định dạng .${att.ext}</div>
+              <div class="text-[11px] text-[#6E6E7A] font-mono">${att.size} &bull; Định dạng .${att.ext}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -1333,20 +1333,20 @@ function toggleMobileSidebar() {
       }
 
       container.innerHTML = filtered.map(q => {
-        let typeBadge = '<span class="badge badge-navy text-[10px] font-bold px-2 py-0.5">1 ĐÁP ÁN</span>';
-        if (q.type === 'multiple') typeBadge = '<span class="badge badge-amber text-[10px] font-bold px-2 py-0.5">NHIỀU ĐÁP ÁN</span>';
-        else if (q.type === 'boolean') typeBadge = '<span class="badge badge-blue text-[10px] font-bold px-2 py-0.5">ĐÚNG / SAI</span>';
+        let typeBadge = '<span class="badge badge-navy text-[11px] font-bold px-2 py-0.5">1 ĐÁP ÁN</span>';
+        if (q.type === 'multiple') typeBadge = '<span class="badge badge-amber text-[11px] font-bold px-2 py-0.5">NHIỀU ĐÁP ÁN</span>';
+        else if (q.type === 'boolean') typeBadge = '<span class="badge badge-blue text-[11px] font-bold px-2 py-0.5">ĐÚNG / SAI</span>';
 
-        let diffBadge = '<span class="badge badge-green text-[10px] font-bold px-2 py-0.5">DỄ</span>';
-        if (q.difficulty === 'medium') diffBadge = '<span class="badge badge-amber text-[10px] font-bold px-2 py-0.5">TRUNG BÌNH</span>';
-        else if (q.difficulty === 'hard') diffBadge = '<span class="badge badge-red text-[10px] font-bold px-2 py-0.5">KHÓ</span>';
+        let diffBadge = '<span class="badge badge-green text-[11px] font-bold px-2 py-0.5">DỄ</span>';
+        if (q.difficulty === 'medium') diffBadge = '<span class="badge badge-amber text-[11px] font-bold px-2 py-0.5">TRUNG BÌNH</span>';
+        else if (q.difficulty === 'hard') diffBadge = '<span class="badge badge-red text-[11px] font-bold px-2 py-0.5">KHÓ</span>';
 
         return `
           <div class="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-4 hover:border-slate-300 transition-all text-xs">
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-center gap-2.5 flex-wrap">
                 <span class="font-mono font-bold text-xs text-[#E5382E]">${q.id}</span>
-                <span class="badge badge-navy text-[10px] font-bold px-2.5 py-0.5">${q.module}</span>
+                <span class="badge badge-navy text-[11px] font-bold px-2.5 py-0.5">${q.module}</span>
                 ${typeBadge}
                 ${diffBadge}
               </div>
@@ -1427,7 +1427,7 @@ function toggleMobileSidebar() {
       row.innerHTML = `
         <label class="flex items-center gap-1.5 shrink-0 cursor-pointer" title="Đánh dấu đáp án đúng">
           <input type="${inputType}" name="optCorrectRadio" ${isCorrect ? 'checked' : ''} class="rounded text-[#E5382E] focus:ring-[#E5382E]" />
-          <span class="text-[10px] text-[#6E6E7A] font-bold">Đúng</span>
+          <span class="text-[11px] text-[#6E6E7A] font-bold">Đúng</span>
         </label>
         <input type="text" value="${text}" required class="flex-1 px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] text-xs opt-text" />
         <button type="button" onclick="this.parentElement.remove()" title="Xóa phương án này" class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer">
@@ -1564,8 +1564,8 @@ function toggleMobileSidebar() {
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2">
               <span class="font-mono font-bold text-[#E5382E]">${q.id}</span>
-              <span class="badge badge-navy text-[9px]">${q.module}</span>
-              <span class="text-[10px] text-[#6E6E7A] font-semibold">${q.type === 'single' ? '1 Đáp án' : q.type === 'multiple' ? 'Nhiều đáp án' : 'Đúng/Sai'}</span>
+              <span class="badge badge-navy text-[11px]">${q.module}</span>
+              <span class="text-[11px] text-[#6E6E7A] font-semibold">${q.type === 'single' ? '1 Đáp án' : q.type === 'multiple' ? 'Nhiều đáp án' : 'Đúng/Sai'}</span>
             </div>
             <div class="text-[#0E1424] font-medium mt-1 line-clamp-2">${q.content}</div>
           </div>
@@ -1649,9 +1649,9 @@ function toggleMobileSidebar() {
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-bold text-sm text-[#0E1424]">${t.studentName}</span>
-                  <span class="badge badge-navy text-[10px] font-bold px-2 py-0.5 font-mono">${t.lessonContext}</span>
-                  ${t.isPinned ? '<span class="badge badge-amber text-[8px] font-bold px-2 py-1 leading-normal whitespace-nowrap">ĐÃ GHIM</span>' : ''}
-                  ${t.isResolved ? '<span class="badge badge-green text-[8px] font-bold px-2 py-1 leading-normal whitespace-nowrap">ĐÃ GIẢI QUYẾT</span>' : '<span class="badge badge-red text-[8px] font-bold px-2 py-1 leading-normal whitespace-nowrap">CHỜ PHẢN HỒI</span>'}
+                  <span class="badge badge-navy text-[11px] font-bold px-2 py-0.5 font-mono">${t.lessonContext}</span>
+                  ${t.isPinned ? '<span class="badge badge-amber text-[11px] font-bold px-2 py-1 leading-normal whitespace-nowrap">ĐÃ GHIM</span>' : ''}
+                  ${t.isResolved ? '<span class="badge badge-green text-[11px] font-bold px-2 py-1 leading-normal whitespace-nowrap">ĐÃ GIẢI QUYẾT</span>' : '<span class="badge badge-red text-[11px] font-bold px-2 py-1 leading-normal whitespace-nowrap">CHỜ PHẢN HỒI</span>'}
                 </div>
                 <div class="text-[11px] text-[#6E6E7A] font-mono mt-0.5">${t.studentEmail} &bull; ${t.time}</div>
               </div>
@@ -1683,7 +1683,7 @@ function toggleMobileSidebar() {
                 <div class="p-3.5 bg-[#FDECEB]/40 rounded-2xl border border-[#FBD8D6] space-y-1">
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-bold text-[#E5382E]">${r.author}</span>
-                    <span class="text-[#6E6E7A] font-mono text-[10px]">${r.time}</span>
+                    <span class="text-[#6E6E7A] font-mono text-[11px]">${r.time}</span>
                   </div>
                   <p class="text-xs text-[#3F3F49] leading-relaxed">${r.content}</p>
                 </div>
@@ -1802,8 +1802,8 @@ function toggleMobileSidebar() {
           <div class="flex items-start justify-between gap-3">
             <div>
               <div class="flex items-center gap-2 flex-wrap">
-                <h3 class="font-bold text-sm sm:text-base text-[#0E1424]">${anc.title}</h3>
-                ${anc.isEdited ? '<span class="badge badge-amber text-[10px] font-bold px-2 py-0.5">ĐÃ CHỈNH SỬA</span>' : ''}
+                <h3 class="font-bold text-base text-[#0E1424]">${anc.title}</h3>
+                ${anc.isEdited ? '<span class="badge badge-amber text-[11px] font-bold px-2 py-0.5">ĐÃ CHỈNH SỬA</span>' : ''}
               </div>
               <div class="text-[11px] text-[#6E6E7A] font-mono mt-0.5">
                 Đăng ngày: ${anc.time} &bull; Đã gửi: ${anc.inAppSent.toLocaleString('vi-VN')} thông báo ứng dụng &bull; ${anc.emailSent.toLocaleString('vi-VN')} email
@@ -1989,7 +1989,7 @@ function toggleMobileSidebar() {
       // Update UI to this new course
       document.getElementById('currentCourseTitleDisplay').textContent = title;
       currentCourseStatus = 'draft';
-      document.getElementById('courseStatusBadge').className = 'badge badge-amber font-mono text-[10px]';
+      document.getElementById('courseStatusBadge').className = 'badge badge-amber font-mono text-[11px]';
       document.getElementById('courseStatusBadge').textContent = 'BẢN NHÁP DRAFT';
 
       showToast('Khởi tạo khóa học thành công', `Bản nháp khóa học "${title}" đã được tạo. Bạn đang ở bước xây dựng đề cương phân cấp.`, 'success');
@@ -2023,7 +2023,7 @@ function toggleMobileSidebar() {
       currentCourseStatus = 'pending_update';
       document.getElementById('frozenReviewBanner').classList.remove('hidden');
       document.getElementById('shadowDraftInfoBanner').classList.add('hidden');
-      document.getElementById('courseStatusBadge').className = 'badge badge-blue font-mono text-[10px]';
+      document.getElementById('courseStatusBadge').className = 'badge badge-blue font-mono text-[11px]';
       document.getElementById('courseStatusBadge').textContent = 'CHỜ DUYỆT CẬP NHẬT';
 
       showToast('Gửi duyệt cập nhật thành công', 'Bản nháp song song v1.3 kèm Change Log đã được chuyển tới hàng đợi Quản trị viên. Tạm thời khóa chỉnh sửa trên bản nháp.', 'success');
@@ -2033,7 +2033,7 @@ function toggleMobileSidebar() {
       closeModal('submitReviewModal');
       currentCourseStatus = 'pending_review';
       document.getElementById('frozenReviewBanner').classList.remove('hidden');
-      document.getElementById('courseStatusBadge').className = 'badge badge-blue font-mono text-[10px]';
+      document.getElementById('courseStatusBadge').className = 'badge badge-blue font-mono text-[11px]';
       document.getElementById('courseStatusBadge').textContent = 'CHỜ KIỂM DUYỆT';
 
       showToast('Nộp duyệt xuất bản thành công', 'Hồ sơ khóa học đã được gửi tới Quản trị viên thẩm định. Hệ thống đã đóng băng chỉnh sửa theo quy định.', 'success');
@@ -2094,7 +2094,7 @@ function toggleMobileSidebar() {
       if (headerTitle) headerTitle.textContent = course.title;
       if (headerCode) headerCode.textContent = '#' + course.id;
       if (headerBadge) {
-        headerBadge.className = 'badge ' + course.badgeClass + ' font-mono text-[10px] font-bold px-2 py-0.5';
+        headerBadge.className = 'badge ' + course.badgeClass + ' font-mono text-[11px] font-bold px-2 py-0.5';
         headerBadge.textContent = course.statusText;
       }
       if (mEnrolled) mEnrolled.textContent = course.students;

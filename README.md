@@ -186,13 +186,13 @@ brainzone-web/
     │   ├── common/
     │   │   ├── HomePage.jsx             # Trang chủ BrainZone LMS (Khám phá & Tìm kiếm)
     │   │   ├── CourseDetailPage.jsx     # Trang chi tiết khóa học, Đề cương & Đánh giá
-    │   │   └── CertificateVerifyPage.jsx# Cổng thẩm định chứng chỉ công khai (Ed25519)
+    │   │   ├── CertificateVerifyPage.jsx# Cổng thẩm định chứng chỉ công khai (Ed25519)
+    │   │   ├── LoginPage.jsx            # Màn hình đăng nhập (Form + Video cố định)
+    │   │   ├── RegisterPage.jsx         # Màn hình đăng ký học viên mới
+    │   │   └── ForgotPasswordPage.jsx   # Màn hình quên mật khẩu & gửi OTP khôi phục
     │   ├── instructor/
     │   │   └── InstructorStudioPage.jsx # Studio Giảng viên, Shadow Draft & Soạn giáo án
     │   └── user/
-    │       ├── LoginPage.jsx            # Màn hình đăng nhập (Form + Video cố định)
-    │       ├── RegisterPage.jsx         # Màn hình đăng ký học viên mới
-    │       ├── ForgotPasswordPage.jsx   # Màn hình quên mật khẩu & gửi link khôi phục
     │       ├── StudentDashboardPage.jsx # Góc học tập cá nhân của học viên
     │       ├── LearnPlayerPage.jsx      # Trình phát bài giảng VOD & Ghi chú timestamp
     │       └── QuizRoomPage.jsx         # Phòng thi trắc nghiệm tính giờ trực tuyến

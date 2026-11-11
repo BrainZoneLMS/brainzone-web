@@ -110,7 +110,7 @@ export default function ForgotPasswordPage() {
     try {
       // POST /api/v1/auth/reset-password
       await resetPassword({
-        resetToken: resetToken || otp.trim(),
+        resetToken: resetToken || resetToken.trim(),
         newPassword,
         confirmPassword
       });

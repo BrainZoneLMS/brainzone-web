@@ -283,3 +283,20 @@ header .wrap {
   padding-right: clamp(16px, 2.5vw, 32px) !important;
   padding-inline: clamp(16px, 2.5vw, 32px) !important;
 }
+
+/* Native <dialog> Top-Layer Modal Containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(14, 20, 36, 0.65);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+dialog.lms-dialog[open] {
+  display: flex;
+}

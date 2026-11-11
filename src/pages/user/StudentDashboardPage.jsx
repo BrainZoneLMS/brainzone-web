@@ -1,19 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/student-dashboard.css';
-import { useAuth, useEnrollment, useNotifications } from '../../hooks';
+import { useAuth, useEnrollment } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import ProfileModal from '../../components/common/ProfileModal';
+import NotificationCenter from '../../components/common/NotificationCenter';
+import RoleSwitcher from '../../components/common/RoleSwitcher';
 import { StatCard, EnrolledCourseCard, CertificateCard } from '../../components/cards';
+import {
+  extractRolesFromToken,
+  getRoleRedirectPath,
+  hasRequiredRole,
+  SYSTEM_ROLES,
+} from '../../utils/roleRouting';
 
 export default function StudentDashboardPage() {
   const navigate = useNavigate();
 
   // Hook lấy thông tin người dùng hiện tại (UserController: GET /api/v1/user/me)
   const { user, fetchMe, updateProfile, logout } = useAuth();
-  // Hook Enrollment Service & Notification Service
+  // Hook Enrollment Service
   const { enrollments } = useEnrollment();
-  const { notifications } = useNotifications();
 
   // State điều khiển Profile Modal dạng React Component
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -21,16 +28,29 @@ export default function StudentDashboardPage() {
 
   const isDemo = Boolean(user?.isDemo);
 
-  // Bắt buộc xác thực: Nếu chưa đăng nhập (không có token), chuyển hướng ngay về /login
+  // Bắt buộc xác thực & Phân quyền ROLE_STUDENT (đọc trực tiếp từ JWT token)
+  const hasFetchedRef = useRef(false);
   useEffect(() => {
-    if (!tokenStorage.getAccessToken()) {
+    const token = tokenStorage.getAccessToken();
+    if (!token) {
       if (window.showToast) {
         window.showToast('Yêu cầu xác thực', 'Vui lòng đăng nhập để truy cập Góc học tập cá nhân.', 'warning');
       }
       navigate('/login', { replace: true });
       return;
     }
-    fetchMe();
+    const currentRoles = extractRolesFromToken(token, user || tokenStorage.getCurrentUser());
+    if (currentRoles.length > 0 && !hasRequiredRole(currentRoles, [SYSTEM_ROLES.STUDENT])) {
+      if (window.showToast) {
+        window.showToast('Điều hướng theo vai trò token', 'Tài khoản của bạn được chuyển về đúng không gian làm việc theo vai trò.', 'warning');
+      }
+      navigate(getRoleRedirectPath(currentRoles), { replace: true });
+      return;
+    }
+    if (!hasFetchedRef.current) {
+      hasFetchedRef.current = true;
+      fetchMe();
+    }
   }, [fetchMe, navigate]);
 
   // Expose mở Profile Modal cho các tương tác
@@ -68,22 +88,6 @@ export default function StudentDashboardPage() {
       scriptEl.remove();
     };
   }, []);
-
-  // Xử lý chuyển đổi vai trò an toàn - không chuyển trang nếu không có quyền
-  const handleRoleSwitch = (requiredRole, targetPath) => {
-    const menu = document.getElementById('roleSwitcherMenu');
-    if (menu) menu.classList.add('hidden');
-
-    const userRoles = user?.roles || [];
-    if (!userRoles.includes(requiredRole) && !userRoles.includes('ROLE_ADMIN')) {
-      if (window.showToast) {
-        const roleLabel = requiredRole === 'ROLE_INSTRUCTOR' ? 'Giảng viên (ROLE_INSTRUCTOR)' : 'Quản trị viên (ROLE_ADMIN)';
-        window.showToast('Từ chối quyền hạn', `Tài khoản của bạn không có vai trò ${roleLabel}.`, 'warning');
-      }
-      return;
-    }
-    navigate(targetPath);
-  };
 
   return (
     <div className="studentdashboardpage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col bg-white text-[#17171C] font-sans antialiased overflow-hidden">
@@ -142,143 +146,20 @@ export default function StudentDashboardPage() {
 
           {/* Action Area: Notification Bell, Role Switcher, Profile */}
           <div className="flex items-center gap-3.5">
-            {/* Notification Bell */}
-            <div className="relative" id="notifCenterContainer">
-              <button
-                id="notifBellBtn"
-                onClick={(e) => {
-                  try {
-                    (new Function('event', 'e', 'toggleNotificationDropdown()')).call(e.currentTarget, e, e);
-                  } catch (err) {
-                    console.error(err);
-                  }
-                }}
-                className="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
-                title="Trung tâm thông báo"
-              >
-                <span className="material-symbols-outlined text-xl text-[#6E6E7A]">notifications</span>
-                {isDemo && (
-                  <span className="notif-badge-count absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#E5382E] text-white text-[10px] font-bold rounded-full flex items-center justify-center font-mono border-2 border-white">
-                    3
-                  </span>
-                )}
-              </button>
-
-              {/* Notification Dropdown Popover */}
-              <div id="notifDropdown" className="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#ECECF1] rounded-2xl shadow-2xl p-4 z-50 text-xs animate-pop-in space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-[#ECECF1]">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#E5382E] text-base">notifications_active</span>
-                    <span className="font-bold text-sm text-[#0E1424]">Thông Báo Cá Nhân</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      onClick={(e) => {
-                        try {
-                          (new Function('event', 'e', 'markAllNotifsAsRead()')).call(e.currentTarget, e, e);
-                        } catch (err) {
-                          console.error(err);
-                        }
-                      }}
-                      className="text-[#E5382E] hover:underline font-semibold cursor-pointer"
-                    >
-                      Đọc tất cả
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 pb-1" id="notifTabs">
-                  <button
-                    onClick={(e) => {
-                      try {
-                        (new Function('event', 'e', "switchNotifTab('all')")).call(e.currentTarget, e, e);
-                      } catch (err) {
-                        console.error(err);
-                      }
-                    }}
-                    data-tab="all"
-                    className="notif-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#E5382E] text-white transition-colors cursor-pointer"
-                  >
-                    Tất cả
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      try {
-                        (new Function('event', 'e', "switchNotifTab('unread')")).call(e.currentTarget, e, e);
-                      } catch (err) {
-                        console.error(err);
-                      }
-                    }}
-                    data-tab="unread"
-                    className="notif-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] transition-colors cursor-pointer border border-[#ECECF1]"
-                  >
-                    Chưa đọc
-                  </button>
-                </div>
-
-                <div id="notifListContainer" className="space-y-2 max-h-72 overflow-y-auto custom-scrollbar pr-0.5"></div>
-
-                <div className="pt-2 border-t border-[#ECECF1]">
-                  <button
-                    onClick={(e) => {
-                      try {
-                        (new Function('event', 'e', 'openAllNotificationsModal()')).call(e.currentTarget, e, e);
-                      } catch (err) {
-                        console.error(err);
-                      }
-                    }}
-                    className="tactile-btn w-full py-2.5 px-3 rounded-xl bg-[#F7F7F9] hover:bg-[#FDECEB] text-[#17171C] hover:text-[#E5382E] font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 border border-[#ECECF1] hover:border-[#FBD8D6] cursor-pointer"
-                  >
-                    <span>Xem chi tiết</span>
-                    <span className="material-symbols-outlined text-base">arrow_forward</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            {/* Notification Bell (Notification Service) */}
+            <NotificationCenter
+              variant="default"
+              buttonClassName="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
+              iconClassName="text-xl text-[#6E6E7A]"
+              badgeSizeClassName="min-w-[18px] h-[18px] text-[10px]"
+            />
 
             {/* Role Switcher */}
-            <div className="relative" id="roleSwitcherContainer">
-              <button
-                id="roleSwitcherBtn"
-                onClick={(e) => {
-                  try {
-                    (new Function('event', 'e', 'toggleRoleDropdown()')).call(e.currentTarget, e, e);
-                  } catch (err) {
-                    console.error(err);
-                  }
-                }}
-                className="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-base text-[#E5382E]">manage_accounts</span>
-                <span className="hidden sm:inline">Học viên</span>
-                <span className="material-symbols-outlined text-xs text-[#6E6E7A]">expand_more</span>
-              </button>
-              <div id="roleSwitcherMenu" className="hidden absolute right-0 mt-1.5 w-64 bg-white border border-[#ECECF1] rounded-2xl shadow-xl p-2 z-50 text-xs">
-                <div className="px-2.5 py-1 text-[10px] text-[#6E6E7A] uppercase tracking-wider border-b border-slate-100 mb-1 font-bold">
-                  Chuyển đổi phân hệ làm việc
-                </div>
-                <Link to="/" className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-[#F7F7F9] text-[#17171C] transition-colors mb-1">
-                  <span className="material-symbols-outlined text-sm text-[#6E6E7A]">person_outline</span>
-                  <span>Khách vãng lai &amp; Khám phá</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => handleRoleSwitch('ROLE_INSTRUCTOR', '/instructor-studio')}
-                  className="w-full text-left flex items-center gap-2.5 p-2 rounded-lg hover:bg-[#F7F7F9] text-[#17171C] transition-colors mb-1 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-sm text-indigo-600">draw</span>
-                  <span>Studio Giảng viên</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRoleSwitch('ROLE_ADMIN', '/admin-console')}
-                  className="w-full text-left flex items-center gap-2.5 p-2 rounded-lg hover:bg-[#F7F7F9] text-[#17171C] transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-sm text-amber-600">admin_panel_settings</span>
-                  <span>Trung tâm Quản trị viên</span>
-                </button>
-              </div>
-            </div>
+            <RoleSwitcher
+              currentRole={SYSTEM_ROLES.STUDENT}
+              buttonLabel="Học viên"
+              buttonClassName="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
+            />
 
             {/* Profile Button - Mở Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật */}
             <button

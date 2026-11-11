@@ -2,11 +2,11 @@
 export { default as HomePage } from './common/HomePage';
 export { default as CertificateVerifyPage } from './common/CertificateVerifyPage';
 export { default as CourseDetailPage } from './common/CourseDetailPage';
+export { default as LoginPage } from './common/LoginPage';
+export { default as RegisterPage } from './common/RegisterPage';
+export { default as ForgotPasswordPage } from './common/ForgotPasswordPage';
 
 // User Pages
-export { default as LoginPage } from './user/LoginPage';
-export { default as RegisterPage } from './user/RegisterPage';
-export { default as ForgotPasswordPage } from './user/ForgotPasswordPage';
 export { default as StudentDashboardPage } from './user/StudentDashboardPage';
 export { default as LearnPlayerPage } from './user/LearnPlayerPage';
 export { default as QuizRoomPage } from './user/QuizRoomPage';

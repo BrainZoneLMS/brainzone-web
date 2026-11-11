@@ -1,16 +1,18 @@
 import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Toast from './components/common/Toast';
+import RequireRoleRoute from './components/common/RequireRoleRoute';
+import { SYSTEM_ROLES } from './utils/roleRouting';
 
 // 1. Common Pages
 const HomePage = lazy(() => import('./pages/common/HomePage'));
 const CertificateVerifyPage = lazy(() => import('./pages/common/CertificateVerifyPage'));
 const CourseDetailPage = lazy(() => import('./pages/common/CourseDetailPage'));
+const LoginPage = lazy(() => import('./pages/common/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/common/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/common/ForgotPasswordPage'));
 
-// 2. User Pages (Auth & Student)
-const LoginPage = lazy(() => import('./pages/user/LoginPage'));
-const RegisterPage = lazy(() => import('./pages/user/RegisterPage'));
-const ForgotPasswordPage = lazy(() => import('./pages/user/ForgotPasswordPage'));
+// 2. User Pages (Student)
 const StudentDashboardPage = lazy(() => import('./pages/user/StudentDashboardPage'));
 const LearnPlayerPage = lazy(() => import('./pages/user/LearnPlayerPage'));
 const QuizRoomPage = lazy(() => import('./pages/user/QuizRoomPage'));
@@ -54,20 +56,90 @@ export default function App() {
           <Route path="/forgot-password.html" element={<ForgotPasswordPage />} />
 
           {/* User Routes: Student Learning & Quiz */}
-          <Route path="/student-dashboard" element={<StudentDashboardPage />} />
-          <Route path="/student-dashboard.html" element={<StudentDashboardPage />} />
-          <Route path="/learn-player" element={<LearnPlayerPage />} />
-          <Route path="/learn-player.html" element={<LearnPlayerPage />} />
-          <Route path="/quiz-room" element={<QuizRoomPage />} />
-          <Route path="/quiz-room.html" element={<QuizRoomPage />} />
+          <Route
+            path="/student-dashboard"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
+                <StudentDashboardPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/student-dashboard.html"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
+                <StudentDashboardPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/learn-player"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]} allowPreviewQuery>
+                <LearnPlayerPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/learn-player.html"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]} allowPreviewQuery>
+                <LearnPlayerPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/quiz-room"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
+                <QuizRoomPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/quiz-room.html"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
+                <QuizRoomPage />
+              </RequireRoleRoute>
+            }
+          />
 
           {/* Instructor Studio */}
-          <Route path="/instructor-studio" element={<InstructorStudioPage />} />
-          <Route path="/instructor-studio.html" element={<InstructorStudioPage />} />
+          <Route
+            path="/instructor-studio"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.INSTRUCTOR]}>
+                <InstructorStudioPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/instructor-studio.html"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.INSTRUCTOR]}>
+                <InstructorStudioPage />
+              </RequireRoleRoute>
+            }
+          />
 
           {/* Admin Console */}
-          <Route path="/admin-console" element={<AdminConsolePage />} />
-          <Route path="/admin-console.html" element={<AdminConsolePage />} />
+          <Route
+            path="/admin-console"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.ADMIN]}>
+                <AdminConsolePage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/admin-console.html"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.ADMIN]}>
+                <AdminConsolePage />
+              </RequireRoleRoute>
+            }
+          />
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
