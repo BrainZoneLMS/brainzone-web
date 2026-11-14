@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { resolveAvatarUrl } from '../../../api/auth-service';
+import { userController, resolveAvatarUrl } from '../../../api/auth-service';
 
 export default function AdminProfileModal({ isOpen, user, onClose, onSave, onLogout }) {
   const [name, setName] = useState('');
@@ -7,20 +7,47 @@ export default function AdminProfileModal({ isOpen, user, onClose, onSave, onLog
   const [phone, setPhone] = useState('');
   const [avatarPreview, setAvatarPreview] = useState('');
   const [avatarFile, setAvatarFile] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    if (user && isOpen) {
+    if (!isOpen) return;
+
+    if (user) {
       setName(user.fullName || '');
       setEmail(user.email || '');
       setPhone(user.phoneNumber || user.phone || '');
       setAvatarPreview(user.avatarUrl ? resolveAvatarUrl(user.avatarUrl) : '');
-      setAvatarFile(null);
-      setErrorMessage('');
     }
-  }, [user, isOpen]);
+    setAvatarFile(null);
+    setErrorMessage('');
+
+    // Luôn gọi API GET /api/v1/user/me để tải hồ sơ mới nhất từ cơ sở dữ liệu Auth Service
+    setLoading(true);
+    userController
+      .getMe()
+      .then((res) => {
+        const data = res?.data || res;
+        if (data) {
+          if (data.fullName !== undefined) setName(data.fullName || '');
+          if (data.email !== undefined) setEmail(data.email || '');
+          if (data.phoneNumber !== undefined || data.phone !== undefined) {
+            setPhone(data.phoneNumber || data.phone || '');
+          }
+          if (data.avatarUrl) {
+            setAvatarPreview(resolveAvatarUrl(data.avatarUrl));
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('Không thể đồng bộ hồ sơ admin từ GET /api/v1/user/me:', err);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [isOpen, user]);
 
   if (!isOpen) return null;
 
@@ -128,6 +155,13 @@ export default function AdminProfileModal({ isOpen, user, onClose, onSave, onLog
             <span className="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
+
+        {loading && (
+          <div className="flex items-center justify-center gap-2 py-2 text-[#667085] text-xs">
+            <span className="material-symbols-outlined animate-spin text-base text-[#D92D20]">sync</span>
+            <span>Đang đồng bộ dữ liệu hồ sơ từ GET /api/v1/user/me...</span>
+          </div>
+        )}
 
         {errorMessage && (
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">

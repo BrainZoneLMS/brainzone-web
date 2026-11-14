@@ -155,8 +155,15 @@ export const userController = {
    * Trả về thông tin hồ sơ và danh sách quyền hạn của chính người dùng hiện tại
    * @returns {Promise<any>} ApiResponse<UserResponse>
    */
-  getMe: () => {
-    return axiosClientApi.get('/api/v1/user/me');
+  getMe: async () => {
+    try {
+      return await axiosClientApi.get('/api/v1/user/me');
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.get('/api/v1/users/me');
+      }
+      throw err;
+    }
   },
 
   /**
@@ -165,7 +172,7 @@ export const userController = {
    * @param {{ fullName?: string, userName?: string, bio?: string, phoneNumber?: string, phone?: string, avatarObjectKey?: string }} data
    * @returns {Promise<any>} ApiResponse<UserResponse>
    */
-  updateMe: (data = {}) => {
+  updateMe: async (data = {}) => {
     const payload = {};
     if (data.fullName !== undefined) payload.fullName = data.fullName;
     if (data.userName !== undefined) payload.userName = data.userName;
@@ -174,7 +181,14 @@ export const userController = {
       payload.phoneNumber = (data.phoneNumber !== undefined ? data.phoneNumber : data.phone) || '';
     }
     if (data.avatarObjectKey !== undefined) payload.avatarObjectKey = data.avatarObjectKey;
-    return axiosClientApi.patch('/api/v1/user/me', payload);
+    try {
+      return await axiosClientApi.patch('/api/v1/user/me', payload);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.patch('/api/v1/users/me', payload);
+      }
+      throw err;
+    }
   },
 
   /**

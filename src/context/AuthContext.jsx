@@ -289,45 +289,51 @@ export function AuthProvider({ children }) {
     try {
       const cleanPhone = (phoneNumber !== undefined ? phoneNumber : (phone !== undefined ? phone : '')).trim();
 
-      // Trường hợp tài khoản Demo
-      if (user?.isDemo) {
-        let nextAvatarUrl = user?.avatarUrl;
-        if (avatarFile) {
-          nextAvatarUrl = URL.createObjectURL(avatarFile);
-        }
-        const updated = {
-          ...user,
-          fullName: fullName !== undefined ? fullName : user.fullName,
-          bio: bio !== undefined ? bio : user.bio,
-          phone: cleanPhone || user.phone,
-          phoneNumber: cleanPhone || user.phoneNumber,
-          avatarUrl: nextAvatarUrl || user.avatarUrl
-        };
-        setUser(updated);
-        tokenStorage.setCurrentUser(updated);
-        window.dispatchEvent(new CustomEvent('auth:profile-updated', { detail: updated }));
-        return updated;
-      }
-
-      // Tài khoản thật: Gọi các API backend thực tế
       let latestUserResponse = null;
 
-      // 1. Tải lên file ảnh avatar mới nếu có
-      if (avatarFile) {
-        const avatarRes = await userController.uploadAvatar(avatarFile);
-        latestUserResponse = avatarRes?.data || avatarRes;
-      }
+      try {
+        // 1. Tải lên file ảnh avatar mới nếu có
+        if (avatarFile) {
+          const avatarRes = await userController.uploadAvatar(avatarFile);
+          latestUserResponse = avatarRes?.data || avatarRes;
+        }
 
-      // 2. Gửi PATCH /api/v1/user/me để cập nhật họ tên, số điện thoại, tiểu sử
-      const patchData = {};
-      if (fullName !== undefined) patchData.fullName = fullName.trim();
-      if (bio !== undefined) patchData.bio = bio.trim();
-      if (cleanPhone !== undefined && cleanPhone !== '') patchData.phoneNumber = cleanPhone;
-      if (avatarObjectKey !== undefined) patchData.avatarObjectKey = avatarObjectKey;
+        // 2. Gửi PATCH /api/v1/user/me để cập nhật họ tên, số điện thoại, tiểu sử vào Database
+        const patchData = {};
+        if (fullName !== undefined) patchData.fullName = fullName.trim();
+        if (bio !== undefined) patchData.bio = bio.trim();
+        if (cleanPhone !== undefined) patchData.phoneNumber = cleanPhone;
+        if (avatarObjectKey !== undefined) patchData.avatarObjectKey = avatarObjectKey;
 
-      if (Object.keys(patchData).length > 0) {
-        const profileRes = await userController.updateMe(patchData);
-        latestUserResponse = profileRes?.data || profileRes;
+        if (Object.keys(patchData).length > 0) {
+          const profileRes = await userController.updateMe(patchData);
+          latestUserResponse = profileRes?.data || profileRes;
+        }
+      } catch (apiErr) {
+        // Fallback lưu local chỉ khi là phiên demo offline và không có token thật
+        const currentToken = tokenStorage.getAccessToken();
+        const isOfflineDemoToken = !currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026';
+        if (user?.isDemo && isOfflineDemoToken) {
+          console.warn('API Auth Service không phản hồi trong phiên demo offline, lưu cục bộ:', apiErr);
+          let nextAvatarUrl = user?.avatarUrl;
+          if (avatarFile) {
+            nextAvatarUrl = URL.createObjectURL(avatarFile);
+          }
+          const updated = {
+            ...user,
+            fullName: fullName !== undefined ? fullName : user.fullName,
+            bio: bio !== undefined ? bio : user.bio,
+            phone: cleanPhone || user.phone,
+            phoneNumber: cleanPhone || user.phoneNumber,
+            avatarUrl: nextAvatarUrl || user.avatarUrl
+          };
+          setUser(updated);
+          tokenStorage.setCurrentUser(updated);
+          window.dispatchEvent(new CustomEvent('auth:profile-updated', { detail: updated }));
+          return updated;
+        }
+        // Trường hợp còn lại: Ném lỗi ra ngoài để UI hiển thị thông báo lỗi chính xác từ backend
+        throw apiErr;
       }
 
       // 3. Hợp nhất dữ liệu mới nhất vào state user và tokenStorage

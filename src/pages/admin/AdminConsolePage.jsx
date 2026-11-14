@@ -1097,6 +1097,7 @@ export default function AdminConsolePage() {
           err?.response?.data?.message || err?.message || 'Không thể lưu hồ sơ quản trị viên.',
           'error'
         );
+        throw err;
       }
     },
     [updateProfile, addToast]
