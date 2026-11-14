@@ -1,0 +1,77 @@
+import React from 'react';
+
+export default function InstructorAnnouncementsTab({
+  announcements,
+  handleOpenCreateAnnouncement,
+  handleOpenEditAnnouncement,
+  handleDeleteAnnouncement
+}) {
+  return (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Bản Tin - Thông Báo Khóa Học</h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Gửi thông báo cập nhật, tài liệu bổ sung và lịch Office Hour trực tuyến đến 14,820 học viên
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateAnnouncement}
+                    className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                  >
+                    <span className="material-symbols-outlined text-base">campaign</span>
+                    <span>Tạo Bản Tin Mới</span>
+                  </button>
+                </div>
+
+                {/* Announcements List */}
+                <div className="space-y-4">
+                  {announcements.map((anc, idx) => (
+                    <div
+                      key={anc.id}
+                      className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#F2F4F7] pb-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-bold text-[#101828]">{anc.title}</h3>
+                          {anc.isEdited && (
+                            <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-slate-100 text-[#475467] border border-slate-200">
+                              ĐÃ CHỈNH SỬA
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-[#667085]">
+                          <span>{anc.time}</span>
+                          <span>•</span>
+                          <span className="text-emerald-700 font-semibold">{anc.inAppSent} thông báo app</span>
+                          <span>•</span>
+                          <span>{anc.emailSent} email</span>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-[#475467] leading-relaxed">{anc.content}</p>
+
+                      <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#F2F4F7]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditAnnouncement(idx)}
+                          className="px-3 py-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] cursor-pointer shadow-2xs"
+                        >
+                          Chỉnh sửa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAnnouncement(idx)}
+                          className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 cursor-pointer shadow-2xs"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+  );
+}

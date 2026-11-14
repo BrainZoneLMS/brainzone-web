@@ -73,7 +73,6 @@ header .wrap {
 .instructorstudiopage-wrapper main h2,
 .instructorstudiopage-wrapper main h3,
 .instructorstudiopage-wrapper main p,
-.instructorstudiopage-wrapper main a,
-.instructorstudiopage-wrapper main span {
-  overflow-wrap: anywhere;
+.instructorstudiopage-wrapper main a {
+  overflow-wrap: break-word;
 }

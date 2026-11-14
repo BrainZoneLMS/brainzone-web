@@ -53,9 +53,8 @@
 .adminconsolepage-wrapper main h2,
 .adminconsolepage-wrapper main h3,
 .adminconsolepage-wrapper main p,
-.adminconsolepage-wrapper main a,
-.adminconsolepage-wrapper main span {
-  overflow-wrap: anywhere;
+.adminconsolepage-wrapper main a {
+  overflow-wrap: break-word;
 }
 
 /* Custom Scrollbars */
