@@ -4,6 +4,7 @@ import HomeDistributionChart from '../charts/HomeDistributionChart';
 
 export default function AdminHomeTab({
   handleNavTab,
+  setActiveTab = handleNavTab,
   approvalNewCourses = []
 }) {
   return (

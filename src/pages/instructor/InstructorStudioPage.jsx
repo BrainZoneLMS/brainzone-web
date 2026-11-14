@@ -41,6 +41,7 @@ import {
   INITIAL_INSTRUCTOR_COURSES,
   INITIAL_COURSE_DATA,
   INITIAL_QUESTION_BANK,
+  INITIAL_QA_THREADS,
   INITIAL_QA_ITEMS,
   INITIAL_ANNOUNCEMENTS
 } from '../../components/instructor/instructorMockData';
@@ -1479,30 +1480,24 @@ export default function InstructorStudioPage() {
             {activeTab === 'curriculum' && (
               <InstructorCurriculumTab
                 courseData={courseData}
+                setCourseData={setCourseData}
                 expandedModules={expandedModules}
-                toggleModuleExpand={toggleModuleExpand}
+                setIsAssignQuestionsModalOpen={setIsAssignQuestionsModalOpen}
+                setAssignQuizModuleIndex={setAssignQuizModuleIndex}
+                setIsQuizScoreModalOpen={setIsQuizScoreModalOpen}
+                setSelectedQuizDetail={setSelectedQuizDetail}
+                handleToggleModuleExpand={handleToggleModuleExpand}
                 handleExpandAllModules={handleExpandAllModules}
                 handleOpenAddModule={handleOpenAddModule}
                 handleOpenEditModule={handleOpenEditModule}
+                handleMoveModule={handleMoveModule}
                 handleDeleteModule={handleDeleteModule}
                 handleOpenAddLesson={handleOpenAddLesson}
                 handleOpenEditLesson={handleOpenEditLesson}
                 handleDeleteLesson={handleDeleteLesson}
+                handleToggleLessonFreePreview={handleToggleLessonFreePreview}
                 handleQuickManageMedia={handleQuickManageMedia}
-                handleOpenAssignQuestionsModal={handleOpenAssignQuestionsModal}
-                handleOpenQuizScoreModal={handleOpenQuizScoreModal}
-                draggedModuleIndex={draggedModuleIndex}
-                dragOverModuleIndex={dragOverModuleIndex}
-                handleModuleDragStart={handleModuleDragStart}
-                handleModuleDragOver={handleModuleDragOver}
-                handleModuleDrop={handleModuleDrop}
-                handleModuleDragEnd={handleModuleDragEnd}
-                draggedLessonInfo={draggedLessonInfo}
-                dragOverLessonInfo={dragOverLessonInfo}
-                handleLessonDragStart={handleLessonDragStart}
-                handleLessonDragOver={handleLessonDragOver}
-                handleLessonDrop={handleLessonDrop}
-                handleLessonDragEnd={handleLessonDragEnd}
+                addToast={addToast}
               />
             )}
 
@@ -1514,41 +1509,49 @@ export default function InstructorStudioPage() {
                 activeVideoTab={activeVideoTab}
                 setActiveVideoTab={setActiveVideoTab}
                 isUploadingVideo={isUploadingVideo}
+                uploadProgress={uploadProgress}
+                youtubeInputUrl={youtubeInputUrl}
+                setYoutubeInputUrl={setYoutubeInputUrl}
+                readingContentDraft={readingContentDraft}
+                setReadingContentDraft={setReadingContentDraft}
+                activeLesson={activeLesson}
                 handleSimulateVideoUpload={handleSimulateVideoUpload}
-                lessonMediaData={lessonMediaData}
-                setLessonMediaData={setLessonMediaData}
-                addToast={addToast}
+                handleSaveYoutubeUrl={handleSaveYoutubeUrl}
+                handleSaveReadingContent={handleSaveReadingContent}
+                handleAddAttachmentDemo={handleAddAttachmentDemo}
+                handleDeleteAttachment={handleDeleteAttachment}
               />
             )}
 
             {activeTab === 'quizbank' && (
               <InstructorQuizBankTab
-                questionBank={questionBank}
-                filteredQuestionBank={filteredQuestionBank}
-                searchQuestion={searchQuestion}
-                setSearchQuestion={setSearchQuestion}
-                filterQuestionDifficulty={filterQuestionDifficulty}
-                setFilterQuestionDifficulty={setFilterQuestionDifficulty}
-                filterQuestionModule={filterQuestionModule}
-                setFilterQuestionModule={setFilterQuestionModule}
                 courseData={courseData}
+                questionBank={questionBank}
+                qBankModuleFilter={qBankModuleFilter}
+                setQBankModuleFilter={setQBankModuleFilter}
+                qBankDiffFilter={qBankDiffFilter}
+                setQBankDiffFilter={setQBankDiffFilter}
+                qBankSearch={qBankSearch}
+                setQBankSearch={setQBankSearch}
+                setIsCsvUploadModalOpen={setIsCsvUploadModalOpen}
+                filteredQuestionBank={filteredQuestionBank}
                 handleOpenAddQuestion={handleOpenAddQuestion}
                 handleOpenEditQuestion={handleOpenEditQuestion}
                 handleDeleteQuestion={handleDeleteQuestion}
-                setIsCsvUploadModalOpen={setIsCsvUploadModalOpen}
               />
             )}
 
             {activeTab === 'qa' && (
               <InstructorQaTab
-                qaItems={qaItems}
+                qaThreads={qaThreads}
                 qaFilter={qaFilter}
                 setQaFilter={setQaFilter}
-                filteredQaItems={filteredQaItems}
                 qaReplyInputs={qaReplyInputs}
                 setQaReplyInputs={setQaReplyInputs}
-                handleSendQaReply={handleSendQaReply}
+                filteredQaThreads={filteredQaThreads}
+                handleTogglePinQa={handleTogglePinQa}
                 handleToggleResolveQa={handleToggleResolveQa}
+                handleSubmitQaReply={handleSubmitQaReply}
               />
             )}
 
@@ -1578,52 +1581,50 @@ export default function InstructorStudioPage() {
         isOpen={isAllCoursesModalOpen}
         onClose={() => setIsAllCoursesModalOpen(false)}
         instructorCourses={instructorCourses}
-        activeCourseId={activeCourseId}
+        currentSelectedCourseId={currentSelectedCourseId}
+        allCoursesFilterStatus={allCoursesFilterStatus}
+        setAllCoursesFilterStatus={setAllCoursesFilterStatus}
+        allCoursesSearch={allCoursesSearch}
+        setAllCoursesSearch={setAllCoursesSearch}
         handleSelectCourse={handleSelectCourse}
-        filterStatus={filterStatus}
-        setFilterStatus={setFilterStatus}
         setIsNewCourseModalOpen={setIsNewCourseModalOpen}
       />
 
       <NewCourseModal
         isOpen={isNewCourseModalOpen}
         onClose={() => setIsNewCourseModalOpen(false)}
-        handleCreateNewCourse={handleCreateNewCourse}
         newCourseForm={newCourseForm}
         setNewCourseForm={setNewCourseForm}
+        handleCreateCourseSubmit={handleCreateCourseSubmit}
       />
 
       <AddModuleModal
         isOpen={isAddModuleModalOpen}
         onClose={() => setIsAddModuleModalOpen(false)}
-        handleSaveModule={handleSaveModule}
         editingModuleIndex={editingModuleIndex}
-        moduleFormTitle={moduleFormTitle}
-        setModuleFormTitle={setModuleFormTitle}
-        moduleFormDesc={moduleFormDesc}
-        setModuleFormDesc={setModuleFormDesc}
+        moduleTitleInput={moduleTitleInput}
+        setModuleTitleInput={setModuleTitleInput}
+        handleSaveModule={handleSaveModule}
       />
 
       <AddLessonModal
         isOpen={isAddLessonModalOpen}
         onClose={() => setIsAddLessonModalOpen(false)}
-        handleSaveLesson={handleSaveLesson}
-        targetModuleIndex={targetModuleIndex}
         editingLessonIndex={editingLessonIndex}
         lessonForm={lessonForm}
         setLessonForm={setLessonForm}
-        courseData={courseData}
+        handleSaveLesson={handleSaveLesson}
       />
 
       <QuestionModal
         isOpen={isQuestionModalOpen}
         onClose={() => setIsQuestionModalOpen(false)}
-        handleSaveQuestion={handleSaveQuestion}
         editingQuestionId={editingQuestionId}
         questionForm={questionForm}
         setQuestionForm={setQuestionForm}
-        courseData={courseData}
+        handleSaveQuestion={handleSaveQuestion}
         setIsCsvUploadModalOpen={setIsCsvUploadModalOpen}
+        courseData={courseData}
       />
 
       <AssignQuestionsModal
@@ -1647,19 +1648,17 @@ export default function InstructorStudioPage() {
       <AnnouncementModal
         isOpen={isAnnouncementModalOpen}
         onClose={() => setIsAnnouncementModalOpen(false)}
-        handleSaveAnnouncement={handleSaveAnnouncement}
         editingAnnouncementIndex={editingAnnouncementIndex}
         announcementForm={announcementForm}
         setAnnouncementForm={setAnnouncementForm}
+        handleSaveAnnouncement={handleSaveAnnouncement}
       />
 
       <SubmitReviewModal
         isOpen={isSubmitReviewModalOpen}
         onClose={() => setIsSubmitReviewModalOpen(false)}
-        handleSubmitReview={handleSubmitReview}
-        currentCourse={currentCourse}
-        reviewNote={reviewNote}
-        setReviewNote={setReviewNote}
+        handleSubmitForReview={handleSubmitForReview}
+        setIsChangeLogModalOpen={setIsChangeLogModalOpen}
       />
 
       <ChangeLogModal

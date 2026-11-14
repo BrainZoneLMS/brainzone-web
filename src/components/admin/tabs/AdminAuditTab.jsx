@@ -35,7 +35,8 @@ export default function AdminAuditTab({
   handleRefreshAudit,
   handleViewAuditDetail,
   auditLoading,
-  auditLogsCount
+  auditLogsCount,
+  auditError
 }) {
   return (
       <section id="paneAudit" className="space-y-6">

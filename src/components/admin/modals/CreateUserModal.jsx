@@ -6,7 +6,6 @@ export default function CreateUserModal({
   createUserForm,
   setCreateUserForm,
   createUserError,
-  createUserSubmitting,
   usersLoading,
   handleConfirmCreateUser
 }) {
@@ -33,7 +32,7 @@ export default function CreateUserModal({
               placeholder="Ví dụ: Nguyễn Văn An"
               value={createUserForm.fullName}
               onChange={(e) => setCreateUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
-              disabled={usersLoading || createUserSubmitting}
+              disabled={usersLoading}
               className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20]"
             />
           </div>
@@ -45,7 +44,7 @@ export default function CreateUserModal({
               placeholder="nguyenvanan@techcorp.vn"
               value={createUserForm.email}
               onChange={(e) => setCreateUserForm((prev) => ({ ...prev, email: e.target.value }))}
-              disabled={usersLoading || createUserSubmitting}
+              disabled={usersLoading}
               className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20] font-mono"
             />
           </div>
@@ -56,7 +55,7 @@ export default function CreateUserModal({
               id="createUserPassword"
               value={createUserForm.password}
               onChange={(e) => setCreateUserForm((prev) => ({ ...prev, password: e.target.value }))}
-              disabled={usersLoading || createUserSubmitting}
+              disabled={usersLoading}
               className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20] font-mono"
             />
             <p className="text-xs text-[#475467] mt-1">Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
@@ -67,7 +66,7 @@ export default function CreateUserModal({
               id="createUserRole"
               value={createUserForm.role}
               onChange={(e) => setCreateUserForm((prev) => ({ ...prev, role: e.target.value }))}
-              disabled={usersLoading || createUserSubmitting}
+              disabled={usersLoading}
               className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20] cursor-pointer"
             >
               <option value="ROLE_STUDENT">Học viên (STUDENT)</option>
@@ -80,17 +79,17 @@ export default function CreateUserModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={usersLoading || createUserSubmitting}
+            disabled={usersLoading}
             className="px-3.5 py-2 rounded-lg border border-[#EAECF0] text-xs font-semibold text-[#475467] hover:bg-slate-50 cursor-pointer disabled:opacity-50"
           >
             Hủy
           </button>
           <button
             type="submit"
-            disabled={usersLoading || createUserSubmitting}
+            disabled={usersLoading}
             className="px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#b92418] text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-50"
           >
-            {usersLoading || createUserSubmitting ? 'Đang tạo...' : 'Tạo Tài Khoản'}
+            {usersLoading ? 'Đang tạo...' : 'Tạo Tài Khoản'}
           </button>
         </div>
       </form>

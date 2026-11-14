@@ -1609,6 +1609,7 @@ export default function AdminConsolePage() {
                 activeAccounts={activeAccounts}
                 lockedAccounts={lockedAccounts}
                 usersLoading={usersLoading}
+                usersError={usersError}
               />
             )}
 
@@ -1640,6 +1641,7 @@ export default function AdminConsolePage() {
                 handleViewAuditDetail={handleViewAuditDetail}
                 auditLoading={auditLoading}
                 auditLogsCount={auditLogs.length}
+                auditError={auditError}
               />
             )}
 
@@ -1782,7 +1784,6 @@ export default function AdminConsolePage() {
         createUserForm={createUserForm}
         setCreateUserForm={setCreateUserForm}
         createUserError={createUserError}
-        createUserSubmitting={createUserSubmitting}
         usersLoading={usersLoading}
         handleConfirmCreateUser={handleConfirmCreateUser}
       />

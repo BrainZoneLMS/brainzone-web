@@ -27,7 +27,8 @@ export default function AdminUsersTab({
   totalAccounts,
   activeAccounts,
   lockedAccounts,
-  usersLoading
+  usersLoading,
+  usersError
 }) {
   return (
 <section id="paneUsers" className="space-y-6">

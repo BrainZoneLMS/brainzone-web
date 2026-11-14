@@ -1,4 +1,5 @@
 import React from 'react';
+import LatencyStreamChart from '../charts/LatencyStreamChart';
 import { SERVICES_DATA } from '../adminMockData';
 
 export default function AdminServicesTab({
