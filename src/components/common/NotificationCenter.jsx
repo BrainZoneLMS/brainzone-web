@@ -50,7 +50,6 @@ export default function NotificationCenter({
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [dropdownTab, setDropdownTab] = useState('all'); // 'all' | 'unread'
   const [modalTab, setModalTab] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
 
   const {
     notifications,
@@ -328,20 +327,12 @@ export default function NotificationCenter({
   }, [notifications, dropdownTab]);
 
   const modalFilteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return notifications.filter((item) => {
       if (modalTab === 'unread' && item.isRead) return false;
       if (modalTab !== 'all' && modalTab !== 'unread' && item.type !== modalTab) return false;
-      if (!q) return true;
-      const refStr = String(item.data?.ref || '').toLowerCase();
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.message.toLowerCase().includes(q) ||
-        item.typeLabel.toLowerCase().includes(q) ||
-        refStr.includes(q)
-      );
+      return true;
     });
-  }, [notifications, modalTab, searchQuery]);
+  }, [notifications, modalTab]);
 
   const defaultButtonCls =
     buttonClassName ||
@@ -663,9 +654,9 @@ export default function NotificationCenter({
           </div>
         )}
 
-        {/* Filter Controls & Search Bar */}
-        <div className="p-3.5 sm:p-4 border-b border-[#ECECF1] bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 sm:pb-0">
+        {/* Filter Controls */}
+        <div className="p-3.5 sm:p-4 border-b border-[#ECECF1] bg-white shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
             {modalTabs.map((tab) => {
               const active = modalTab === tab.key;
               return (
@@ -685,20 +676,6 @@ export default function NotificationCenter({
                 </button>
               );
             })}
-          </div>
-
-          <div className="relative w-full sm:w-56 shrink-0">
-            <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">
-              search
-            </span>
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm thông báo..."
-              aria-label="Tìm kiếm thông báo"
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-[#ECECF1] rounded-xl focus:bg-white focus:outline-none focus:border-[#E5382E] transition-colors"
-            />
           </div>
         </div>
 

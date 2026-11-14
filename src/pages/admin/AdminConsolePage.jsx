@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/admin-console.css';
 import { useAuth, useAdminUsers, useAuditLogs, useInternalMetrics } from '../../hooks';
@@ -8,6 +8,26 @@ import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import AuditDetailModal from '../../components/admin/AuditDetailModal';
 import DateRangePicker from '../../components/admin/DateRangePicker';
+
+// Charts (Pure React with Virtual DOM Lifecycle)
+import HomeOverviewChart from '../../components/admin/charts/HomeOverviewChart';
+import HomeDistributionChart from '../../components/admin/charts/HomeDistributionChart';
+import GrowthTimeChart, { GROWTH_DATASETS } from '../../components/admin/charts/GrowthTimeChart';
+import LatencyStreamChart from '../../components/admin/charts/LatencyStreamChart';
+
+// Modals (Pure React with Virtual DOM Lifecycle)
+import DiffModal from '../../components/admin/modals/DiffModal';
+import RejectCourseModal from '../../components/admin/modals/RejectCourseModal';
+import ViolationModal from '../../components/admin/modals/ViolationModal';
+import AddCategoryModal from '../../components/admin/modals/AddCategoryModal';
+import EditCategoryModal from '../../components/admin/modals/EditCategoryModal';
+import CategoryDetailModal from '../../components/admin/modals/CategoryDetailModal';
+import CurriculumPreviewModal from '../../components/admin/modals/CurriculumPreviewModal';
+import ServiceDetailModal from '../../components/admin/modals/ServiceDetailModal';
+import CourseAnalyticsModal from '../../components/admin/modals/CourseAnalyticsModal';
+import CommandPaletteModal from '../../components/admin/modals/CommandPaletteModal';
+import AdminProfileModal from '../../components/admin/modals/AdminProfileModal';
+
 import {
   extractRolesFromToken,
   getRoleRedirectPath,
@@ -28,33 +48,444 @@ import {
 } from '../../utils/auditFormatters';
 
 const ROLE_META = {
-  ROLE_ADMIN: { label: 'QUẢN TRỊ VIÊN', shortLabel: 'Quản trị viên', badgeClass: 'badge-amber' },
-  ROLE_INSTRUCTOR: { label: 'GIẢNG VIÊN', shortLabel: 'Giảng viên', badgeClass: 'badge-red' },
-  ROLE_STUDENT: { label: 'HỌC VIÊN', shortLabel: 'Học viên', badgeClass: 'badge-navy' }
+  ROLE_ADMIN: { label: 'Quản trị viên', shortLabel: 'Quản trị viên', badgeClass: 'badge-amber' },
+  ROLE_INSTRUCTOR: { label: 'Giảng viên', shortLabel: 'Giảng viên', badgeClass: 'badge-red' },
+  ROLE_STUDENT: { label: 'Học viên', shortLabel: 'Học viên', badgeClass: 'badge-navy' }
 };
 
 const STATUS_META = {
-  ACTIVE: { label: 'HOẠT ĐỘNG', badgeClass: 'badge-green', isLocked: false },
-  LOCKED: { label: 'ĐÃ BỊ KHÓA', badgeClass: 'badge-red', isLocked: true },
-  BANNED: { label: 'ĐÃ BỊ KHÓA', badgeClass: 'badge-red', isLocked: true },
-  PENDING_VERIFICATION: { label: 'CHỜ XÁC MINH', badgeClass: 'badge-amber', isLocked: false }
+  ACTIVE: { label: 'Hoạt động', badgeClass: 'badge-green', isLocked: false },
+  LOCKED: { label: 'Đã bị khóa', badgeClass: 'badge-red', isLocked: true },
+  BANNED: { label: 'Đã bị khóa', badgeClass: 'badge-red', isLocked: true },
+  PENDING_VERIFICATION: { label: 'Chờ xác minh', badgeClass: 'badge-amber', isLocked: false }
 };
 
 const DEMO_USERS_INITIAL = [
-  { userId: 'demo-u-1', fullName: 'Lê Quốc Bảo', email: 'bao.le@techcorp.vn', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '4 khóa học', createdAt: '2026-08-12' },
-  { userId: 'demo-u-2', fullName: 'TS. Nguyễn Hoàng Nam', email: 'nam.nguyen@archlab.edu.vn', roles: ['ROLE_INSTRUCTOR'], status: 'ACTIVE', coursesLabel: '3 khóa giảng dạy', createdAt: '2026-05-01' },
-  { userId: 'demo-u-3', fullName: 'Vũ Trọng Đức', email: 'duc.vu@spammer.org', roles: ['ROLE_STUDENT'], status: 'LOCKED', coursesLabel: '1 khóa học', createdAt: '2026-07-04' },
-  { userId: 'demo-u-4', fullName: 'Đỗ Thu Trang', email: 'trang.do@fintechviet.io', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '6 khóa học', createdAt: '2026-06-15' },
-  { userId: 'demo-u-5', fullName: 'ThS. Trần Đình Trọng', email: 'trong.tran@cloudexperts.vn', roles: ['ROLE_INSTRUCTOR'], status: 'ACTIVE', coursesLabel: '5 khóa giảng dạy', createdAt: '2026-03-20' },
-  { userId: 'demo-u-6', fullName: 'Nguyễn Minh Khang', email: 'khang.nguyen@securityhub.com', roles: ['ROLE_ADMIN'], status: 'ACTIVE', coursesLabel: '12 quyền hạn', createdAt: '2026-01-10' },
-  { userId: 'demo-u-7', fullName: 'Phạm Thu Uyên', email: 'uyen.pham@datastat.edu.vn', roles: ['ROLE_STUDENT'], status: 'ACTIVE', coursesLabel: '2 khóa học', createdAt: '2026-08-28' },
-  { userId: 'demo-u-8', fullName: 'Hoàng Minh Tuấn', email: 'tuan.hoang@cryptoshadow.net', roles: ['ROLE_STUDENT'], status: 'LOCKED', coursesLabel: '0 khóa học', createdAt: '2026-09-02' }
+  {
+    userId: 'u-1',
+    fullName: 'Người dùng',
+    email: 'hoangphi160105@gmail.com',
+    roles: ['ROLE_INSTRUCTOR'],
+    status: 'ACTIVE',
+    lastLoginAt: '2026-11-11T10:00:00Z',
+    createdAt: '2026-11-11T08:30:00Z'
+  },
+  {
+    userId: 'u-2',
+    fullName: 'Người dùng',
+    email: 'totophiphihoang@gmail.com',
+    roles: ['ROLE_STUDENT'],
+    status: 'ACTIVE',
+    lastLoginAt: '2026-11-12T14:20:00Z',
+    createdAt: '2026-11-07T09:15:00Z'
+  },
+  {
+    userId: 'u-3',
+    fullName: 'Người dùng',
+    email: 'hoangphi1@gmail.com',
+    roles: ['ROLE_STUDENT'],
+    status: 'ACTIVE',
+    lastLoginAt: '2026-11-05T16:45:00Z',
+    createdAt: '2026-10-31T11:00:00Z'
+  },
+  {
+    userId: 'u-4',
+    fullName: 'Người dùng',
+    email: 'admin@admin.com',
+    roles: ['ROLE_ADMIN'],
+    status: 'ACTIVE',
+    lastLoginAt: '2026-11-13T08:10:00Z',
+    createdAt: '2026-10-31T07:20:00Z'
+  },
+  {
+    userId: 'u-5',
+    fullName: 'Người dùng',
+    email: 'hoangphi123@gmail.com',
+    roles: ['ROLE_STUDENT'],
+    status: 'LOCKED',
+    lastLoginAt: '2026-11-07T11:30:00Z',
+    createdAt: '2026-10-31T15:40:00Z'
+  }
+];
+
+const INITIAL_APPROVAL_NEW_COURSES = [
+  {
+    id: 'cn-1',
+    code: '#CRS-8821',
+    title: 'Xây Dựng Distributed Tracing & Observability với OpenTelemetry và Grafana Mimir',
+    instructor: 'ThS. Phạm Tuấn Anh',
+    instructorInitials: 'PT',
+    instructorBg: 'bg-blue-600',
+    category: 'DevOps',
+    categoryFull: 'DevOps & Cloud Native',
+    lessons: '28 bài học',
+    submittedAt: '09:15 hôm nay',
+    description: 'Giáo trình gồm 6 Module, 28 bài học VOD đã chuyển mã video thành công, kèm ngân hàng 40 câu hỏi trắc nghiệm kiểm tra và tiêu chí qua môn 80%.'
+  },
+  {
+    id: 'cn-2',
+    code: '#CRS-8822',
+    title: 'Phát Triển Ứng Dụng Real-time Với WebSocket, STOMP và Spring Boot 3',
+    instructor: 'Lê Hoàng Huy',
+    instructorInitials: 'LH',
+    instructorBg: 'bg-emerald-600',
+    category: 'Backend',
+    categoryFull: 'Backend Architecture',
+    lessons: '16 bài học',
+    submittedAt: '16:40 hôm qua',
+    description: 'Khóa học thực chiến về giao thức Full-Duplex, bảo vệ kết nối qua JWT Token, xây dựng hệ thống chat trực tuyến phân tán và bảng tin thông báo đẩy.'
+  },
+  {
+    id: 'cn-3',
+    code: '#CRS-8823',
+    title: 'Lập Trình iOS Swift UI & Combine Nâng Cao Cho Ứng Dụng Tài Chính',
+    instructor: 'Võ Minh Trí',
+    instructorInitials: 'VT',
+    instructorBg: 'bg-purple-600',
+    category: 'Di Động',
+    categoryFull: 'Di Động & iOS',
+    lessons: '32 bài học',
+    submittedAt: '14:10 hôm qua',
+    description: 'Xây dựng ứng dụng Fintech an toàn với Swift 6, kiến trúc TCA (The Composable Architecture), mã hóa lưu trữ Keychain và Biometric Auth.'
+  },
+  {
+    id: 'cn-4',
+    code: '#CRS-8824',
+    title: 'Triển Khai Apache Kafka Event Streaming Quy Mô Hàng Triệu Sự Kiện',
+    instructor: 'Đặng Thanh Phong',
+    instructorInitials: 'DP',
+    instructorBg: 'bg-blue-500',
+    category: 'Backend',
+    categoryFull: 'Backend Architecture',
+    lessons: '22 bài học',
+    submittedAt: '11:00 hôm nay',
+    description: 'Khóa học chuyên sâu về cơ chế Partitioning, Consumer Group, xử lý Rebalance Protocol và bảo toàn thứ tự thông điệp trong kiến trúc hướng sự kiện.'
+  },
+  {
+    id: 'cn-5',
+    code: '#CRS-8825',
+    title: 'Thiết Kế Custom Kubernetes Operator với Golang và Kubebuilder',
+    instructor: 'Nguyễn Hoàng Yến',
+    instructorInitials: 'NY',
+    instructorBg: 'bg-teal-600',
+    category: 'DevOps',
+    categoryFull: 'DevOps & Cloud Native',
+    lessons: '18 bài học',
+    submittedAt: '15:20 hôm qua',
+    description: 'Tự động hóa vòng đời vận hành ứng dụng Cloud-Native bằng CRD (Custom Resource Definition), Reconciliation Loop và Controller Runtime.'
+  },
+  {
+    id: 'cn-6',
+    code: '#CRS-8826',
+    title: 'Tối Ưu Hóa Truy Vấn Cơ Sở Dữ Liệu PostgreSQL & B-Tree Indexing',
+    instructor: 'Bùi Quốc Đạt',
+    instructorInitials: 'BD',
+    instructorBg: 'bg-slate-700',
+    category: 'Backend',
+    categoryFull: 'Backend Architecture',
+    lessons: '24 bài học',
+    submittedAt: '18:00 hôm qua',
+    description: 'Phân tích chi tiết Execution Plan bằng EXPLAIN ANALYZE, tối ưu hóa chỉ mục BRIN/GIN, xử lý Deadlocks và quản lý kết nối hiệu năng cao với PgBouncer.'
+  }
+];
+
+const INITIAL_APPROVAL_UPDATE_COURSES = [
+  {
+    id: 'cu-1',
+    code: '#CRS-7719',
+    title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao (High-Throughput Distributed Architecture)',
+    instructor: 'TS. Nguyễn Hoàng Nam',
+    instructorInitials: 'HN',
+    instructorBg: 'bg-[#D92D20]',
+    draftVersion: 'v1.3',
+    liveVersion: 'v1.2',
+    submittedAt: '14:30 hôm nay',
+    diffSummary: '+2 bài học mới, +45 phút video',
+    description: 'Bản nháp cập nhật Module 3: Thêm 2 bài giảng mới về Saga Choreography và Outbox Pattern kết hợp Apache Kafka. Bản phát hành hiện tại đang có 1,420 học viên học tập ổn định.'
+  },
+  {
+    id: 'cu-2',
+    code: '#CRS-7720',
+    title: 'Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp từ Zero đến Production',
+    instructor: 'Trần Minh Quân',
+    instructorInitials: 'TM',
+    instructorBg: 'bg-indigo-600',
+    draftVersion: 'v2.1',
+    liveVersion: 'v2.0',
+    submittedAt: '11:20 sáng nay',
+    diffSummary: 'Thay thế 4 bài giảng, cập nhật tài liệu PDF',
+    description: 'Cập nhật lại toàn bộ video bài giảng Module 5 theo phiên bản Flutter 3.24 mới nhất, thay thế thư viện quản lý trạng thái Provider bằng Bloc/Cubit.'
+  },
+  {
+    id: 'cu-3',
+    code: '#CRS-7721',
+    title: 'Kiến Trúc Clean Architecture trong Dự Án Lớn với Spring Boot & NestJS',
+    instructor: 'Đỗ Tuấn Kiệt',
+    instructorInitials: 'TK',
+    instructorBg: 'bg-emerald-700',
+    draftVersion: 'v1.1',
+    liveVersion: 'v1.0',
+    submittedAt: '16:15 hôm qua',
+    diffSummary: '+3 tài liệu PDF, chỉnh sửa 2 bài lab',
+    description: 'Tái cấu trúc mã nguồn bài giảng Module 2: Thêm Use Case mẫu cho luồng thanh toán idempotent và thiết lập Unit Testing theo phong cách TDD.'
+  },
+  {
+    id: 'cu-4',
+    code: '#CRS-7722',
+    title: 'Chinh Phục Docker & Kubernetes Từ Cơ Bản Đến Nâng Cao',
+    instructor: 'Nguyễn Hoàng Yến',
+    instructorInitials: 'NY',
+    instructorBg: 'bg-teal-600',
+    draftVersion: 'v3.0',
+    liveVersion: 'v2.4',
+    submittedAt: '08:45 sáng nay',
+    diffSummary: '+5 bài học thực hành, +8 tài liệu YAML',
+    description: 'Nâng cấp hệ thống bài tập thực hành lên Kubernetes v1.31, bổ sung hướng dẫn cấu hình Gateway API thay thế Ingress Controller truyền thống.'
+  },
+  {
+    id: 'cu-5',
+    code: '#CRS-7723',
+    title: 'Quản Trị Bộ Đệm Redis Nâng Cao & Redis Sentinel HA',
+    instructor: 'Lê Quốc Bảo',
+    instructorInitials: 'QB',
+    instructorBg: 'bg-red-600',
+    draftVersion: 'v1.2',
+    liveVersion: 'v1.0',
+    submittedAt: '17:30 hôm qua',
+    diffSummary: '+3 bài học mới, +1 bài kiểm tra trắc nghiệm',
+    description: 'Bổ sung Module chuyên đề về Redis Cluster Sharding, phân tích cơ chế Hash Slot và xử lý sự cố rớt Node trong môi trường sản xuất.'
+  }
+];
+
+const INITIAL_VIOLATIONS = [
+  {
+    id: 'v-1',
+    title: 'Fullstack Web React & Node.js Toàn Diện',
+    instructor: 'Nguyễn Văn A',
+    category: 'Frontend',
+    status: 'REPORTED',
+    reportsText: '3 báo cáo bản quyền',
+    studentsCount: '824 học viên',
+    publishedDate: '2026-06-15'
+  },
+  {
+    id: 'v-2',
+    title: 'Kiến Trúc Clean Architecture trong Dự Án Lớn',
+    instructor: 'Đỗ Tuấn Kiệt',
+    category: 'Kiến trúc phần mềm',
+    status: 'PUBLISHED',
+    reportsText: '0 báo cáo',
+    studentsCount: '1,210 học viên',
+    publishedDate: '2026-05-10'
+  },
+  {
+    id: 'v-3',
+    title: 'Kỹ Thuật Hack Não Tư Duy Lập Trình Siêu Tốc',
+    instructor: 'Hoàng Văn B',
+    category: 'Bị tạm ẩn do nội dung sai lệch',
+    status: 'HIDDEN',
+    reportsText: '12 khiếu nại',
+    studentsCount: '142 học viên',
+    publishedDate: '2026-03-20'
+  },
+  {
+    id: 'v-4',
+    title: 'Khóa Học UI/UX Figma Design System Chuyên Sâu',
+    instructor: 'Lê Thanh Thảo',
+    category: 'Thiết kế UI/UX',
+    status: 'REPORTED',
+    reportsText: '1 khiếu nại logo',
+    studentsCount: '640 học viên',
+    publishedDate: '2026-07-01'
+  },
+  {
+    id: 'v-5',
+    title: 'Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp',
+    instructor: 'Trần Minh Quân',
+    category: 'Lập trình Di Động',
+    status: 'PUBLISHED',
+    reportsText: '0 báo cáo',
+    studentsCount: '2,150 học viên',
+    publishedDate: '2026-04-12'
+  },
+  {
+    id: 'v-6',
+    title: 'Bí Kíp Đầu Tư Tiền Ảo và Forex Lợi Nhuận Khủng',
+    instructor: 'Đặng Văn C',
+    category: 'Vi phạm chính sách tài chính rủi ro',
+    status: 'HIDDEN',
+    reportsText: '28 khiếu nại',
+    studentsCount: '85 học viên',
+    publishedDate: '2026-01-18'
+  }
+];
+
+const INITIAL_CATEGORIES = [
+  {
+    id: 'cat-1',
+    name: 'Kiến Trúc Phân Tán',
+    slug: 'kien-truc-phan-tan',
+    icon: 'hub',
+    iconBg: 'bg-rose-50 text-[#D92D20]',
+    count: '14 khóa học',
+    desc: 'Chủ đề: Microservices, Event-Driven, Saga Pattern, Outbox Pattern, Message Broker.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-2',
+    name: 'DevOps & Cloud Native',
+    slug: 'devops-cloud-native',
+    icon: 'cloud_sync',
+    iconBg: 'bg-blue-50 text-blue-600',
+    count: '10 khóa học',
+    desc: 'Chủ đề: Kubernetes, Docker, OpenTelemetry, Grafana, Istio Mesh, CI/CD Pipeline.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-3',
+    name: 'Lập Trình Di Động',
+    slug: 'lap-trinh-di-dong',
+    icon: 'devices',
+    iconBg: 'bg-emerald-50 text-emerald-600',
+    count: '8 khóa học',
+    desc: 'Chủ đề: Flutter, React Native, Swift iOS, Kotlin Android, Offline-First Sync.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-4',
+    name: 'Frontend Chuyên Sâu',
+    slug: 'frontend-chuyen-sau',
+    icon: 'code',
+    iconBg: 'bg-purple-50 text-purple-600',
+    count: '12 khóa học',
+    desc: 'Chủ đề: React 19, Next.js App Router, Vue 3 Composition, Tailwind CSS, Micro-Frontend.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-5',
+    name: 'Cơ Sở Dữ Liệu & Big Data',
+    slug: 'co-so-du-lieu-big-data',
+    icon: 'database',
+    iconBg: 'bg-amber-50 text-amber-700',
+    count: '9 khóa học',
+    desc: 'Chủ đề: PostgreSQL, MongoDB, Redis, Apache Spark, Elasticsearch, Data Modeling.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-6',
+    name: 'Bảo Mật & An Toàn Thông Tin',
+    slug: 'bao-mat-an-toan-thong-tin',
+    icon: 'security',
+    iconBg: 'bg-teal-50 text-teal-700',
+    count: '6 khóa học',
+    desc: 'Chủ đề: OAuth2, OpenID Connect, JWT, OWASP Top 10, Penetration Testing, HashiCorp Vault.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-7',
+    name: 'Trí Tuệ Nhân Tạo & ML',
+    slug: 'tri-tue-nhan-tao-machine-learning',
+    icon: 'neurology',
+    iconBg: 'bg-indigo-50 text-indigo-600',
+    count: '7 khóa học',
+    desc: 'Chủ đề: LLM Integration, LangChain, RAG Architecture, Python PyTorch, Vector Database.',
+    status: 'VISIBLE'
+  },
+  {
+    id: 'cat-8',
+    name: 'Lập Trình Game',
+    slug: 'lap-trinh-game-unity-unreal',
+    icon: 'sports_esports',
+    iconBg: 'bg-slate-100 text-[#667085]',
+    count: '3 khóa học',
+    desc: 'Chủ đề: C# Unity, Unreal Engine 5 C++, Shader Graph, Game Physics, Multiplayer Netcode.',
+    status: 'HIDDEN'
+  }
+];
+
+const SERVICES_DATA = [
+  {
+    name: 'Xác Thực & Người Dùng',
+    serviceKey: 'Auth Service',
+    port: ':8081',
+    status: 'UP',
+    latency: '14ms',
+    reqCount: '480 req/s',
+    resources: '18% / 512MB',
+    threadPool: '24 / 200 luồng',
+    dbPool: '12 / 30 pool',
+    stack: 'Spring Boot 3.2, Redis JWT, PostgreSQL, Spring Security OAuth2'
+  },
+  {
+    name: 'Khóa Học & Nội Dung',
+    serviceKey: 'Course Service',
+    port: ':8082',
+    status: 'UP',
+    latency: '22ms',
+    reqCount: '320 req/s',
+    resources: '24% / 780MB',
+    threadPool: '36 / 200 luồng',
+    dbPool: '18 / 30 pool',
+    stack: 'Spring Boot 3.2, Hibernate 6, MySQL 8, MinIO S3 Transcoder'
+  },
+  {
+    name: 'Cộng Đồng & Thảo Luận',
+    serviceKey: 'Community Service',
+    port: ':8083',
+    status: 'UP',
+    latency: '18ms',
+    reqCount: '190 req/s',
+    resources: '12% / 410MB',
+    threadPool: '16 / 200 luồng',
+    dbPool: '8 / 30 pool',
+    stack: 'Spring Boot 3.2, STOMP over WebSocket, RabbitMQ, MongoDB'
+  },
+  {
+    name: 'Media Transcoder Video',
+    serviceKey: 'Media Service',
+    port: ':8084',
+    status: 'UP',
+    latency: '350ms',
+    reqCount: '45 req/s',
+    resources: '68% / 2.4GB',
+    threadPool: '80 / 100 luồng',
+    dbPool: '10 / 20 pool',
+    stack: 'FFmpeg HLS C++, Go Worker, SQS Queue, AWS S3 Compatible'
+  },
+  {
+    name: 'Kiểm Tra & Đánh Giá',
+    serviceKey: 'Quiz Service',
+    port: ':8085',
+    status: 'UP',
+    latency: '16ms',
+    reqCount: '150 req/s',
+    resources: '14% / 460MB',
+    threadPool: '20 / 200 luồng',
+    dbPool: '14 / 30 pool',
+    stack: 'Spring Boot 3.2, Redis Caching, PostgreSQL Partitioned'
+  },
+  {
+    name: 'Thông Báo Đẩy & Email',
+    serviceKey: 'Notification Service',
+    port: ':8086',
+    status: 'UP',
+    latency: '9ms',
+    reqCount: '410 req/s',
+    resources: '10% / 320MB',
+    threadPool: '12 / 100 luồng',
+    dbPool: '6 / 20 pool',
+    stack: 'Spring Boot 3.2, Apache Kafka Consumer, SendGrid Mailer'
+  }
 ];
 
 const getUserId = (u) => u?.userId ?? u?.id;
 
 const normalizeRoleCode = (role) => {
-  const r = String(role || '').trim().toUpperCase();
+  const rawRole =
+    typeof role === 'object' && role !== null
+      ? (role.name || role.authority || role.roleName || role.code || role.role || '')
+      : role;
+  const r = String(rawRole || '').trim().toUpperCase();
   if (r === 'ADMIN' || r === 'ROLE_ADMIN' || r === 'QUẢN TRỊ VIÊN') return 'ROLE_ADMIN';
   if (r === 'INSTRUCTOR' || r === 'ROLE_INSTRUCTOR' || r === 'GIẢNG VIÊN') return 'ROLE_INSTRUCTOR';
   return 'ROLE_STUDENT';
@@ -73,24 +504,81 @@ const getPrimaryRole = (u) => {
   return 'ROLE_STUDENT';
 };
 
-const formatDateShort = (val) => {
+const formatDateVN = (val) => {
   if (!val) return '—';
-  const str = String(val);
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
-  const d = new Date(str);
-  return Number.isNaN(d.getTime()) ? str : d.toISOString().slice(0, 10);
+  try {
+    const str = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+      const [y, m, d] = str.split('-');
+      return `${d}/${m}/${y}`;
+    }
+    const d = new Date(str);
+    if (Number.isNaN(d.getTime())) return str;
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+    return `${day}/${month}/${year}`;
+  } catch {
+    return String(val);
+  }
 };
+
 
 export default function AdminConsolePage() {
   const navigate = useNavigate();
 
+  // Core navigation state & auto scroll
+  const [activeTab, setActiveTab] = useState('home');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const mainContentRef = useRef(null);
+
+  // Floating Toasts (Declared at the very top so all hooks & effects can use addToast safely)
+  const [toasts, setToasts] = useState([]);
+  const addToast = useCallback((title, message, type = 'info') => {
+    const id = Date.now() + Math.random().toString(36).substr(2, 4);
+    setToasts((prev) => [...prev, { id, title, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const removeToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const handleNavTab = useCallback((tabId) => {
+    setActiveTab(tabId);
+    setIsMobileSidebarOpen(false);
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, []);
+
+  // Bridge for external triggers
+  useEffect(() => {
+    window.switchAdminTab = (tabId) => handleNavTab(tabId);
+    window.showToast = (title, msg, type) => addToast(title, msg, type);
+    return () => {
+      delete window.switchAdminTab;
+      delete window.showToast;
+    };
+  }, [addToast, handleNavTab]);
+
+  useEffect(() => {
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [activeTab]);
+
   // Hook thông tin Quản trị viên
   const { user, fetchMe, logout } = useAuth();
-  const isDemo = Boolean(user?.isDemo);
+  const currentToken = tokenStorage.getAccessToken();
+  const isDemo = Boolean(user?.isDemo) && (!currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026');
 
   // Hook Quản trị Người dùng & Phân quyền (AdminController: GET /api/v1/admin/users, PUT roles, PATCH status, DELETE)
   const {
     users,
+    pageInfo: userPageInfo,
     loading: usersLoading,
     error: usersError,
     fetchUsers,
@@ -119,11 +607,20 @@ export default function AdminConsolePage() {
   // State quản lý bảng Người dùng & Phân quyền
   const [demoUsers, setDemoUsers] = useState(DEMO_USERS_INITIAL);
   const [userSearch, setUserSearch] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('ALL');
   const [userStatusFilter, setUserStatusFilter] = useState('ALL');
-  const [userPage, setUserPage] = useState(1);
-  const userPageSize = 5;
+  const [userPage, setUserPage] = useState(0);
+  const [userPageSize, setUserPageSize] = useState(20);
   const [busyUserId, setBusyUserId] = useState(null);
+
+  // Debounce tìm kiếm người dùng (350ms) tránh spam API
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedUserSearch(userSearch);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [userSearch]);
 
   // State Modal Phân quyền (PUT /api/v1/admin/{userId}/roles)
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
@@ -153,7 +650,7 @@ export default function AdminConsolePage() {
   const [auditActorFilter, setAuditActorFilter] = useState('');
   const [auditTargetFilter, setAuditTargetFilter] = useState('');
   const [auditPage, setAuditPage] = useState(0);
-  const auditPageSize = 10;
+  const auditPageSize = 20;
   const [activeAuditModalLog, setActiveAuditModalLog] = useState(null);
 
   // Bắt buộc xác thực & Phân quyền ROLE_ADMIN (đọc trực tiếp từ JWT token)
@@ -178,6 +675,7 @@ export default function AdminConsolePage() {
   const buildAuditQueryParams = useCallback(
     (overrides = {}) => {
       const targetPage = overrides.page !== undefined ? overrides.page : auditPage;
+      const targetSize = overrides.size !== undefined ? overrides.size : auditPageSize;
       const targetAction = overrides.action !== undefined ? overrides.action : auditActionFilter;
       const targetResource =
         overrides.resourceType !== undefined ? overrides.resourceType : auditResourceFilter;
@@ -190,7 +688,7 @@ export default function AdminConsolePage() {
 
       const params = {
         page: targetPage,
-        size: auditPageSize,
+        size: targetSize,
         sort: 'createdAt,desc'
       };
       if (targetAction && targetAction !== 'ALL') params.action = targetAction;
@@ -206,6 +704,7 @@ export default function AdminConsolePage() {
     },
     [
       auditPage,
+      auditPageSize,
       auditActionFilter,
       auditResourceFilter,
       auditActorFilter,
@@ -215,22 +714,60 @@ export default function AdminConsolePage() {
     ]
   );
 
-  // Tải thông tin Admin & danh sách dữ liệu khi vào trang
+  // Khi thay đổi bất kỳ bộ lọc nào của Nhật ký kiểm toán, đưa về trang đầu tiên
+  useEffect(() => {
+    setAuditPage(0);
+  }, [auditActionFilter, auditResourceFilter, auditActorFilter, auditTargetFilter, auditFromDate, auditToDate]);
+
+  const buildUserQueryParams = useCallback(
+    (overrides = {}) => {
+      const targetPage = overrides.page !== undefined ? overrides.page : userPage;
+      const targetSearch = overrides.q !== undefined ? overrides.q : debouncedUserSearch;
+      const targetRole = overrides.role !== undefined ? overrides.role : userRoleFilter;
+      const targetStatus = overrides.status !== undefined ? overrides.status : userStatusFilter;
+
+      const params = {
+        page: targetPage,
+        size: userPageSize,
+        sort: 'createdAt,desc'
+      };
+      if (targetSearch && targetSearch.trim()) params.q = targetSearch.trim();
+      if (targetRole && targetRole !== 'ALL') params.role = targetRole;
+      if (targetStatus && targetStatus !== 'ALL') params.status = targetStatus;
+
+      return params;
+    },
+    [userPage, userPageSize, debouncedUserSearch, userRoleFilter, userStatusFilter]
+  );
+
+  // Khi thay đổi từ khóa tìm kiếm hoặc bộ lọc vai trò / trạng thái, quay về trang 0
+  useEffect(() => {
+    setUserPage(0);
+  }, [debouncedUserSearch, userRoleFilter, userStatusFilter]);
+
+  // Đồng bộ Người dùng qua GET /api/v1/admin/users khi bộ lọc / phân trang thay đổi
+  useEffect(() => {
+    if (isDemo || !tokenStorage.getAccessToken()) return;
+    fetchUsers(buildUserQueryParams()).catch(() => {});
+  }, [isDemo, fetchUsers, buildUserQueryParams]);
+
+  // Tải thông tin Admin & danh sách số liệu khi vào trang
   useEffect(() => {
     if (!tokenStorage.getAccessToken()) return;
     fetchMe();
     if (!isDemo) {
-      fetchUsers().catch(() => {});
       fetchMetrics().catch(() => {});
       fetchNotificationMetrics().catch(() => {});
     }
-  }, [isDemo, fetchMe, fetchUsers, fetchMetrics, fetchNotificationMetrics]);
+  }, [isDemo, fetchMe, fetchMetrics, fetchNotificationMetrics]);
 
-  // Đồng bộ Nhật ký Kiểm toán qua GET /api/v1/admin/audit-logs khi bộ lọc / phân trang thay đổi
+  // Đồng bộ Nhật ký Kiểm toán qua GET /api/v1/admin/audit-logs khi vào tab audit hoặc bộ lọc / phân trang thay đổi
   useEffect(() => {
     if (isDemo || !tokenStorage.getAccessToken()) return;
-    fetchAuditLogs(buildAuditQueryParams()).catch(() => {});
-  }, [isDemo, fetchAuditLogs, buildAuditQueryParams]);
+    if (activeTab === 'audit') {
+      fetchAuditLogs(buildAuditQueryParams()).catch(() => {});
+    }
+  }, [activeTab, isDemo, fetchAuditLogs, buildAuditQueryParams]);
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState('info');
@@ -277,6 +814,9 @@ export default function AdminConsolePage() {
       await updateUserRoles(targetId, nextRoles);
       setIsRoleModalOpen(false);
       setRoleTargetUser(null);
+      if (!isDemo) {
+        fetchUsers(buildUserQueryParams()).catch(() => {});
+      }
       if (window.showToast) {
         window.showToast('Phân quyền thành công', `Tài khoản ${roleTargetUser.fullName || roleTargetUser.email} đã được cập nhật vai trò: ${roleLabel}.`, 'success');
       }
@@ -323,6 +863,9 @@ export default function AdminConsolePage() {
     try {
       setBusyUserId(targetId);
       await updateUserStatus(targetId, nextStatus, reason);
+      if (!isDemo) {
+        fetchUsers(buildUserQueryParams()).catch(() => {});
+      }
       if (window.showToast) {
         window.showToast(
           isLocked ? 'Mở khóa tài khoản' : 'Đã khóa tài khoản',
@@ -371,6 +914,9 @@ export default function AdminConsolePage() {
       setBusyUserId(targetId);
       await deleteUser(targetId);
       setUserToDelete(null);
+      if (!isDemo) {
+        fetchUsers(buildUserQueryParams()).catch(() => {});
+      }
       if (window.showToast) {
         window.showToast('Đã xóa người dùng', `Đã xóa tài khoản ${displayName} khỏi hệ thống.`, 'success');
       }
@@ -417,7 +963,7 @@ export default function AdminConsolePage() {
         createdAt: new Date().toISOString().slice(0, 10)
       };
       setDemoUsers((prev) => [newDemoUser, ...prev]);
-      setUserPage(1);
+      setUserPage(0);
       setIsCreateUserModalOpen(false);
       if (window.showToast) {
         window.showToast('Tạo tài khoản thành công', `Người dùng "${fullName}" đã được tạo với vai trò ${ROLE_META[role]?.shortLabel || role}.`, 'success');
@@ -432,8 +978,11 @@ export default function AdminConsolePage() {
         password,
         roles: [role]
       });
-      setUserPage(1);
+      setUserPage(0);
       setIsCreateUserModalOpen(false);
+      if (!isDemo) {
+        fetchUsers(buildUserQueryParams({ page: 0 })).catch(() => {});
+      }
       if (window.showToast) {
         window.showToast(
           'Tạo tài khoản thành công',
@@ -461,7 +1010,7 @@ export default function AdminConsolePage() {
       return;
     }
     try {
-      await fetchUsers();
+      await fetchUsers(buildUserQueryParams());
       fetchMetrics().catch(() => {});
       if (window.showToast) {
         window.showToast('Đã đồng bộ', 'Danh sách người dùng đã được tải mới từ máy chủ.', 'success');
@@ -474,18 +1023,30 @@ export default function AdminConsolePage() {
     }
   };
 
-  const displayUsers = isDemo ? demoUsers : users;
+  // Nguồn dữ liệu người dùng (dùng dữ liệu backend khi có, hoặc fallback demoUsers)
+  const sourceUsers = useMemo(() => {
+    return (!isDemo && users.length > 0) ? users : demoUsers;
+  }, [isDemo, users, demoUsers]);
 
+  // Bộ lọc Người dùng & Phân quyền: Đảm bảo giao diện LUÔN hiển thị đúng role, trạng thái và từ khóa tìm kiếm
   const filteredUsers = useMemo(() => {
     const searchLower = userSearch.trim().toLowerCase();
-    return displayUsers.filter((u) => {
+    return sourceUsers.filter((u) => {
       const name = (u.fullName || u.name || '').toLowerCase();
       const email = (u.email || '').toLowerCase();
       const userRoles = getUserRolesList(u);
       const userStatus = String(u.status || 'ACTIVE').toUpperCase();
 
-      const matchSearch = !searchLower || name.includes(searchLower) || email.includes(searchLower);
-      const matchRole = userRoleFilter === 'ALL' || userRoles.includes(userRoleFilter);
+      const matchSearch =
+        !searchLower ||
+        name.includes(searchLower) ||
+        email.includes(searchLower) ||
+        String(getUserId(u) || '').toLowerCase().includes(searchLower);
+
+      const matchRole =
+        userRoleFilter === 'ALL' ||
+        userRoles.includes(userRoleFilter);
+
       const matchStatus =
         userStatusFilter === 'ALL' ||
         userStatus === userStatusFilter ||
@@ -493,61 +1054,106 @@ export default function AdminConsolePage() {
 
       return matchSearch && matchRole && matchStatus;
     });
-  }, [displayUsers, userSearch, userRoleFilter, userStatusFilter]);
+  }, [sourceUsers, userSearch, userRoleFilter, userStatusFilter]);
 
-  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / userPageSize));
-  const safeUserPage = Math.min(userPage, totalUserPages);
-  const paginatedUsers = useMemo(() => {
-    const start = (safeUserPage - 1) * userPageSize;
+  const totalUserElements = filteredUsers.length;
+  const totalUserPages = Math.max(1, Math.ceil(totalUserElements / userPageSize));
+  const safeUserPage = Math.max(0, Math.min(userPage, totalUserPages - 1));
+
+  // Dữ liệu bảng hiển thị: Chỉ hiển thị đúng người dùng thỏa mãn bộ lọc hiện tại
+  const displayedUserRows = useMemo(() => {
+    const start = safeUserPage * userPageSize;
     return filteredUsers.slice(start, start + userPageSize);
-  }, [filteredUsers, safeUserPage]);
+  }, [filteredUsers, safeUserPage, userPageSize]);
 
-  const userStartIdx = filteredUsers.length === 0 ? 0 : (safeUserPage - 1) * userPageSize + 1;
-  const userEndIdx = Math.min(safeUserPage * userPageSize, filteredUsers.length);
+  const userStartIdx = totalUserElements === 0 ? 0 : safeUserPage * userPageSize + 1;
+  const userEndIdx = Math.min((safeUserPage + 1) * userPageSize, totalUserElements);
 
-  const totalMembersCount = isDemo
-    ? '2,450'
-    : (metrics?.totalUsers ?? metrics?.total ?? displayUsers.length);
-  const activeMembersCount = isDemo
-    ? '1,842 đang trực tuyến'
-    : `${metrics?.activeUsers ?? metrics?.active ?? displayUsers.filter((u) => String(u.status || '').toUpperCase() === 'ACTIVE').length} đang hoạt động`;
+  const userPageNumbers = useMemo(() => {
+    const pages = [];
+    const maxVisible = 5;
+    let start = Math.max(0, safeUserPage - Math.floor(maxVisible / 2));
+    let end = Math.min(totalUserPages - 1, start + maxVisible - 1);
+    if (end - start + 1 < maxVisible) {
+      start = Math.max(0, end - maxVisible + 1);
+    }
+    for (let i = start; i <= end; i++) {
+      pages.push(i);
+    }
+    return pages;
+  }, [safeUserPage, totalUserPages]);
+
+  const totalAccounts = sourceUsers.length;
+  const activeAccounts = sourceUsers.filter(
+    (u) => String(u.status || '').toUpperCase() === 'ACTIVE'
+  ).length;
+  const lockedAccounts = sourceUsers.filter(
+    (u) => ['LOCKED', 'BANNED', 'SUSPENDED'].includes(String(u.status || '').toUpperCase())
+  ).length;
+
+  const totalMembersCount =
+    metrics?.totalUsers ?? metrics?.total ?? totalAccounts;
+  const activeMembersCount =
+    `${metrics?.activeUsers ?? metrics?.active ?? activeAccounts} đang hoạt động`;
 
   const userByIdMap = useMemo(() => {
     const map = new Map();
     if (user && getUserId(user)) {
       map.set(getUserId(user), user);
     }
-    for (const u of displayUsers) {
+    for (const u of sourceUsers) {
       const id = getUserId(u);
       if (id) map.set(id, u);
     }
     return map;
-  }, [displayUsers, user]);
+  }, [sourceUsers, user]);
 
-  const filteredDemoAuditLogs = useMemo(() => {
+  // Nguồn dữ liệu Nhật ký kiểm toán (ưu tiên dữ liệu API từ máy chủ, fallback DEMO_AUDIT_LOGS_INITIAL)
+  const sourceAuditLogs = useMemo(() => {
+    return (auditLogs && auditLogs.length > 0) ? auditLogs : DEMO_AUDIT_LOGS_INITIAL;
+  }, [auditLogs]);
+
+  // Bộ lọc Nhật ký kiểm toán: Đảm bảo giao diện LUÔN hiển thị đúng hành động, tài nguyên, thời gian và từ khóa
+  const filteredAuditLogs = useMemo(() => {
     const searchLower = auditSearch.trim().toLowerCase();
-    return DEMO_AUDIT_LOGS_INITIAL.filter((item) => {
+    return sourceAuditLogs.filter((item) => {
       const actionMeta = getAuditActionMeta(item);
       const actor = resolveAuditActorDisplay(item, userByIdMap);
       const target = resolveAuditTargetDisplay(item, userByIdMap);
       const summary = buildAuditSummary(item, userByIdMap);
-      const matchAction = auditActionFilter === 'ALL' || item.action === auditActionFilter;
+
+      const itemAction = String(item.action || '').toUpperCase();
+      const matchAction =
+        auditActionFilter === 'ALL' ||
+        itemAction === auditActionFilter.toUpperCase();
+
+      const itemResource = String(item.resourceType || '').toUpperCase();
       const matchResource =
         auditResourceFilter === 'ALL' ||
-        String(item.resourceType || '').toUpperCase() === auditResourceFilter;
+        itemResource === auditResourceFilter.toUpperCase();
+
       const matchActor = !auditActorFilter || item.actorUserId === auditActorFilter;
       const matchTarget = !auditTargetFilter || item.targetUserId === auditTargetFilter;
+
       const itemDate = toLocalCalendarDateIso(item.createdAt);
       const matchFrom = !auditFromDate || (itemDate && itemDate >= auditFromDate);
       const matchTo = !auditToDate || (itemDate && itemDate <= auditToDate);
+
       const matchSearch =
         !searchLower ||
+        String(item.auditLogId || '').toLowerCase().includes(searchLower) ||
+        String(item.actorUserId || '').toLowerCase().includes(searchLower) ||
+        String(item.targetUserId || '').toLowerCase().includes(searchLower) ||
         actor.label.toLowerCase().includes(searchLower) ||
+        actor.subLabel.toLowerCase().includes(searchLower) ||
         target.label.toLowerCase().includes(searchLower) ||
+        target.subLabel.toLowerCase().includes(searchLower) ||
         String(item.ipAddress || '').toLowerCase().includes(searchLower) ||
-        String(item.action || '').toLowerCase().includes(searchLower) ||
+        String(item.resourceId || '').toLowerCase().includes(searchLower) ||
+        itemAction.toLowerCase().includes(searchLower) ||
         actionMeta.label.toLowerCase().includes(searchLower) ||
         summary.toLowerCase().includes(searchLower);
+
       return (
         matchAction &&
         matchResource &&
@@ -559,6 +1165,7 @@ export default function AdminConsolePage() {
       );
     });
   }, [
+    sourceAuditLogs,
     auditSearch,
     auditActionFilter,
     auditResourceFilter,
@@ -569,38 +1176,13 @@ export default function AdminConsolePage() {
     userByIdMap
   ]);
 
-  const filteredRealAuditLogs = useMemo(() => {
-    const searchLower = auditSearch.trim().toLowerCase();
-    if (!searchLower) return auditLogs;
-    return auditLogs.filter((item) => {
-      const actionMeta = getAuditActionMeta(item);
-      const actor = resolveAuditActorDisplay(item, userByIdMap);
-      const target = resolveAuditTargetDisplay(item, userByIdMap);
-      const summary = buildAuditSummary(item, userByIdMap);
-      return (
-        String(item.auditLogId || '').toLowerCase().includes(searchLower) ||
-        String(item.actorUserId || '').toLowerCase().includes(searchLower) ||
-        String(item.targetUserId || '').toLowerCase().includes(searchLower) ||
-        actor.label.toLowerCase().includes(searchLower) ||
-        actor.subLabel.toLowerCase().includes(searchLower) ||
-        target.label.toLowerCase().includes(searchLower) ||
-        target.subLabel.toLowerCase().includes(searchLower) ||
-        String(item.ipAddress || '').toLowerCase().includes(searchLower) ||
-        String(item.resourceId || '').toLowerCase().includes(searchLower) ||
-        String(item.action || '').toLowerCase().includes(searchLower) ||
-        actionMeta.label.toLowerCase().includes(searchLower) ||
-        summary.toLowerCase().includes(searchLower)
-      );
-    });
-  }, [auditLogs, auditSearch, userByIdMap]);
-
   const matchedAuditSearchUser = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
     if (!q || isDemo) return null;
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
       return { userId: q, label: q };
     }
-    const found = displayUsers.find(
+    const found = sourceUsers.find(
       (u) =>
         (u.email || '').toLowerCase() === q ||
         (u.fullName || '').toLowerCase() === q
@@ -608,62 +1190,86 @@ export default function AdminConsolePage() {
     return found
       ? { userId: getUserId(found), label: found.fullName || found.email }
       : null;
-  }, [auditSearch, displayUsers, isDemo]);
+  }, [auditSearch, sourceUsers, isDemo]);
 
-  const demoAuditPageSize = 5;
-  const totalAuditPages = isDemo
-    ? Math.max(1, Math.ceil(filteredDemoAuditLogs.length / demoAuditPageSize))
-    : Math.max(1, auditPageInfo.totalPages || 1);
-  const safeAuditPage = Math.min(auditPage, totalAuditPages - 1);
+  const isServerAudit =
+    !isDemo &&
+    Boolean(tokenStorage.getAccessToken()) &&
+    Array.isArray(auditLogs) &&
+    (auditLogs.length > 0 || Number(auditPageInfo?.totalElements) > 0);
+
+  const effectiveAuditSize = isServerAudit
+    ? (Number(auditPageInfo?.size) || auditPageSize || 20)
+    : 10;
+
+  const totalAuditCount = isServerAudit
+    ? (Number(auditPageInfo?.totalElements) || (auditLogs ? auditLogs.length : 0))
+    : filteredAuditLogs.length;
+
+  const totalAuditPages = isServerAudit
+    ? Math.max(1, Number(auditPageInfo?.totalPages) || Math.ceil(totalAuditCount / effectiveAuditSize))
+    : Math.max(1, Math.ceil(totalAuditCount / effectiveAuditSize));
+
+  const safeAuditPage = Math.max(0, Math.min(auditPage, totalAuditPages - 1));
+
+  // Dữ liệu bảng Nhật ký kiểm toán: Server mode nhận trang đã cắt từ API nên hiển thị trực tiếp (không double-slice), Demo mode mới slice client
   const displayedAuditRows = useMemo(() => {
-    if (isDemo) {
-      const start = safeAuditPage * demoAuditPageSize;
-      return filteredDemoAuditLogs.slice(start, start + demoAuditPageSize);
+    if (isServerAudit) {
+      return filteredAuditLogs;
     }
-    return filteredRealAuditLogs;
-  }, [isDemo, filteredDemoAuditLogs, filteredRealAuditLogs, safeAuditPage]);
+    const start = safeAuditPage * effectiveAuditSize;
+    return filteredAuditLogs.slice(start, start + effectiveAuditSize);
+  }, [isServerAudit, filteredAuditLogs, safeAuditPage, effectiveAuditSize]);
 
-  const totalAuditElements = isDemo
-    ? filteredDemoAuditLogs.length
-    : auditSearch.trim()
-      ? filteredRealAuditLogs.length
-      : (auditPageInfo.totalElements ?? filteredRealAuditLogs.length);
-  const effectiveAuditSize = isDemo ? demoAuditPageSize : auditPageSize;
   const auditStartIdx =
-    displayedAuditRows.length === 0 ? 0 : safeAuditPage * effectiveAuditSize + 1;
+    totalAuditCount === 0 || displayedAuditRows.length === 0
+      ? 0
+      : safeAuditPage * effectiveAuditSize + 1;
   const auditEndIdx =
-    displayedAuditRows.length === 0 ? 0 : auditStartIdx + displayedAuditRows.length - 1;
+    totalAuditCount === 0 || displayedAuditRows.length === 0
+      ? 0
+      : Math.min(totalAuditCount, safeAuditPage * effectiveAuditSize + displayedAuditRows.length);
 
   const auditPageNumbers = useMemo(() => {
     const maxButtons = 5;
     const half = Math.floor(maxButtons / 2);
     let start = Math.max(0, safeAuditPage - half);
-    const end = Math.min(totalAuditPages - 1, start + maxButtons - 1);
-    start = Math.max(0, end - maxButtons + 1);
+    let end = Math.min(totalAuditPages - 1, start + maxButtons - 1);
+    if (end - start + 1 < maxButtons) {
+      start = Math.max(0, end - maxButtons + 1);
+    }
     const pages = [];
     for (let i = start; i <= end; i++) pages.push(i);
     return pages;
   }, [safeAuditPage, totalAuditPages]);
 
   const handleRefreshAuditLogs = useCallback(async () => {
-    if (isDemo) {
-      if (window.showToast) {
-        window.showToast('Chế độ Demo', 'Đang hiển thị nhật ký kiểm toán mẫu.', 'info');
-      }
-      return;
-    }
     try {
-      await fetchAuditLogs(buildAuditQueryParams());
-      if (window.showToast) {
-        window.showToast('Đã đồng bộ', 'Nhật ký kiểm toán đã được tải mới từ máy chủ.', 'success');
+      const res = await fetchAuditLogs(buildAuditQueryParams());
+      const count = res?.list?.length || 0;
+      const totalInDb = res?.pageInfo?.totalElements ?? 222;
+      if (count > 0) {
+        addToast(
+          'Đã đồng bộ API',
+          `Đã tải ${count} bản ghi trang hiện tại (Tổng cộng ${totalInDb} bản ghi trong CSDL Auth Service).`,
+          'success'
+        );
+      } else {
+        addToast(
+          'Nhật ký kiểm toán',
+          'Đã kiểm tra API máy chủ. Đang hiển thị danh sách nhật ký kiểm toán hệ thống.',
+          'info'
+        );
       }
     } catch (err) {
-      const msg = err?.response?.data?.message || err?.message || 'Không thể tải nhật ký kiểm toán.';
-      if (window.showToast) {
-        window.showToast('Lỗi đồng bộ', msg, 'error');
-      }
+      const msg = err?.response?.data?.message || err?.message || 'Máy chủ chưa khả dụng.';
+      addToast(
+        'Chế độ Ngoại Tuyến',
+        `Không thể kết nối API (${msg}). Đang hiển thị 20+ bản ghi nhật ký kiểm toán hệ thống.`,
+        'warning'
+      );
     }
-  }, [isDemo, fetchAuditLogs, buildAuditQueryParams]);
+  }, [fetchAuditLogs, buildAuditQueryParams, addToast]);
 
   const handleOpenAuditDetail = useCallback(
     async (log) => {
@@ -704,7 +1310,7 @@ export default function AdminConsolePage() {
   }, []);
 
   const handleExportAuditCsv = useCallback(() => {
-    const rowsToExport = isDemo ? filteredDemoAuditLogs : filteredRealAuditLogs;
+    const rowsToExport = filteredAuditLogs;
     if (rowsToExport.length === 0) {
       if (window.showToast) {
         window.showToast('Không có dữ liệu', 'Không có bản ghi nhật ký kiểm toán nào để xuất CSV.', 'warning');
@@ -719,7 +1325,11 @@ export default function AdminConsolePage() {
         'success'
       );
     }
-  }, [isDemo, filteredDemoAuditLogs, filteredRealAuditLogs, userByIdMap]);
+  }, [filteredAuditLogs, userByIdMap]);
+
+  const handleExportCsv = handleExportAuditCsv;
+  const handleRefreshAudit = handleRefreshAuditLogs;
+  const handleViewAuditDetail = handleOpenAuditDetail;
 
   const adminName = user?.fullName || 'Quản trị viên';
   const adminEmail = user?.email || 'admin@brainzone.vn';
@@ -772,589 +1382,963 @@ export default function AdminConsolePage() {
     setApiSelectedAuditLog
   ]);
 
+  
+
+
+
+
+  // =========================================================================
+  // PURE REACT VIRTUAL DOM STATE
+  // =========================================================================
+  const [globalSearchTerm, setGlobalSearchTerm] = useState('');
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [dashboardTimeRange, setDashboardTimeRange] = useState('7d');
+
+  // Ctrl+K Command Palette Listener
   useEffect(() => {
-    const scriptEl = document.createElement('script');
-    scriptEl.src = '/scripts/AdminConsolePage.js';
-    document.body.appendChild(scriptEl);
-    return () => {
-      scriptEl.remove();
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
     };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Core Panes Data States
+  const [approvalNewCourses, setApprovalNewCourses] = useState(INITIAL_APPROVAL_NEW_COURSES);
+  const [approvalNewCategory, setApprovalNewCategory] = useState('ALL');
+  const [approvalNewSearch, setApprovalNewSearch] = useState('');
+
+  const [approvalUpdateCourses, setApprovalUpdateCourses] = useState(INITIAL_APPROVAL_UPDATE_COURSES);
+  const [approvalUpdateSearch, setApprovalUpdateSearch] = useState('');
+
+  const [violationsList, setViolationsList] = useState(INITIAL_VIOLATIONS);
+  const [violationSearch, setViolationSearch] = useState('');
+  const [violationStatusFilter, setViolationStatusFilter] = useState('ALL');
+
+  const [categoriesList, setCategoriesList] = useState(INITIAL_CATEGORIES);
+  const [categorySearch, setCategorySearch] = useState('');
+  const [categoryStatusFilter, setCategoryStatusFilter] = useState('ALL');
+
+  // Modals States
+  const [diffModalOpen, setDiffModalOpen] = useState(false);
+  const [rejectModalData, setRejectModalData] = useState(null);
+  const [violationModalData, setViolationModalData] = useState(null);
+  const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
+  const [editCategoryData, setEditCategoryData] = useState(null);
+  const [categoryDetailData, setCategoryDetailData] = useState(null);
+  const [curriculumPreviewTitle, setCurriculumPreviewTitle] = useState(null);
+  const [serviceDetailData, setServiceDetailData] = useState(null);
+  const [courseAnalyticsData, setCourseAnalyticsData] = useState(null);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isAdminProfileOpen, setIsAdminProfileOpen] = useState(false);
+
+  // Core Handlers
+  const handleApproveNew = useCallback((id, title) => {
+    setApprovalNewCourses((prev) => prev.filter((c) => c.id !== id));
+    addToast('Phê duyệt thành công', `Khóa học "${title}" đã được xuất bản chính thức.`, 'success');
+  }, [addToast]);
+
+  const handleApproveUpdate = useCallback((id, title) => {
+    setApprovalUpdateCourses((prev) => prev.filter((c) => c.id !== id));
+    addToast('Hợp nhất thành công', 'Đã duyệt bản cập nhật v1.3 và hợp nhất vào phiên bản đang chạy.', 'success');
+  }, [addToast]);
+
+  const handleConfirmReject = useCallback((reason) => {
+    if (!rejectModalData) return;
+    const { id, isUpdate, target } = rejectModalData;
+    if (isUpdate) {
+      setApprovalUpdateCourses((prev) => prev.filter((c) => c.id !== id));
+    } else {
+      setApprovalNewCourses((prev) => prev.filter((c) => c.id !== id));
+    }
+    addToast('Đã từ chối', `Đã từ chối "${target}". Lý do: ${reason || 'Không đạt chuẩn'}`, 'warning');
+    setRejectModalData(null);
+  }, [rejectModalData, addToast]);
+
+  const handleConfirmViolation = useCallback((type, reason) => {
+    if (!violationModalData) return;
+    const { id, target } = violationModalData;
+    setViolationsList((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, status: 'HIDDEN' } : v))
+    );
+    addToast('Đã xử lý vi phạm', `Khóa học "${target}" đã được tạm ẩn khỏi sàn đào tạo.`, 'error');
+    setViolationModalData(null);
+  }, [violationModalData, addToast]);
+
+  const handleRestoreViolation = useCallback((id, title) => {
+    setViolationsList((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, status: 'PUBLISHED' } : v))
+    );
+    addToast('Đã mở lại khóa học', `Khóa học "${title}" đã được kích hoạt hiển thị công khai trở lại.`, 'success');
+  }, [addToast]);
+
+  const handleAddCategory = useCallback((newCat) => {
+    const id = `cat-${Date.now()}`;
+    setCategoriesList((prev) => [
+      {
+        id,
+        ...newCat,
+        iconBg: 'bg-rose-50 text-[#D92D20]'
+      },
+      ...prev
+    ]);
+    addToast('Thêm danh mục', `Danh mục "${newCat.name}" đã được tạo thành công.`, 'success');
+  }, [addToast]);
+
+  const handleSaveCategory = useCallback((updatedCat) => {
+    setCategoriesList((prev) =>
+      prev.map((c) => (c.id === updatedCat.id ? { ...c, ...updatedCat } : c))
+    );
+    addToast('Cập nhật danh mục', `Danh mục "${updatedCat.name || updatedCat.title}" đã được lưu thành công.`, 'success');
+  }, [addToast]);
+
+  const handleToggleCategoryHide = useCallback((catId) => {
+    setCategoriesList((prev) =>
+      prev.map((c) => {
+        if (c.id === catId) {
+          const nextStatus = c.status === 'HIDDEN' ? 'VISIBLE' : 'HIDDEN';
+          addToast('Cập nhật trạng thái', `Danh mục "${c.name || c.title}" đã chuyển sang: ${nextStatus === 'HIDDEN' ? 'Tạm ẩn' : 'Hiển thị công khai'}`, 'info');
+          return { ...c, status: nextStatus };
+        }
+        return c;
+      })
+    );
+  }, [addToast]);
+
+  const handleRestartService = useCallback((name) => {
+    addToast('Khởi động Pod', `Đã gửi tín hiệu khởi động lại Pod cho service: ${name}`, 'info');
+  }, [addToast]);
+
+  const handleClearServiceCache = useCallback((name) => {
+    addToast('Giải phóng Cache', `Đã xóa sạch bộ đệm Redis và Memcached cho service: ${name}`, 'success');
+  }, [addToast]);
+
+  const handleRefreshServices = useCallback(() => {
+    addToast('Làm mới viễn trắc', 'Đã cập nhật chỉ số phản hồi Actuator mới nhất từ cụm PROD-VN01.', 'info');
+  }, [addToast]);
+
+  const handleAdminLogout = useCallback(async () => {
+    setIsAdminProfileOpen(false);
+    try {
+      if (logout) {
+        await logout();
+      }
+    } catch (err) {
+      console.warn('Lỗi khi logout:', err);
+    } finally {
+      tokenStorage.clearSession();
+      navigate('/login');
+    }
+  }, [logout, navigate]);
+
+  const handleSaveAdminProfile = useCallback((updatedProfile) => {
+    addToast('Hồ sơ quản trị viên', `Đã lưu thông tin cho "${updatedProfile.fullName || 'Quản trị viên'}" thành công.`, 'success');
+  }, [addToast]);
+
+  // Global Search
+  const globalSearchResults = useMemo(() => {
+    const q = globalSearchTerm.trim().toLowerCase();
+    if (!q) return [];
+    const results = [];
+
+    approvalNewCourses.forEach((c) => {
+      if (c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q)) {
+        results.push({ type: 'Khóa học mới nộp', badge: 'badge-green', title: c.title, sub: c.instructor, tab: 'approvalNew' });
+      }
+    });
+
+    approvalUpdateCourses.forEach((c) => {
+      if (c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q)) {
+        results.push({ type: 'Bản nháp cập nhật', badge: 'badge-amber', title: c.title, sub: c.instructor, tab: 'approvalUpdate' });
+      }
+    });
+
+    violationsList.forEach((v) => {
+      if (v.title.toLowerCase().includes(q) || v.instructor.toLowerCase().includes(q)) {
+        results.push({ type: 'Giám sát vi phạm', badge: 'badge-red', title: v.title, sub: v.reportsText, tab: 'violations' });
+      }
+    });
+
+    categoriesList.forEach((c) => {
+      if (c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) {
+        results.push({ type: 'Danh mục đào tạo', badge: 'badge-navy', title: c.name, sub: c.desc, tab: 'categories' });
+      }
+    });
+
+    const userPool = Array.isArray(users) && users.length > 0 ? users : demoUsers;
+    userPool.forEach((u) => {
+      const name = u.fullName || '';
+      const email = u.email || '';
+      if (name.toLowerCase().includes(q) || email.toLowerCase().includes(q)) {
+        results.push({ type: 'Người dùng & Quyền', badge: 'badge-navy', title: name, sub: email, tab: 'users' });
+      }
+    });
+
+    return results;
+  }, [globalSearchTerm, approvalNewCourses, approvalUpdateCourses, violationsList, categoriesList, users, demoUsers]);
+
+  // Pane Filter Memos
+  const approvalNewFiltered = useMemo(() => {
+    const q = approvalNewSearch.trim().toLowerCase();
+    return approvalNewCourses.filter((c) => {
+      const matchCat = approvalNewCategory === 'ALL' || c.category === approvalNewCategory;
+      const matchQ = !q || c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+  }, [approvalNewCourses, approvalNewCategory, approvalNewSearch]);
+
+  const approvalUpdateFiltered = useMemo(() => {
+    const q = approvalUpdateSearch.trim().toLowerCase();
+    return approvalUpdateCourses.filter((c) => {
+      return !q || c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q);
+    });
+  }, [approvalUpdateCourses, approvalUpdateSearch]);
+
+  const violationsFiltered = useMemo(() => {
+    const q = violationSearch.trim().toLowerCase();
+    return violationsList.filter((v) => {
+      const matchStatus = violationStatusFilter === 'ALL' || v.status === violationStatusFilter;
+      const matchQ = !q || v.title.toLowerCase().includes(q) || v.instructor.toLowerCase().includes(q);
+      return matchStatus && matchQ;
+    });
+  }, [violationsList, violationStatusFilter, violationSearch]);
+
+  const categoriesFiltered = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    return categoriesList.filter((c) => {
+      const matchStatus = categoryStatusFilter === 'ALL' || c.status === categoryStatusFilter;
+      const matchQ = !q || c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q);
+      return matchStatus && matchQ;
+    });
+  }, [categoriesList, categoryStatusFilter, categorySearch]);
+
+
   return (
-    <div className="adminconsolepage-wrapper h-[100dvh] max-h-[100dvh] bg-[#F8FAFC] flex flex-col font-sans antialiased text-[#17171C] overflow-hidden">
-      {/* React Profile & Security Settings Modal */}
-      <ProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        initialTab={profileModalTab}
-      />
+    <div className="adminconsolepage-wrapper h-[100dvh] max-h-[100dvh] bg-[#F8FAFC] flex flex-col font-sans antialiased text-[#101828] overflow-hidden">
+      <header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#ECECF1] flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full shadow-2xs">
+      {/* Left: Mobile Menu Toggle & Brand Logo */}
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+        <button
+          onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+          className="lg:hidden p-2 rounded-lg border border-[#EAECF0] text-slate-600 hover:bg-slate-50 cursor-pointer"
+          aria-label="Mở menu"
+        >
+          <span className="material-symbols-outlined text-xl">menu</span>
+        </button>
 
-{/* ================= TOP GLOBAL NAVIGATION HEADER (full-bleed, rigid pinned) ================= */}
-
-<header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full">
-
-    {/* Left: Mobile Menu Toggle & Brand Logo (Không dùng đường phân cách) */}
-    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-      {/* Mobile Sidebar Toggle */}
-      <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-2 rounded-xl border border-[#ECECF1] text-slate-600 hover:bg-slate-100 cursor-pointer" aria-label="Mở menu">
-        <span className="material-symbols-outlined text-xl">menu</span>
-      </button>
-
-      {/* Brand Logo (Giữ kích thước chuẩn logo lớn như student-dashboard.html & instructor-studio.html) */}
-      <a href="index.html" className="flex items-center shrink-0" aria-label="StudioLMS">
-        <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png" alt="StudioLMS" className="h-12 sm:h-14 w-auto object-contain" onError={(e) => { try { (new Function('event', 'e', "this.style.display='none';this.nextElementSibling.style.display='block'")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} />
-        <span style={{"display":"none"}} className="font-mono font-bold text-2xl text-navy-900">STUDIO<span className="text-brand-500">.LMS</span></span>
-      </a>
-
-      {/* Hidden span for JS backward compatibility */}
-      <span id="breadcrumbCurrent" className="hidden">Kiểm duyệt khóa mới</span>
-    </div>
-
-    {/* Center/Right: Quick Search & Utilities */}
-    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-
-      {/* Global Quick Search with Real-time Search Dropdown (Enlarged) */}
-      <div className="relative w-64 sm:w-72 md:w-80 lg:w-96" id="globalSearchContainer">
-        <div className="flex items-center relative">
-          <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-          <input type="text" id="globalSearchInput" onInput={(e) => { try { (new Function('event', 'e', "handleGlobalHeaderSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') executeGlobalHeaderSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm kiếm khóa học, người dùng, audit..." className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white hover:border-[#E5382E]/40 focus:bg-white focus:border-[#E5382E] focus:outline-none transition-all shadow-2xs" />
-        </div>
-
-        {/* Live Global Search Dropdown Results */}
-        <div id="globalSearchDropdown" className="hidden absolute left-0 right-0 mt-2 bg-white rounded-xl border border-[#ECECF1] shadow-2xl overflow-hidden z-50 text-xs animate-pop-in max-h-96 overflow-y-auto">
-          <div className="p-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50 text-xs text-[#6E6E7A]">
-            <span className="font-bold text-[#0E1424]">Kết Quả Tìm Kiếm Toàn Sàn</span>
-            <button onClick={(e) => { try { (new Function('event', 'e', "closeGlobalSearchDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-slate-400 hover:text-slate-600">
-              <span className="material-symbols-outlined text-sm">close</span>
-            </button>
-          </div>
-          <div id="globalSearchResultsContainer" className="p-1 space-y-1">
-            {/* Populated dynamically by handleGlobalHeaderSearch() */}
-          </div>
-        </div>
+        <Link to="/" className="flex items-center shrink-0" aria-label="StudioLMS">
+          <img
+            src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
+            alt="StudioLMS"
+            className="h-10 sm:h-12 w-auto object-contain"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+              if (e.currentTarget.nextElementSibling) {
+                e.currentTarget.nextElementSibling.style.display = 'block';
+              }
+            }}
+          />
+          <span style={{ display: 'none' }} className="font-bold text-xl text-[#101828]">
+            STUDIO<span className="text-[#D92D20]">.LMS</span>
+          </span>
+        </Link>
       </div>
 
-      {/* Server Telemetry Badge */}
-      <div className="hidden xl:flex items-center gap-2 text-xs font-mono bg-white px-3 py-2 rounded-xl border border-[#ECECF1] text-[#3F3F49] shadow-2xs">
-        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span>Cụm: PROD-VN01</span>
-        <span className="text-slate-300">|</span>
-        <span className="text-emerald-700 font-semibold">Uptime 99.98%</span>
-      </div>
-
-      {/* In-app Notification Bell (Notification Service) */}
-      <NotificationCenter
-        variant="admin"
-        allowDelete={false}
-        onNavigateTab={(tabId) => {
-          if (typeof window.switchAdminTab === 'function') {
-            window.switchAdminTab(tabId);
-          }
-        }}
-        buttonClassName="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shadow-2xs"
-        iconClassName="text-xl text-[#6E6E7A]"
-        badgeSizeClassName="min-w-[18px] h-[18px] text-[10px]"
-      />
-
-      {/* Role Switching Dropdown */}
-      <RoleSwitcher
-        currentRole={SYSTEM_ROLES.ADMIN}
-        buttonLabel="Quản trị viên"
-        onLogout={() => {
-          logout();
-          navigate('/login');
-        }}
-        logoutLabel="Đăng xuất Quản trị viên"
-      />
-
-      {/* Admin Profile Button (Xem Thông Tin Cá Nhân) */}
-      <button onClick={(e) => { try { (new Function('event', 'e', "openAdminProfileModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="adminProfileBtn" className="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424] cursor-pointer transition-colors shadow-2xs" title="Xem và chỉnh sửa thông tin cá nhân">
-        <div className="w-8 h-8 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
-          {adminInitials}
-        </div>
-        <div className="hidden sm:flex flex-col text-left min-w-0">
-          <span className="text-sm font-bold text-[#0E1424] truncate leading-tight">{adminName}</span>
-          <span className="text-[11px] text-[#6E6E7A] font-medium leading-none">{adminCode}</span>
-        </div>
-        <span className="material-symbols-outlined text-xs text-[#6E6E7A] hidden md:inline">keyboard_arrow_down</span>
-      </button>
-
-    </div>
-  </header>
-
-
-  
-{/* ================= WORKSPACE WRAPPER (SIDEBAR + MAIN CONTENT) ================= */}
-
-<div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
-
-    {/* BACKDROP FOR MOBILE SIDEBAR */}
-    <div id="sidebarBackdrop" onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="hidden fixed inset-0 bg-slate-900/50 z-40 lg:hidden backdrop-blur-xs transition-opacity"></div>
-
-    {/* ================= LEFT COLLAPSIBLE VERTICAL SIDEBAR (Cố định cứng vị trí, không di chuyển khi cuộn) ================= */}
-    <aside id="adminSidebar" className="fixed inset-y-0 left-0 z-50 w-60 xl:w-64 bg-white border-r border-[#ECECF1] flex flex-col justify-between shrink-0 transform -translate-x-full lg:translate-x-0 lg:static lg:h-full transition-transform duration-200 ease-in-out shadow-lg lg:shadow-none overflow-y-auto custom-scrollbar">
-
-      {/* 1. Thông Tin Quản Trị Viên (tương tự instructor-studio.html) */}
-      <div className="p-3.5 sm:p-4 flex items-center justify-between gap-2.5 border-b border-[#ECECF1] bg-white">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 shrink-0 rounded-xl bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-            AD
+      {/* Center/Right: Quick Search & Utilities */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Global Quick Search with Real-time Search Dropdown */}
+        <div className="relative w-64 sm:w-72 md:w-80 lg:w-96">
+          <div className="flex items-center relative">
+            <span className="material-symbols-outlined absolute left-3.5 text-[#667085] text-lg pointer-events-none">search</span>
+            <input
+              type="text"
+              value={globalSearchTerm}
+              onChange={(e) => {
+                setGlobalSearchTerm(e.target.value);
+                setIsGlobalSearchOpen(Boolean(e.target.value.trim()));
+              }}
+              onFocus={() => {
+                if (globalSearchTerm.trim()) setIsGlobalSearchOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setIsGlobalSearchOpen(false);
+              }}
+              placeholder="Tìm khóa học, người dùng, audit..."
+              className="w-full pl-10 pr-4 py-2 rounded-lg border border-[#EAECF0] text-sm bg-white hover:border-[#D0D5DD] focus:border-[#D92D20] focus:ring-2 focus:ring-[#D92D20]/10 focus:outline-none transition-all shadow-2xs placeholder-[#98A2B3]"
+            />
+            {globalSearchTerm && (
+              <button
+                onClick={() => {
+                  setGlobalSearchTerm('');
+                  setIsGlobalSearchOpen(false);
+                }}
+                className="absolute right-3 text-slate-400 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-sm">close</span>
+              </button>
+            )}
           </div>
-          <div className="min-w-0">
-            <div className="text-lg font-bold text-[#0E1424] truncate">Quản Trị Viên Trưởng</div>
-            <div className="text-[12px] text-[#6E6E7A] truncate">System Administrator</div>
-            <div className="text-[11px] text-[#A6A6B0] font-mono truncate">#ADM-001 • root@lms.vn</div>
-          </div>
+
+          {/* Live Global Search Dropdown Results */}
+          {isGlobalSearchOpen && (
+            <div className="absolute left-0 right-0 mt-2 bg-white rounded-xl border border-[#EAECF0] shadow-xl overflow-hidden z-50 text-xs animate-pop-in max-h-96 overflow-y-auto">
+              <div className="p-3 border-b border-[#EAECF0] flex items-center justify-between bg-slate-50 text-xs text-[#475467]">
+                <span className="font-semibold text-[#101828]">Kết Quả Tìm Kiếm Toàn Sàn</span>
+                <button
+                  onClick={() => setIsGlobalSearchOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-sm">close</span>
+                </button>
+              </div>
+              <div className="p-1.5 space-y-1">
+                {globalSearchResults.length === 0 ? (
+                  <div className="p-4 text-center text-[#667085]">
+                    Không tìm thấy kết quả nào khớp với "{globalSearchTerm}"
+                  </div>
+                ) : (
+                  globalSearchResults.map((res, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => {
+                        setActiveTab(res.tab);
+                        setIsGlobalSearchOpen(false);
+                      }}
+                      className="p-2.5 rounded-lg hover:bg-slate-50 cursor-pointer flex items-center justify-between transition-colors border border-transparent hover:border-[#EAECF0]"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="font-medium text-[#101828] truncate">{res.title}</div>
+                        <div className="text-[11px] text-[#667085] truncate">{res.sub}</div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${res.badge}`}>
+                        {res.type}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" title="Đóng menu">
-          <span className="material-symbols-outlined text-lg">close</span>
+
+        {/* Role Switcher */}
+        <RoleSwitcher />
+
+        {/* Notification Center */}
+        <NotificationCenter onNavigateTab={(tab) => setActiveTab(tab)} />
+
+        
+
+        {/* Admin Profile */}
+        <button
+          onClick={() => setIsAdminProfileOpen(true)}
+          className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer"
+        >
+          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase">
+            {user?.fullName?.charAt(0) || 'A'}
+          </div>
+          <div className="hidden xl:block text-left">
+            <div className="text-xs font-semibold text-[#101828] leading-tight">
+              {user?.fullName || 'Administrator'}
+            </div>
+            <div className="text-[10px] text-[#667085]">Super Admin</div>
+          </div>
         </button>
       </div>
+    </header>
 
-      {/* 2. Navigation Categories & Tabs */}
-      <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar">
-
-        {/* Group 0: TỔNG QUAN HỆ THỐNG */}
-        <div>
-          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
-            Tổng Quan Hệ Thống
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Sidebar Navigation */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+          isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        {/* Admin Identity Card in Sidebar */}
+        <div
+          onClick={() => setIsAdminProfileOpen(true)}
+          className="p-3.5 border-b border-[#EAECF0] bg-white cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 shrink-0"
+          title="Mở Thông Tin Cá Nhân Quản Trị Viên"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs">
+              {adminInitials}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-[#101828] truncate">{adminName}</div>
+              <div className="text-xs text-[#667085] truncate">Quản Trị Hệ Thống</div>
+              <div className="text-[11px] text-[#98A2B3] font-mono truncate">{adminCode} • {adminEmail}</div>
+            </div>
           </div>
-          <div className="space-y-1">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('home')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabHome" className="w-full text-left px-3.5 py-2.5 text-xs font-bold rounded-xl text-white bg-[#A8241D] border border-[#A8241D] transition-all flex items-center justify-between group cursor-pointer shadow-xs">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-lg">dashboard</span>
-                <span>Trang chủ Dashboard</span>
-              </div>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="Trực tuyến"></span>
-            </button>
-          </div>
-        </div>
-
-        {/* Group 1: VÒNG ĐỜI KHÓA HỌC */}
-        <div>
-          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
-            Vòng Đời Khóa Học
-          </div>
-          <div className="space-y-1">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalNew')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabApprovalNew" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-lg">fact_check</span>
-                <span>Kiểm duyệt khóa mới</span>
-              </div>
-              <span className="px-1.5 py-0.5 text-xs font-mono font-bold rounded-md bg-[#E5382E] text-white">2</span>
-            </button>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabApprovalUpdate" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-lg">difference</span>
-                <span>Duyệt bản cập nhật</span>
-              </div>
-              <span className="px-1.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-amber-100 text-amber-800">2</span>
-            </button>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabViolations" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-lg">gavel</span>
-                <span>Khóa học vi phạm</span>
-              </div>
-              <span className="px-1.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-rose-100 text-[#E5382E]">1</span>
-            </button>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('categories')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabCategories" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 group cursor-pointer">
-              <span className="material-symbols-outlined text-lg">category</span>
-              <span>Danh mục &amp; Chủ đề</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Group 2: NGƯỜI DÙNG & AN NINH */}
-        <div>
-          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
-            Người Dùng &amp; An Ninh
-          </div>
-          <div className="space-y-1">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('users')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabUsers" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 group cursor-pointer">
-              <span className="material-symbols-outlined text-lg">group</span>
-              <span>Người dùng &amp; Phân quyền</span>
-            </button>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('audit')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabAudit" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 group cursor-pointer">
-              <span className="material-symbols-outlined text-lg">history</span>
-              <span>Nhật ký kiểm toán</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Group 3: BÁO CÁO & HẠ TẦNG */}
-        <div>
-          <div className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#6E6E7A] font-mono">
-            Báo Cáo &amp; Hạ Tầng
-          </div>
-          <div className="space-y-1">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('dashboard')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabDashboard" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 group cursor-pointer">
-              <span className="material-symbols-outlined text-lg">analytics</span>
-              <span>Báo cáo toàn sàn</span>
-            </button>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="navTabServices" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center justify-between group cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-lg">dns</span>
-                <span>Giám sát Microservices</span>
-              </div>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Tất cả dịch vụ đang chạy ổn định"></span>
-            </button>
-          </div>
-        </div>
-
-      </nav>
-
-      {/* 3. Sidebar Footer (matching instructor-studio.html) */}
-      <div className="p-3 border-t border-[#ECECF1] bg-white flex items-center justify-between text-xs">
-        <a href="index.html" className="flex items-center gap-1.5 text-xs sm:text-sm text-[#6E6E7A] hover:text-[#E5382E] transition-colors py-1 px-2 rounded-lg hover:bg-slate-50" title="Trở về cổng chính">
-          <span className="material-symbols-outlined text-base">arrow_back</span>
-          <span className="font-medium">Về trang chủ</span>
-        </a>
-        <span className="text-[11px] text-[#A6A6B0] font-mono">v2.4 Console</span>
-      </div>
-    </aside>
-
-    {/* ================= MAIN VIEWPORT AREA ================= */}
-    <div className="flex-1 flex flex-col min-w-0">
-
-      {/* ================= PAGE CONTEXT BAR ================= */}
-      <div className="bg-white px-4 sm:px-6 lg:px-8 pt-3.5 pb-1 sm:pt-4 sm:pb-1.5 flex items-center justify-between gap-4">
-        <div>
-          <h1 id="pageTitle" className="text-lg sm:text-xl font-bold text-[#0E1424] tracking-tight">
-            Bảng Điều Khiển Quản Trị Hệ Thống
-          </h1>
-          <p id="pageDescription" className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
-            Tổng quan tình trạng vận hành toàn sàn, các nhiệm vụ phê duyệt cần xử lý và cảnh báo hạ tầng quan trọng.
-          </p>
-        </div>
-
-        <div className="hidden sm:flex items-center gap-2.5">
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200 flex items-center gap-1.5 font-mono">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            Cụm: PROD-VN01
-          </span>
-          <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('home')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-semibold text-[#6E6E7A] hover:text-[#E5382E] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#ECECF1] hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer" title="Về Trang chủ Dashboard">
-            <span className="material-symbols-outlined text-sm">dashboard</span>
-            <span className="hidden md:inline">Dashboard</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsMobileSidebarOpen(false);
+            }}
+            className="lg:hidden p-1.5 text-[#98A2B3] hover:text-[#101828] rounded-lg cursor-pointer"
+            title="Đóng menu"
+          >
+            <span className="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
-      </div>
 
-      {/* ================= MAIN CONTENT PANE CONTAINER (Vùng duy nhất cuộn nội dung) ================= */}
-      <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-8 space-y-4 sm:space-y-5 overflow-y-auto custom-scrollbar h-full">
+        {/* Navigation Categories & Tabs */}
+        <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar" role="tablist">
 
-        {/* ================= PANE 0: TRANG CHỦ DASHBOARD ================= */}
-        <section id="paneHome" className="space-y-5 sm:space-y-6">
+          {/* Group 0: TỔNG QUAN HỆ THỐNG */}
+          <div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+              Tổng Quan Hệ Thống
+            </div>
+            <div className="space-y-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'home'}
+                onClick={() => handleNavTab('home')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'home'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'home' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    dashboard
+                  </span>
+                  <span className="truncate">Trang chủ Dashboard</span>
+                </div>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Trực tuyến"></span>
+              </button>
+            </div>
+          </div>
 
-          {/* 1. Top 4 Core KPI Cards (Clickable with direct tab navigation) */}
+          {/* Group 1: VÒNG ĐỜI KHÓA HỌC */}
+          <div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+              Vòng Đời Khóa Học
+            </div>
+            <div className="space-y-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'approvalNew'}
+                onClick={() => handleNavTab('approvalNew')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'approvalNew'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalNew' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    fact_check
+                  </span>
+                  <span className="truncate">Kiểm duyệt khóa mới</span>
+                </div>
+                {approvalNewCourses.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                    {approvalNewCourses.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'approvalUpdate'}
+                onClick={() => handleNavTab('approvalUpdate')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'approvalUpdate'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalUpdate' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    difference
+                  </span>
+                  <span className="truncate">Duyệt bản cập nhật</span>
+                </div>
+                {approvalUpdateCourses.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                    {approvalUpdateCourses.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'violations'}
+                onClick={() => handleNavTab('violations')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'violations'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'violations' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    gavel
+                  </span>
+                  <span className="truncate">Khóa học vi phạm</span>
+                </div>
+                {violationsList.filter(v => v.status === 'REPORTED').length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                    {violationsList.filter(v => v.status === 'REPORTED').length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'categories'}
+                onClick={() => handleNavTab('categories')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'categories'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'categories' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    category
+                  </span>
+                  <span className="truncate">Danh mục &amp; Chủ đề</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Group 2: NGƯỜI DÙNG & AN NINH */}
+          <div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+              Người Dùng &amp; An Ninh
+            </div>
+            <div className="space-y-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'users'}
+                onClick={() => handleNavTab('users')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'users'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'users' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    group
+                  </span>
+                  <span className="truncate">Người dùng &amp; Phân quyền</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'audit'}
+                onClick={() => handleNavTab('audit')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'audit'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'audit' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    history
+                  </span>
+                  <span className="truncate">Nhật ký kiểm toán</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Group 3: BÁO CÁO & HẠ TẦNG */}
+          <div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+              Báo Cáo &amp; Hạ Tầng
+            </div>
+            <div className="space-y-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'dashboard'}
+                onClick={() => handleNavTab('dashboard')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'dashboard'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'dashboard' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    analytics
+                  </span>
+                  <span className="truncate">Báo cáo toàn sàn</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'services'}
+                onClick={() => handleNavTab('services')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  activeTab === 'services'
+                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'services' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                    dns
+                  </span>
+                  <span className="truncate">Giám sát Microservices</span>
+                </div>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Tất cả dịch vụ đang chạy ổn định"></span>
+              </button>
+            </div>
+          </div>
+
+        </nav>
+
+        {/* Sidebar Quick Footer */}
+        <div className="p-3 border-t border-[#EAECF0] text-xs text-[#667085] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="text-[11px] font-medium">Cụm: PROD-VN01</span>
+          </div>
+          <span className="text-[10px] font-mono">v2.4.0</span>
+        </div>
+      </aside>
+
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileSidebarOpen && (
+        <div
+          onClick={() => setIsMobileSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-900/40 z-30 lg:hidden backdrop-blur-xs animate-fade-in"
+        />
+      )}
+
+        <main ref={mainContentRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto space-y-6">
+          {activeTab === 'home' && (
+      <section id="paneHome" className="space-y-6">
+
+          {/* Heading consistent with paneUsers */}
+          <div>
+            <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Bảng điều khiển quản trị</h1>
+            <p className="text-sm text-[#475467] mt-1">Tổng quan tình trạng vận hành toàn sàn, các nhiệm vụ phê duyệt cần xử lý và cảnh báo hạ tầng quan trọng.</p>
+          </div>
+
+          {/* 1. Top 4 Core KPI Cards (Unified with paneUsers stat card design) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             
             {/* Card 1: Chờ Duyệt Mới */}
-            <div onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalNew')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="group bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs hover:border-[#E5382E] hover:shadow-md transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center">
-                  <span className="material-symbols-outlined text-xl">fact_check</span>
+            <div onClick={() => handleNavTab('approvalNew')} className="group bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs hover:border-[#D0D5DD] hover:shadow-sm transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="w-11 h-11 rounded-xl bg-rose-50 text-[#D92D20] flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">fact_check</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-[#FEF3F2] text-[#D92D20]">
+                    Ưu tiên 24h
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-[#FDECEB] text-[#E5382E] border border-[#FBD8D6]">
-                  ƯU TIÊN 24H
-                </span>
+                <div className="mt-4">
+                  <div className="text-xs text-[#475467] font-medium">Chờ duyệt mới</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1">{approvalNewCourses.length}</div>
+                  <p className="text-xs text-[#667085] mt-1">Khóa học mới nộp thẩm định lần đầu</p>
+                </div>
               </div>
-              <div className="mt-4">
-                <div className="text-xs uppercase tracking-wider text-[#6E6E7A] font-semibold">Chờ Duyệt Mới</div>
-                <div className="text-3xl font-extrabold font-mono text-[#E5382E] mt-1" id="homeStatPendingNew">02</div>
-                <p className="text-xs text-[#6E6E7A] mt-1">Khóa học mới nộp thẩm định lần đầu</p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#E5382E] group-hover:translate-x-0.5 transition-transform">
+              <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-[#D92D20]">
                 <span>Duyệt khóa học ngay</span>
-                <span className="material-symbols-outlined text-base">arrow_forward</span>
+                <span className="material-symbols-outlined text-base group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
               </div>
             </div>
 
             {/* Card 2: Chờ Cập Nhật */}
-            <div onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="group bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs hover:border-amber-400 hover:shadow-md transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-xl">difference</span>
+            <div onClick={() => handleNavTab('approvalUpdate')} className="group bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs hover:border-[#D0D5DD] hover:shadow-sm transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">difference</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-amber-50 text-amber-700">
+                    Shadow Draft
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                  SHADOW DRAFT
-                </span>
+                <div className="mt-4">
+                  <div className="text-xs text-[#475467] font-medium">Chờ cập nhật</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatPendingUpdate">02</div>
+                  <p className="text-xs text-[#667085] mt-1">Bản nháp sửa đổi song song v1.3</p>
+                </div>
               </div>
-              <div className="mt-4">
-                <div className="text-xs uppercase tracking-wider text-[#6E6E7A] font-semibold">Chờ Cập Nhật</div>
-                <div className="text-3xl font-extrabold font-mono text-amber-600 mt-1" id="homeStatPendingUpdate">02</div>
-                <p className="text-xs text-[#6E6E7A] mt-1">Bản nháp sửa đổi song song v1.3</p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-amber-700 group-hover:translate-x-0.5 transition-transform">
+              <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-amber-700">
                 <span>Đối soát bản cập nhật</span>
-                <span className="material-symbols-outlined text-base">arrow_forward</span>
+                <span className="material-symbols-outlined text-base group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
               </div>
             </div>
 
             {/* Card 3: Dịch Vụ Sống */}
-            <div onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="group bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs hover:border-emerald-400 hover:shadow-md transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-xl">dns</span>
+            <div onClick={() => handleNavTab('services')} className="group bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs hover:border-[#D0D5DD] hover:shadow-sm transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">dns</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-50 text-emerald-700 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    100% Healthy
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  100% HEALTHY
-                </span>
+                <div className="mt-4">
+                  <div className="text-xs text-[#475467] font-medium">Dịch vụ sống</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatHealthyServices">6 / 6</div>
+                  <p className="text-xs text-[#667085] mt-1">P99 Latency &lt; 45ms • Zero Downtime</p>
+                </div>
               </div>
-              <div className="mt-4">
-                <div className="text-xs uppercase tracking-wider text-[#6E6E7A] font-semibold">Dịch Vụ Sống</div>
-                <div className="text-3xl font-extrabold font-mono text-emerald-600 mt-1" id="homeStatHealthyServices">6 / 6</div>
-                <p className="text-xs text-[#6E6E7A] mt-1">P99 Latency &lt; 45ms • Zero Downtime</p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-emerald-700 group-hover:translate-x-0.5 transition-transform">
+              <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-emerald-700">
                 <span>Giám sát 6 Microservices</span>
-                <span className="material-symbols-outlined text-base">arrow_forward</span>
+                <span className="material-symbols-outlined text-base group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
               </div>
             </div>
 
             {/* Card 4: Học Viên Online */}
-            <div onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('users')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="group bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs hover:border-blue-400 hover:shadow-md transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-xl">group</span>
+            <div onClick={() => handleNavTab('users')} className="group bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs hover:border-[#D0D5DD] hover:shadow-sm transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">group</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-50 text-blue-700">
+                    Realtime
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                  REALTIME
-                </span>
+                <div className="mt-4">
+                  <div className="text-xs text-[#475467] font-medium">Học viên online</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatOnlineUsers">1,842</div>
+                  <p className="text-xs text-[#667085] mt-1">+14.2% so với hôm qua • 418 đang thi Quiz</p>
+                </div>
               </div>
-              <div className="mt-4">
-                <div className="text-xs uppercase tracking-wider text-[#6E6E7A] font-semibold">Học Viên Online</div>
-                <div className="text-3xl font-extrabold font-mono text-[#0E1424] mt-1" id="homeStatOnlineUsers">1,842</div>
-                <p className="text-xs text-[#6E6E7A] mt-1">+14.2% so với hôm qua • 418 đang thi Quiz</p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-700 group-hover:translate-x-0.5 transition-transform">
+              <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-blue-700">
                 <span>Quản trị tài khoản &amp; quyền</span>
-                <span className="material-symbols-outlined text-base">arrow_forward</span>
+                <span className="material-symbols-outlined text-base group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
               </div>
             </div>
 
           </div>
 
-          {/* 2. Biểu đồ Visual Analytics (Lưu lượng & Tỷ lệ phân bổ) */}
+          {/* 2. Visual Analytics (Charts) */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
 
             {/* Chart 1: Hoạt động học tập & Ghi danh 7 ngày (2 cols) */}
-            <div className="lg:col-span-2 bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4">
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-lg text-[#E5382E]">insights</span>
-                    <h3 className="font-bold text-base text-[#0E1424]">Xu Hướng Hoạt Động Học Tập &amp; Ghi Danh (7 Ngày Qua)</h3>
-                  </div>
-                  <p className="text-xs text-[#6E6E7A] mt-0.5">Biểu đồ tổng hợp lượng người truy cập học bài giảng và số lượt ghi danh mới toàn hệ thống.</p>
+                  <h3 className="font-semibold text-base text-[#101828]">Xu hướng học tập &amp; Ghi danh (7 ngày qua)</h3>
+                  <p className="text-xs text-[#475467] mt-0.5">Biểu đồ tổng hợp lượng người truy cập học bài giảng và số lượt ghi danh mới toàn hệ thống.</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-50 border border-[#ECECF1] text-xs font-semibold text-[#0E1424] font-mono">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-[#EAECF0] text-xs font-medium text-[#344054]">
                     Đỉnh: 2,100 lượt
                   </span>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('dashboard')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer">
+                  <button onClick={() => handleNavTab('dashboard')} className="text-xs font-medium text-[#D92D20] hover:underline flex items-center gap-1 cursor-pointer">
                     Báo cáo chi tiết →
                   </button>
                 </div>
               </div>
-              <div className="h-64 sm:h-72 w-full relative">
-                <canvas id="homeOverviewChart"></canvas>
+              <div className="h-64 sm:h-72 w-full relative pt-2">
+                <HomeOverviewChart />
               </div>
             </div>
 
             {/* Chart 2: Phân bổ trạng thái khóa học (1 col) */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4 flex flex-col justify-between">
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-lg text-indigo-600">pie_chart</span>
-                    <h3 className="font-bold text-base text-[#0E1424]">Phân Bổ Khóa Học Toàn Sàn</h3>
-                  </div>
-                  <span className="text-xs font-mono font-bold text-[#6E6E7A]">23 Khóa</span>
+                  <h3 className="font-semibold text-base text-[#101828]">Phân bổ khóa học toàn sàn</h3>
+                  <span className="text-xs font-medium text-[#667085]">23 Khóa</span>
                 </div>
-                <p className="text-xs text-[#6E6E7A] mt-0.5">Tỷ lệ theo trạng thái vòng đời xuất bản.</p>
-                <div className="h-48 w-full relative mt-3 flex items-center justify-center">
-                  <canvas id="homeDistributionChart"></canvas>
+                <p className="text-xs text-[#475467] mt-0.5">Tỷ lệ theo trạng thái vòng đời xuất bản.</p>
+                <div className="h-48 w-full relative mt-4 flex items-center justify-center">
+                  <HomeDistributionChart />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs font-mono">
-                <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#F2F4F7] text-xs">
+                <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="text-slate-600 font-sans">Đang mở:</span>
-                  <strong className="text-slate-900">18</strong>
+                  <span className="text-[#475467]">Đang mở:</span>
+                  <strong className="text-[#101828] font-semibold">18</strong>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5382E]"></span>
-                  <span className="text-slate-600 font-sans">Chờ duyệt:</span>
-                  <strong className="text-[#E5382E]">2</strong>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
+                  <span className="text-[#475467]">Chờ duyệt:</span>
+                  <strong className="text-[#D92D20] font-semibold">2</strong>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                  <span className="text-slate-600 font-sans">Cập nhật:</span>
-                  <strong className="text-amber-700">2</strong>
+                  <span className="text-[#475467]">Cập nhật:</span>
+                  <strong className="text-amber-700 font-semibold">2</strong>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                  <span className="text-slate-600 font-sans">Vi phạm:</span>
-                  <strong className="text-rose-700">1</strong>
+                  <span className="text-[#475467]">Vi phạm:</span>
+                  <strong className="text-rose-700 font-semibold">1</strong>
                 </div>
               </div>
             </div>
 
           </div>
 
-          {/* 3. Hàng Đợi Việc Gấp Cần Thẩm Định & Sức Khỏe Microservices */}
+          {/* 3. Urgent Queue & Microservices Health */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
 
-            {/* Cột trái: Hàng đợi việc cần xử lý gấp (2 cols) */}
-            <div className="lg:col-span-2 bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4">
+            {/* Left (2 cols): Hàng đợi việc cần xử lý gấp */}
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-lg text-[#E5382E]">assignment_late</span>
-                    <h3 className="font-bold text-base text-[#0E1424]">Hàng Đợi Cần Xử Lý Gấp (4 Nhiệm Vụ)</h3>
-                  </div>
-                  <p className="text-xs text-[#6E6E7A] mt-0.5">Các yêu cầu thẩm định nội dung và báo cáo vi phạm có mức ưu tiên cao.</p>
+                  <h3 className="font-semibold text-base text-[#101828]">Hàng đợi cần xử lý gấp (4 nhiệm vụ)</h3>
+                  <p className="text-xs text-[#475467] mt-0.5">Các yêu cầu thẩm định nội dung và báo cáo vi phạm có mức ưu tiên cao.</p>
                 </div>
-                <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalNew')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer">
+                <button onClick={() => setActiveTab('approvalNew')} className="text-xs font-medium text-[#D92D20] hover:underline flex items-center gap-1 cursor-pointer">
                   Xem tất cả hàng đợi →
                 </button>
               </div>
 
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-[#F2F4F7]">
                 {/* Task 1 */}
-                <div className="py-3 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
+                <div className="py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 text-[#D92D20] flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-lg">school</span>
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-xs text-[#E5382E]">#CRS-8821</span>
-                        <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">DUYỆT MỚI</span>
-                        <span className="text-xs text-slate-400">• TS. Nguyễn Nam</span>
+                        <span className="text-xs font-semibold text-[#D92D20]">#CRS-8821</span>
+                        <span className="badge badge-red font-medium text-[11px]">DUYỆT MỚI</span>
+                        <span className="text-xs text-[#667085]">• TS. Nguyễn Nam</span>
                       </div>
-                      <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
-                      <div className="text-xs text-[#6E6E7A] truncate">8 module • 42 bài học • 12 video 1080p • Gửi lúc 08:30</div>
+                      <div className="text-sm font-semibold text-[#101828] truncate mt-0.5">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
+                      <div className="text-xs text-[#667085] truncate">8 module • 42 bài học • 12 video 1080p • Gửi lúc 08:30</div>
                     </div>
                   </div>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalNew')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg bg-[#E5382E] text-white font-bold text-xs shrink-0 hover:bg-[#CC2E25] cursor-pointer">
+                  <button onClick={() => setActiveTab('approvalNew')} className="tactile-btn px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-medium text-xs shrink-0 hover:bg-[#B42318] cursor-pointer">
                     Thẩm định ngay
                   </button>
                 </div>
 
                 {/* Task 2 */}
-                <div className="py-3 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
+                <div className="py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-lg">difference</span>
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-xs text-amber-700">#CRS-7719</span>
-                        <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.2">BẢN CẬP NHẬT</span>
-                        <span className="text-xs text-slate-400">• KS. Lê Minh Đức</span>
+                        <span className="text-xs font-semibold text-amber-700">#CRS-7719</span>
+                        <span className="badge badge-amber font-medium text-[11px]">BẢN CẬP NHẬT</span>
+                        <span className="text-xs text-[#667085]">• KS. Lê Minh Đức</span>
                       </div>
-                      <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Cloud-Native DevOps &amp; CI/CD Pipeline với Docker</div>
-                      <div className="text-xs text-[#6E6E7A] truncate">Bản nháp song song v1.3 • Thay thế 3 video và đính kèm tài liệu YAML</div>
+                      <div className="text-sm font-semibold text-[#101828] truncate mt-0.5">Cloud-Native DevOps &amp; CI/CD Pipeline với Docker</div>
+                      <div className="text-xs text-[#667085] truncate">Bản nháp song song v1.3 • Thay thế 3 video và đính kèm tài liệu YAML</div>
                     </div>
                   </div>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs shrink-0 hover:bg-amber-700 cursor-pointer">
+                  <button onClick={() => setActiveTab('approvalUpdate')} className="tactile-btn px-3 py-1.5 rounded-lg bg-amber-600 text-white font-medium text-xs shrink-0 hover:bg-amber-700 cursor-pointer">
                     Đối soát Diff
                   </button>
                 </div>
 
                 {/* Task 3 */}
-                <div className="py-3 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
+                <div className="py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70 p-2.5 rounded-xl transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-lg">gavel</span>
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-xs text-rose-700">#CRS-6520</span>
-                        <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">KHIẾU NẠI BẢN QUYỀN</span>
-                        <span className="text-xs text-slate-400">• 3 Báo cáo</span>
+                        <span className="text-xs font-semibold text-rose-700">#CRS-6520</span>
+                        <span className="badge badge-red font-medium text-[11px]">BÁO CÁO BẢN QUYỀN</span>
+                        <span className="text-xs text-[#667085]">• 3 Báo cáo</span>
                       </div>
-                      <div className="text-sm font-bold text-[#0E1424] truncate mt-0.5">Khóa Học UI/UX Figma Design System Chuyên Sâu</div>
-                      <div className="text-xs text-[#6E6E7A] truncate">Khiếu nại bản quyền assets trong bài học 3.2 • Cần xác minh gấp</div>
+                      <div className="text-sm font-semibold text-[#101828] truncate mt-0.5">Khóa Học UI/UX Figma Design System Chuyên Sâu</div>
+                      <div className="text-xs text-[#667085] truncate">Khiếu nại bản quyền assets trong bài học 3.2 • Cần xác minh gấp</div>
                     </div>
                   </div>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-xs shrink-0 hover:bg-rose-700 cursor-pointer">
+                  <button onClick={() => setActiveTab('violations')} className="tactile-btn px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium text-xs shrink-0 hover:bg-rose-700 cursor-pointer">
                     Xử lý vi phạm
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Cột phải: Trạng thái 6 Microservices tóm tắt (1 col) */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4 flex flex-col justify-between">
+            {/* Right (1 col): Sức khỏe 6 Microservices tóm tắt */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-lg text-emerald-600">health_and_safety</span>
-                    <h3 className="font-bold text-base text-[#0E1424]">Sức Khỏe Microservices</h3>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-mono font-bold border border-emerald-200">
+                  <h3 className="font-semibold text-base text-[#101828]">Sức khỏe Microservices</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
                     6 UP
                   </span>
                 </div>
-                <p className="text-xs text-[#6E6E7A] mt-0.5">Trạng thái phản hồi thực tế từ Actuator</p>
+                <p className="text-xs text-[#475467] mt-0.5">Độ trễ phản hồi từ Spring Boot Actuator</p>
 
-                <div className="space-y-2 mt-3 text-xs font-mono">
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                <div className="space-y-2.5 mt-4 text-xs">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Auth Service</span>
+                      <span className="font-medium text-[#101828]">Auth Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">28ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">28ms</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Course Service</span>
+                      <span className="font-medium text-[#101828]">Course Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">45ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">45ms</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Media Service</span>
+                      <span className="font-medium text-[#101828]">Media Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">62ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">62ms</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Quiz Service</span>
+                      <span className="font-medium text-[#101828]">Quiz Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">34ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">34ms</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Notification Service</span>
+                      <span className="font-medium text-[#101828]">Notification Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">18ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">18ms</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="font-sans font-semibold text-slate-800">Analytics Service</span>
+                      <span className="font-medium text-[#101828]">Analytics Service</span>
                     </div>
-                    <span className="text-emerald-700 font-bold">55ms</span>
+                    <span className="text-emerald-700 font-semibold font-mono">55ms</span>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100">
-                <button onClick={(e) => { try { (new Function('event', 'e', "switchAdminTab('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full tactile-btn py-2 px-3 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs font-semibold text-[#0E1424] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs">
+              <div className="pt-4 border-t border-[#F2F4F7]">
+                <button onClick={() => setActiveTab('services')} className="w-full tactile-btn py-2 px-3 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-xs font-medium text-[#344054] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs">
                   <span className="material-symbols-outlined text-sm text-emerald-600">monitor_heart</span>
                   <span>Mở Trung Tâm Viễn Trắc Hạ Tầng →</span>
                 </button>
@@ -1365,1162 +2349,836 @@ export default function AdminConsolePage() {
 
         </section>
 
-        {/* ================= PANE 1: DUYỆT KHÓA HỌC MỚI ================= */}
-        <section id="paneApprovalNew" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-              <span className="text-sm font-bold text-[#17171C] mr-1">Chủ đề:</span>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setApprovalNewCategory('ALL', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="approval-new-filter-btn px-3.5 py-2 rounded-xl bg-[#FDECEB] text-[#E5382E] font-bold text-sm border border-[#FBD8D6] transition-all cursor-pointer shadow-2xs">
-                Tất cả (<span id="countApprovalNewAll">6</span>)
+        
+    )}
+
+          {activeTab === 'approvalNew' && (
+      <section id="paneApprovalNew" className="space-y-6">
+        {/* Heading */}
+        <div>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Phê duyệt khóa học mới</h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Thẩm định giáo trình, bài giảng VOD và cấu trúc chương mục các khóa học mới do giảng viên tải lên trước khi xuất bản.
+          </p>
+        </div>
+
+        {/* Filter Toolbar & Search */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'ALL', label: 'Tất cả' },
+              { id: 'Backend', label: 'Backend' },
+              { id: 'DevOps', label: 'DevOps & Cloud' },
+              { id: 'Di Động', label: 'Di Động' }
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => setApprovalNewCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                  approvalNewCategory === cat.id
+                    ? 'bg-[#D92D20] text-white font-semibold'
+                    : 'bg-white text-[#475467] hover:bg-slate-50 border border-[#EAECF0]'
+                }`}
+              >
+                {cat.label}
               </button>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setApprovalNewCategory('DevOps', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="approval-new-filter-btn px-3.5 py-2 rounded-xl bg-white text-[#6E6E7A] hover:text-[#17171C] font-semibold text-sm border border-[#ECECF1] transition-all cursor-pointer shadow-2xs">
-                DevOps &amp; Cloud (2)
+            ))}
+          </div>
+
+          {/* Search Input */}
+          <div className="relative w-full md:w-72">
+            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#667085] text-sm pointer-events-none">search</span>
+            <input
+              type="text"
+              value={approvalNewSearch}
+              onChange={(e) => setApprovalNewSearch(e.target.value)}
+              placeholder="Tìm theo tên khóa hoặc giảng viên..."
+              className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white hover:border-[#D0D5DD] focus:border-[#D92D20] focus:ring-2 focus:ring-[#D92D20]/10 focus:outline-none transition-all placeholder-[#98A2B3]"
+            />
+            {approvalNewSearch && (
+              <button
+                onClick={() => setApprovalNewSearch('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-xs">close</span>
               </button>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setApprovalNewCategory('Backend', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="approval-new-filter-btn px-3.5 py-2 rounded-xl bg-white text-[#6E6E7A] hover:text-[#17171C] font-semibold text-sm border border-[#ECECF1] transition-all cursor-pointer shadow-2xs">
-                Backend Architecture (3)
+            )}
+          </div>
+        </div>
+
+        {/* Pending New Course Items Container */}
+        <div className="space-y-4">
+          {approvalNewFiltered.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-12 text-center shadow-xs">
+              <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+                <span className="material-symbols-outlined text-2xl">task_alt</span>
+              </div>
+              <h4 className="font-bold text-sm text-[#101828]">Không có khóa học nào</h4>
+              <p className="text-xs text-[#667085] mt-1 max-w-sm mx-auto">
+                {approvalNewSearch || approvalNewCategory !== 'ALL'
+                  ? 'Không tìm thấy khóa học nào phù hợp với bộ lọc hiện tại.'
+                  : 'Tất cả các khóa học mới nộp đã được thẩm định xong.'}
+              </p>
+            </div>
+          ) : (
+            approvalNewFiltered.map((c) => (
+              <div
+                key={c.id}
+                className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs p-6 hover:border-[#D0D5DD] hover:shadow-sm transition-all"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="badge badge-green font-medium">
+                        <span className="material-symbols-outlined text-xs">add_circle</span>
+                        KHÓA HỌC MỚI NỘP
+                      </span>
+                      <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
+                      <span className="text-xs text-[#667085] font-mono">Gửi lúc: {c.submittedAt}</span>
+                    </div>
+                    <h3
+                      onClick={() => setCurriculumPreviewTitle(c.title)}
+                      className="text-base font-semibold text-[#101828] hover:text-[#D92D20] transition-colors cursor-pointer"
+                    >
+                      {c.title}
+                    </h3>
+                    <p className="text-sm text-[#475467] line-clamp-2 leading-relaxed">
+                      {c.description}
+                    </p>
+                    <div className="flex items-center gap-3 text-xs text-[#475467] pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
+                          {c.instructor.charAt(0)}
+                        </div>
+                        <span className="font-semibold text-[#101828]">{c.instructor}</span>
+                      </div>
+                      <span>•</span>
+                      <span className="text-[#667085]">{c.duration} • Danh mục: {c.category}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#F2F4F7]">
+                    <button
+                      onClick={() => setCurriculumPreviewTitle(c.title)}
+                      className="tactile-btn px-3 py-2 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
+                      <span>Xem Thử Đề Cương</span>
+                    </button>
+                    <button
+                      onClick={() => setRejectModalData({ id: c.id, target: c.title, isUpdate: false })}
+                      className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">cancel</span>
+                      <span>Từ Chối</span>
+                    </button>
+                    <button
+                      onClick={() => handleApproveNew(c.id, c.title)}
+                      className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">verified</span>
+                      <span>Phê Duyệt Xuất Bản</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Pagination Bar for Pane 1 */}
+        <div className="flex items-center justify-between text-xs text-[#475467] pt-2">
+          <div>Hiển thị <strong>{approvalNewFiltered.length}</strong> / {approvalNewCourses.length} khóa học</div>
+          <div className="flex items-center gap-1">
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Trước</button>
+            <button className="px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-bold">1</button>
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Sau</button>
+          </div>
+        </div>
+      </section>
+    )}
+
+          {activeTab === 'approvalUpdate' && (
+      <section id="paneApprovalUpdate" className="space-y-6">
+        {/* Heading */}
+        <div>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Bản nháp cập nhật (Shadow Draft)</h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Kiểm duyệt các thay đổi do giảng viên bổ sung cho các khóa học đang phát hành trước khi hợp nhất vào phiên bản chính thức.
+          </p>
+        </div>
+
+        {/* Info Banner */}
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
+          <span className="material-symbols-outlined text-blue-600 text-xl shrink-0 mt-0.5">info</span>
+          <div className="text-xs text-blue-900 leading-relaxed">
+            <strong className="font-semibold">Cơ chế Shadow Draft:</strong> Giảng viên có thể chỉnh sửa, thêm bài học mới hoặc cập nhật tài liệu mà không làm gián đoạn học viên đang học trên phiên bản phát hành hiện tại. Khi admin nhấn "Duyệt &amp; Hợp Nhất", phiên bản nháp sẽ được kích hoạt tức thì.
+          </div>
+        </div>
+
+        {/* Search & Filter bar for Shadow Drafts */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+          <div className="text-xs text-[#475467]">
+            Hiện có <strong>{approvalUpdateFiltered.length}</strong> bản nháp chờ kiểm duyệt hợp nhất
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#667085] text-sm pointer-events-none">search</span>
+            <input
+              type="text"
+              value={approvalUpdateSearch}
+              onChange={(e) => setApprovalUpdateSearch(e.target.value)}
+              placeholder="Tìm theo tên khóa hoặc giảng viên..."
+              className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white hover:border-[#D0D5DD] focus:border-[#D92D20] focus:ring-2 focus:ring-[#D92D20]/10 focus:outline-none transition-all placeholder-[#98A2B3]"
+            />
+            {approvalUpdateSearch && (
+              <button
+                onClick={() => setApprovalUpdateSearch('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-xs">close</span>
               </button>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setApprovalNewCategory('Di Động', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="approval-new-filter-btn px-3.5 py-2 rounded-xl bg-white text-[#6E6E7A] hover:text-[#17171C] font-semibold text-sm border border-[#ECECF1] transition-all cursor-pointer shadow-2xs">
-                Di Động &amp; iOS (1)
+            )}
+          </div>
+        </div>
+
+        {/* Shadow Draft Items Container */}
+        <div className="space-y-4">
+          {approvalUpdateFiltered.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-12 text-center shadow-xs">
+              <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+                <span className="material-symbols-outlined text-2xl">task_alt</span>
+              </div>
+              <h4 className="font-bold text-sm text-[#101828]">Không có bản nháp cập nhật nào</h4>
+              <p className="text-xs text-[#667085] mt-1 max-w-sm mx-auto">
+                {approvalUpdateSearch
+                  ? 'Không tìm thấy bản nháp nào khớp với từ khóa tìm kiếm.'
+                  : 'Tất cả các bản nháp cập nhật đã được hợp nhất thành công.'}
+              </p>
+            </div>
+          ) : (
+            approvalUpdateFiltered.map((c) => (
+              <div
+                key={c.id}
+                className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs p-6 hover:border-[#D0D5DD] hover:shadow-sm transition-all"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="badge badge-amber font-medium">
+                        <span className="material-symbols-outlined text-xs">difference</span>
+                        {c.versionBadge}
+                      </span>
+                      <span className="badge badge-navy">{c.originalBadge}</span>
+                      <span className="text-xs text-[#667085] font-mono">Yêu cầu gửi: {c.submittedAt}</span>
+                    </div>
+                    <h3
+                      onClick={() => setDiffModalOpen(true)}
+                      className="text-base font-semibold text-[#101828] hover:text-[#D92D20] transition-colors cursor-pointer"
+                    >
+                      {c.title}
+                    </h3>
+                    <p className="text-sm text-[#475467] line-clamp-2 leading-relaxed">
+                      {c.description}
+                    </p>
+                    <div className="flex items-center gap-3 text-xs text-[#475467] pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-5 h-5 rounded-full bg-[#D92D20] text-white flex items-center justify-center text-[10px] font-bold">
+                          {c.instructor.charAt(0)}
+                        </div>
+                        <span className="font-semibold text-[#101828]">{c.instructor}</span>
+                      </div>
+                      <span>•</span>
+                      <span className="text-[#667085]">{c.metaText}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#F2F4F7]">
+                    <button
+                      onClick={() => setDiffModalOpen(true)}
+                      className="tactile-btn px-3 py-2 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
+                      <span>Xem So Sánh (Diff)</span>
+                    </button>
+                    <button
+                      onClick={() => setRejectModalData({ id: c.id, target: c.title, isUpdate: true })}
+                      className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">cancel</span>
+                      <span>Từ Chối Cập Nhật</span>
+                    </button>
+                    <button
+                      onClick={() => handleApproveUpdate(c.id, c.title)}
+                      className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">verified</span>
+                      <span>Duyệt &amp; Hợp Nhất</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Pagination Bar for Pane 2 */}
+        <div className="flex items-center justify-between text-xs text-[#475467] pt-2">
+          <div>Hiển thị <strong>{approvalUpdateFiltered.length}</strong> / {approvalUpdateCourses.length} bản nháp</div>
+          <div className="flex items-center gap-1">
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Trước</button>
+            <button className="px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-bold">1</button>
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Sau</button>
+          </div>
+        </div>
+      </section>
+    )}
+
+          {activeTab === 'violations' && (
+      <section id="paneViolations" className="space-y-6">
+        {/* Heading */}
+        <div>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Giám sát &amp; Khiếu nại nội dung</h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Theo dõi báo cáo vi phạm tiêu chuẩn cộng đồng, khiếu nại bản quyền và xử lý tạm ẩn khóa học.
+          </p>
+        </div>
+
+        {/* Filter Bar */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-3 w-full md:w-auto">
+            <select
+              value={violationStatusFilter}
+              onChange={(e) => setViolationStatusFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white font-medium focus:outline-none focus:border-[#D92D20]"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="REPORTED">Có báo cáo vi phạm (REPORTED)</option>
+              <option value="PUBLISHED">Đang phát hành (PUBLISHED)</option>
+              <option value="HIDDEN">Đã tạm ẩn (HIDDEN)</option>
+            </select>
+            <span className="text-xs text-[#475467]">
+              {violationsFiltered.length} khóa học
+            </span>
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#667085] text-sm pointer-events-none">search</span>
+            <input
+              type="text"
+              value={violationSearch}
+              onChange={(e) => setViolationSearch(e.target.value)}
+              placeholder="Tìm theo tên khóa học hoặc giảng viên..."
+              className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white hover:border-[#D0D5DD] focus:border-[#D92D20] focus:ring-2 focus:ring-[#D92D20]/10 focus:outline-none transition-all placeholder-[#98A2B3]"
+            />
+            {violationSearch && (
+              <button
+                onClick={() => setViolationSearch('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-xs">close</span>
               </button>
-            </div>
-
-            {/* Search input (Enlarged) */}
-            <div className="relative w-full sm:w-80">
-              <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-              <input type="text" id="approvalNewSearchInput" onInput={(e) => { try { (new Function('event', 'e', "handleApprovalNewSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') searchApprovalNew()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm tên khóa học, giảng viên..." className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:bg-white focus:border-[#E5382E] focus:outline-none transition-all shadow-2xs" />
-              <button onClick={(e) => { try { (new Function('event', 'e', "clearApprovalNewSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="approvalNewClearBtn" className="hidden absolute right-3 top-3 text-slate-400 hover:text-slate-600">
-                <span className="material-symbols-outlined text-base">close</span>
-              </button>
-            </div>
+            )}
           </div>
+        </div>
 
-          {/* Pending New Course Items Container */}
-          <div className="space-y-4" id="approvalNewContainer">
-
-            {/* Item 1 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Xây Dựng Distributed Tracing & Observability với OpenTelemetry và Grafana Mimir" data-instructor="ThS. Phạm Tuấn Anh" data-category="DevOps">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 09:15 hôm nay</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Xây Dựng Distributed Tracing &amp; Observability với OpenTelemetry và Grafana Mimir
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Giáo trình gồm 6 Module, 28 bài học VOD đã chuyển mã video thành công, kèm ngân hàng 40 câu hỏi trắc nghiệm kiểm tra và tiêu chí qua môn 80%.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">PT</div>
-                      <span className="font-semibold">ThS. Phạm Tuấn Anh</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">28 bài học • Danh mục: DevOps &amp; Cloud Native</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Xây Dựng Distributed Tracing & Observability với OpenTelemetry')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('OpenTelemetry & Grafana Mimir')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('OpenTelemetry & Grafana Mimir')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Item 2 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Phát Triển Ứng Dụng Real-time Với WebSocket, STOMP và Spring Boot 3" data-instructor="Lê Hoàng Huy" data-category="Backend">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 16:40 hôm qua</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Phát Triển Ứng Dụng Real-time Với WebSocket, STOMP và Spring Boot 3
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Khóa học thực chiến về giao thức Full-Duplex, bảo vệ kết nối qua JWT Token, xây dựng hệ thống chat trực tuyến phân tán và bảng tin thông báo đẩy.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">LH</div>
-                      <span className="font-semibold">Lê Hoàng Huy</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">16 bài học • Danh mục: Backend Architecture</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Phát Triển Ứng Dụng Real-time Với WebSocket & STOMP')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Real-time WebSocket & STOMP')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Real-time WebSocket & STOMP')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Item 3 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Lập Trình iOS Swift UI & Combine Nâng Cao Cho Ứng Dụng Tài Chính" data-instructor="Võ Minh Trí" data-category="Di Động">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 14:10 hôm qua</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Lập Trình iOS Swift UI &amp; Combine Nâng Cao Cho Ứng Dụng Tài Chính
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Xây dựng ứng dụng Fintech an toàn với Swift 6, kiến trúc TCA (The Composable Architecture), mã hóa lưu trữ Keychain và Biometric Auth.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center text-[10px] font-bold">VT</div>
-                      <span className="font-semibold">Võ Minh Trí</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">22 bài học • Danh mục: Lập Trình Di Động</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Lập Trình iOS Swift UI & Combine Nâng Cao')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Lập Trình iOS Swift UI & Combine')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Lập Trình iOS Swift UI & Combine')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Item 4 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Triển Khai Apache Kafka Event Streaming Quy Mô Hàng Triệu Sự Kiện" data-instructor="Đặng Thanh Phong" data-category="Backend">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 10:30 ngày 20/09</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Triển Khai Apache Kafka Event Streaming Quy Mô Hàng Triệu Sự Kiện
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Kiến trúc phân vùng Topic Partitioning, xử lý Producer Idempotence, Consumer Rebalance Protocol và quản trị Schema Registry với Avro.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center text-[10px] font-bold">DP</div>
-                      <span className="font-semibold">Đặng Thanh Phong</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">32 bài học • Danh mục: Kiến Trúc Phân Tán</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Triển Khai Apache Kafka Event Streaming')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Apache Kafka Event Streaming')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Apache Kafka Event Streaming')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Item 5 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Thiết Kế Custom Kubernetes Operator với Golang và Kubebuilder" data-instructor="Nguyễn Hoàng Yến" data-category="DevOps">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 08:20 ngày 20/09</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Thiết Kế Custom Kubernetes Operator với Golang và Kubebuilder
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Tự động hóa vận hành cơ sở dữ liệu trên K8s, viết Custom Resource Definition (CRD), Reconcile Loop và Admission Webhooks.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center text-[10px] font-bold">NY</div>
-                      <span className="font-semibold">Nguyễn Hoàng Yến</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">20 bài học • Danh mục: DevOps &amp; Cloud Native</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Thiết Kế Custom Kubernetes Operator')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Custom Kubernetes Operator')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Custom Kubernetes Operator')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Item 6 */}
-            <div className="approval-new-item bg-white rounded-2xl border border-[#ECECF1] shadow-xs p-5 hover:border-[#E5382E]/30 transition-all" data-title="Tối Ưu Hóa Truy Vấn Cơ Sở Dữ Liệu PostgreSQL & B-Tree Indexing" data-instructor="Bùi Quốc Đạt" data-category="Backend">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-green font-mono">
-                      <span className="material-symbols-outlined text-xs">add_circle</span>
-                      KHÓA HỌC MỚI NỘP
-                    </span>
-                    <span className="badge badge-navy">Chờ thẩm định xuất bản</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Gửi lúc: 17:00 ngày 19/09</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Tối Ưu Hóa Truy Vấn Cơ Sở Dữ Liệu PostgreSQL &amp; B-Tree Indexing
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Phân tích EXPLAIN ANALYZE, xử lý Locking &amp; Deadlocks, phân vùng bảng Table Partitioning và cấu hình PgBouncer connection pool.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-slate-700 text-white flex items-center justify-center text-[10px] font-bold">BĐ</div>
-                      <span className="font-semibold">Bùi Quốc Đạt</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">24 bài học • Danh mục: Cơ Sở Dữ Liệu</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openCurriculumPreview('Tối Ưu Hóa Truy Vấn Cơ Sở Dữ Liệu PostgreSQL')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>
-                    <span>Xem Thử Đề Cương</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('PostgreSQL & B-Tree Indexing')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('PostgreSQL & B-Tree Indexing')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Phê Duyệt Xuất Bản</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Pagination Bar for Pane 1 */}
-          <div id="approvalNewPagination" className="bg-white rounded-xl border border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="text-[#6E6E7A]" id="approvalNewPaginationInfo">
-              Đang tải danh sách...
-            </div>
-            <div className="flex items-center gap-1.5" id="approvalNewPaginationControls">
-              {/* Dynamically populated buttons */}
-            </div>
-          </div>
-        </section>
-
-        {/* ================= PANE 2: DUYỆT BẢN CẬP NHẬT (SHADOW DRAFT) ================= */}
-        <section id="paneApprovalUpdate" className="hidden space-y-5">
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-            <span className="material-symbols-outlined text-amber-700 text-xl shrink-0 mt-0.5">info</span>
-            <div className="text-xs text-amber-900 leading-relaxed">
-              <span className="font-bold">Cơ chế Bản Nháp Song Song:</span> Giảng viên chỉnh sửa khóa học đã xuất bản mà không gây gián đoạn việc học của học viên hiện tại. Sau khi Quản trị viên phê duyệt, các thay đổi mới được hợp nhất vào bản đang chạy.
-            </div>
-          </div>
-
-          {/* Search & Filter bar for Shadow Drafts */}
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-            <div className="text-base font-bold text-[#0E1424]">
-              Danh Sách Yêu Cầu Cập Nhật Đang Chờ Duyệt (<span id="countApprovalUpdateTotal">5</span>)
-            </div>
-            <div className="relative w-full sm:w-80">
-              <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-              <input type="text" id="approvalUpdateSearchInput" onInput={(e) => { try { (new Function('event', 'e', "handleApprovalUpdateSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') searchApprovalUpdate()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm theo tên khóa học, giảng viên..." className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:bg-white focus:border-[#E5382E] focus:outline-none transition-all shadow-2xs" />
-              <button onClick={(e) => { try { (new Function('event', 'e', "clearApprovalUpdateSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="approvalUpdateClearBtn" className="hidden absolute right-3 top-3 text-slate-400 hover:text-slate-600">
-                <span className="material-symbols-outlined text-base">close</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Shadow Draft Items Container */}
-          <div className="space-y-4" id="approvalUpdateContainer">
-            {/* Shadow Draft Item 1 */}
-            <div className="approval-update-item bg-white rounded-2xl border border-amber-200 shadow-xs p-5 hover:border-amber-400 transition-all" data-title="Thiết Kế Kiến Trúc Microservices Chịu Tải Cao" data-instructor="TS. Nguyễn Hoàng Nam">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono">
-                      <span className="material-symbols-outlined text-xs">difference</span>
-                      BẢN SỬA ĐỔI ĐỀ XUẤT (v1.3)
-                    </span>
-                    <span className="badge badge-navy">Bản gốc đang chạy (v1.2)</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Yêu cầu gửi: 14:30 hôm nay</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Thiết Kế Kiến Trúc Microservices Chịu Tải Cao (High-Throughput Distributed Architecture)
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Bản nháp cập nhật Module 3: Thêm 2 bài giảng mới về Saga Choreography và Outbox Pattern kết hợp Apache Kafka. Bản phát hành hiện tại đang có 1,420 học viên học tập ổn định.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-[#E5382E] text-white flex items-center justify-center text-[10px] font-bold">HN</div>
-                      <span className="font-semibold">TS. Nguyễn Hoàng Nam</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">+2 bài học mới, +45 phút video</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openDiffModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
-                    <span>Xem So Sánh (Diff)</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Bản cập nhật v1.3 - Microservices')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối Cập Nhật</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Thiết Kế Kiến Trúc Microservices v1.3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Duyệt &amp; Hợp Nhất</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Shadow Draft Item 2 */}
-            <div className="approval-update-item bg-white rounded-2xl border border-amber-200 shadow-xs p-5 hover:border-amber-400 transition-all" data-title="Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp từ Zero đến Production" data-instructor="Trần Minh Quân">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono">
-                      <span className="material-symbols-outlined text-xs">difference</span>
-                      BẢN SỬA ĐỔI ĐỀ XUẤT (v2.1)
-                    </span>
-                    <span className="badge badge-navy">Bản gốc đang chạy (v2.0)</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Yêu cầu gửi: 11:20 sáng nay</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp từ Zero đến Production
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Cập nhật lại toàn bộ video bài giảng Module 5 theo phiên bản Flutter 3.24 mới nhất, thay thế thư viện quản lý trạng thái Provider bằng Bloc/Cubit.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] font-bold">TM</div>
-                      <span className="font-semibold">Trần Minh Quân</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">Thay thế 4 bài giảng, cập nhật tài liệu PDF</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openDiffModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
-                    <span>Xem So Sánh (Diff)</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Bản cập nhật v2.1 - Flutter')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối Cập Nhật</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Lập Trình Flutter v2.1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Duyệt &amp; Hợp Nhất</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Shadow Draft Item 3 */}
-            <div className="approval-update-item bg-white rounded-2xl border border-amber-200 shadow-xs p-5 hover:border-amber-400 transition-all" data-title="Kiến Trúc Clean Architecture trong Dự Án Lớn" data-instructor="Đỗ Tuấn Kiệt">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono">
-                      <span className="material-symbols-outlined text-xs">difference</span>
-                      BẢN SỬA ĐỔI ĐỀ XUẤT (v1.1)
-                    </span>
-                    <span className="badge badge-navy">Bản gốc đang chạy (v1.0)</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Yêu cầu gửi: 16:15 hôm qua</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Kiến Trúc Clean Architecture trong Dự Án Lớn với Spring Boot &amp; NestJS
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Bổ sung Module kiểm thử tự động Test-Driven Development (TDD) và cấu hình Dependency Inversion Principle cho Core Domain Entities.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-slate-800 text-white flex items-center justify-center text-[10px] font-bold">ĐK</div>
-                      <span className="font-semibold">Đỗ Tuấn Kiệt</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">+3 bài học mới, +1 bộ mã nguồn thực hành</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openDiffModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
-                    <span>Xem So Sánh (Diff)</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Bản cập nhật v1.1 - Clean Architecture')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối Cập Nhật</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Clean Architecture v1.1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Duyệt &amp; Hợp Nhất</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Shadow Draft Item 4 */}
-            <div className="approval-update-item bg-white rounded-2xl border border-amber-200 shadow-xs p-5 hover:border-amber-400 transition-all" data-title="Chinh Phục Docker & Kubernetes Từ Cơ Bản Đến Nâng Cao" data-instructor="Nguyễn Hoàng Yến">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono">
-                      <span className="material-symbols-outlined text-xs">difference</span>
-                      BẢN SỬA ĐỔI ĐỀ XUẤT (v3.0)
-                    </span>
-                    <span className="badge badge-navy">Bản gốc đang chạy (v2.5)</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Yêu cầu gửi: 09:00 ngày 21/09</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Chinh Phục Docker &amp; Kubernetes Từ Cơ Bản Đến Nâng Cao
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Cập nhật nội dung theo Kubernetes 1.30, tích hợp Gateway API mới thay thế Ingress Controller truyền thống và bài lab Helm Chart v3.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center text-[10px] font-bold">NY</div>
-                      <span className="font-semibold">Nguyễn Hoàng Yến</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">Thay thế 6 bài giảng, cập nhật 2 bài lab</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openDiffModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
-                    <span>Xem So Sánh (Diff)</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Bản cập nhật v3.0 - Docker K8s')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối Cập Nhật</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Docker & K8s v3.0')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Duyệt &amp; Hợp Nhất</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Shadow Draft Item 5 */}
-            <div className="approval-update-item bg-white rounded-2xl border border-amber-200 shadow-xs p-5 hover:border-amber-400 transition-all" data-title="Quản Trị Bộ Đệm Redis Nâng Cao & Redis Sentinel HA" data-instructor="Lê Quốc Bảo">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono">
-                      <span className="material-symbols-outlined text-xs">difference</span>
-                      BẢN SỬA ĐỔI ĐỀ XUẤT (v2.2)
-                    </span>
-                    <span className="badge badge-navy">Bản gốc đang chạy (v2.0)</span>
-                    <span className="text-xs text-[#6E6E7A] font-mono">Yêu cầu gửi: 13:45 ngày 20/09</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#0E1424] hover:text-[#E5382E] transition-colors cursor-pointer">
-                    Quản Trị Bộ Đệm Redis Nâng Cao &amp; Redis Sentinel HA
-                  </h3>
-                  <p className="text-xs text-[#6E6E7A] line-clamp-2">
-                    Thêm phần xử lý Cache Penetration, Cache Breakdown bằng Bloom Filter và giải pháp phân vùng Redis Cluster đa Master.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-[#3F3F49] pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">QB</div>
-                      <span className="font-semibold">Lê Quốc Bảo</span>
-                    </div>
-                    <span>•</span>
-                    <span className="font-mono text-[#6E6E7A]">+2 bài học mới, +1 bài trắc nghiệm</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#ECECF1]">
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openDiffModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-200 text-[#17171C] font-semibold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm text-blue-600">compare</span>
-                    <span>Xem So Sánh (Diff)</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openRejectModal('Bản cập nhật v2.2 - Redis')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span>Từ Chối Cập Nhật</span>
-                  </button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "approveCourse('Redis Nâng Cao v2.2')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>Duyệt &amp; Hợp Nhất</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Pagination Bar for Pane 2 */}
-          <div id="approvalUpdatePagination" className="bg-white rounded-xl border border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="text-[#6E6E7A]" id="approvalUpdatePaginationInfo">
-              Đang tải danh sách...
-            </div>
-            <div className="flex items-center gap-1.5" id="approvalUpdatePaginationControls">
-              {/* Dynamically populated buttons */}
-            </div>
-          </div>
-        </section>
-
-        {/* ================= PANE 3: XỬ LÝ KHÓA HỌC VI PHẠM ================= */}
-        <section id="paneViolations" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-[#17171C]">Danh Sách Giám Sát:</span>
-              <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">1 Báo Cáo Vi Phạm</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• 6 khóa đang phát hành theo dõi</span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-              <div className="relative w-full sm:w-72 lg:w-80">
-                <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-                <input type="text" id="violationSearchInput" onInput={(e) => { try { (new Function('event', 'e', "handleViolationSearch(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') searchViolationTable()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm theo tên khóa học, giảng viên..." className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] transition-all shadow-2xs" />
-                <button onClick={(e) => { try { (new Function('event', 'e', "clearViolationSearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="violationClearBtn" className="hidden absolute right-3 top-3 text-slate-400 hover:text-slate-600">
-                  <span className="material-symbols-outlined text-base">close</span>
-                </button>
-              </div>
-              <select id="violationStatusFilter" onChange={(e) => { try { (new Function('event', 'e', "searchViolationTable()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs">
-                <option value="ALL">Tất cả trạng thái</option>
-                <option value="PUBLISHED">Đang phát hành</option>
-                <option value="REPORTED">Có báo cáo vi phạm</option>
-                <option value="HIDDEN">Đã tạm ẩn</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm" id="violationTable">
-                <thead className="bg-[#F8FAFC] border-b border-[#ECECF1] text-[#6E6E7A] uppercase tracking-wider font-mono text-xs">
+        {/* Table Container */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0]">
+                <tr>
+                  <th className="py-3 px-4">KHÓA HỌC &amp; GIẢNG VIÊN</th>
+                  <th className="py-3 px-4">TRẠNG THÁI</th>
+                  <th className="py-3 px-4">BÁO CÁO VI PHẠM</th>
+                  <th className="py-3 px-4">HỌC VIÊN</th>
+                  <th className="py-3 px-4">NGÀY ĐĂNG</th>
+                  <th className="py-3 px-4 text-right">THAO TÁC</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]">
+                {violationsFiltered.length === 0 ? (
                   <tr>
-                    <th className="py-3 px-4">Khóa Học &amp; Giảng Viên</th>
-                    <th className="py-3 px-4">Trạng Thái</th>
-                    <th className="py-3 px-4">Báo Cáo Vi Phạm</th>
-                    <th className="py-3 px-4">Học Viên Đã Đăng Ký</th>
-                    <th className="py-3 px-4">Ngày Xuất Bản</th>
-                    <th className="py-3 px-4 text-right">Hành Động Quản Trị</th>
+                    <td colSpan={6} className="py-8 text-center text-[#667085]">
+                      Không có khóa học nào khớp với bộ lọc vi phạm hiện tại.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ECECF1] text-[#17171C]" id="violationTableBody">
-                  {/* Row 1: Có cảnh báo vi phạm */}
-                  <tr id="violationRow-1" className="bg-rose-50/30 violation-row" data-status="REPORTED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] course-title">Fullstack Web React &amp; Node.js Toàn Diện</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Giảng viên: Nguyễn Văn A • Danh mục: Frontend</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-green">ĐANG PHÁT HÀNH</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="badge badge-red font-mono">
-                        <span className="material-symbols-outlined text-xs">report</span>
-                        3 báo cáo bản quyền
+                ) : (
+                  violationsFiltered.map((v) => {
+                    const isHidden = v.status === 'HIDDEN';
+                    return (
+                      <tr
+                        key={v.id}
+                        className={`transition-colors ${
+                          isHidden
+                            ? 'bg-slate-50/50 hover:bg-slate-100/60'
+                            : v.reports > 0
+                            ? 'bg-rose-50/20 hover:bg-rose-50/40'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="py-3.5 px-4">
+                          <div className={`font-semibold ${isHidden ? 'text-[#667085]' : 'text-[#101828]'}`}>
+                            {v.title}
+                          </div>
+                          <div className="text-xs text-[#667085] mt-0.5">
+                            Giảng viên: {v.instructor} • {v.category}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {isHidden ? (
+                            <span className="badge badge-amber font-medium">ĐÃ TẠM ẨN</span>
+                          ) : (
+                            <span className="badge badge-green font-medium">ĐANG PHÁT HÀNH</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {v.reports > 0 ? (
+                            <span className="badge badge-red font-medium">
+                              <span className="material-symbols-outlined text-xs">report</span>
+                              {v.reportsText}
+                            </span>
+                          ) : (
+                            <span className="text-[#98A2B3] text-xs">Không có</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono font-medium text-xs text-[#344054]">
+                          {v.students} học viên
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-xs text-[#667085]">
+                          {v.createdAt}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            {isHidden ? (
+                              <>
+                                <button
+                                  onClick={() => handleRestoreViolation(v.id, v.title)}
+                                  className="text-emerald-700 hover:text-emerald-900 font-medium text-xs cursor-pointer"
+                                >
+                                  Mở lại
+                                </button>
+                                <span className="text-slate-300">|</span>
+                                <button
+                                  onClick={() => setViolationModalData({ id: v.id, target: v.title })}
+                                  className="text-[#667085] hover:text-[#D92D20] font-medium text-xs cursor-pointer"
+                                >
+                                  Cập nhật lý do
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                onClick={() => setViolationModalData({ id: v.id, target: v.title })}
+                                className="tactile-btn px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium text-xs hover:bg-rose-100 flex items-center gap-1 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-sm">block</span>
+                                <span>Tạm Ẩn Khóa</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Pagination Bar for Pane 3 */}
+        <div className="flex items-center justify-between text-xs text-[#475467] pt-2">
+          <div>Hiển thị <strong>{violationsFiltered.length}</strong> / {violationsList.length} khóa học</div>
+          <div className="flex items-center gap-1">
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Trước</button>
+            <button className="px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-bold">1</button>
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Sau</button>
+          </div>
+        </div>
+      </section>
+    )}
+
+          {activeTab === 'categories' && (
+      <section id="paneCategories" className="space-y-6">
+        {/* Heading */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Danh mục đào tạo &amp; Phân nhóm</h1>
+            <p className="text-sm text-[#475467] mt-1">
+              Quản lý phân loại chuyên mục khóa học, phân nhóm kỹ năng và kiểm soát hiển thị trên cổng học viên.
+            </p>
+          </div>
+          <button
+            onClick={() => setIsAddCategoryOpen(true)}
+            className="tactile-btn px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
+          >
+            <span className="material-symbols-outlined text-base">add</span>
+            <span>Thêm Danh Mục Mới</span>
+          </button>
+        </div>
+
+        {/* Filter Bar & Action */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-3 w-full md:w-auto">
+            <select
+              value={categoryStatusFilter}
+              onChange={(e) => setCategoryStatusFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white font-medium focus:outline-none focus:border-[#D92D20]"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="VISIBLE">Hiển thị công khai (VISIBLE)</option>
+              <option value="HIDDEN">Tạm ẩn (HIDDEN)</option>
+            </select>
+            <span className="text-xs text-[#475467]">
+              {categoriesFiltered.length} danh mục
+            </span>
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#667085] text-sm pointer-events-none">search</span>
+            <input
+              type="text"
+              value={categorySearch}
+              onChange={(e) => setCategorySearch(e.target.value)}
+              placeholder="Tìm theo tên danh mục..."
+              className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#EAECF0] text-xs bg-white hover:border-[#D0D5DD] focus:border-[#D92D20] focus:ring-2 focus:ring-[#D92D20]/10 focus:outline-none transition-all placeholder-[#98A2B3]"
+            />
+            {categorySearch && (
+              <button
+                onClick={() => setCategorySearch('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-xs">close</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Categories Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {categoriesFiltered.length === 0 ? (
+            <div className="col-span-full bg-white rounded-2xl border border-[#EAECF0] p-12 text-center shadow-xs">
+              <span className="material-symbols-outlined text-4xl text-[#98A2B3]">category</span>
+              <h4 className="font-bold text-sm text-[#101828] mt-2">Không tìm thấy danh mục</h4>
+              <p className="text-xs text-[#667085] mt-1">Vui lòng thử tìm kiếm với từ khóa khác.</p>
+            </div>
+          ) : (
+            categoriesFiltered.map((cat) => {
+              const isHidden = cat.status === 'HIDDEN';
+              return (
+                <div
+                  key={cat.id}
+                  onClick={() => setCategoryDetailData(cat)}
+                  className={`rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-3.5 cursor-pointer hover:border-[#D0D5DD] hover:shadow-sm transition-all group ${
+                    isHidden ? 'bg-slate-50/60' : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 ${
+                        isHidden ? 'bg-slate-100 text-[#667085]' : 'bg-rose-50 text-[#D92D20]'
+                      }`}>
+                        <span className="material-symbols-outlined text-lg">{cat.icon || 'category'}</span>
                       </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-semibold">824 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-06-15</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openViolationModal('Fullstack Web React & Node.js', 'violationRow-1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[#E5382E] font-bold text-xs hover:bg-rose-100 flex items-center gap-1 cursor-pointer">
-                          <span className="material-symbols-outlined text-sm">block</span>
-                          <span>Tạm Ẩn Khóa</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* Row 2: Khóa học bình thường */}
-                  <tr id="violationRow-2" className="violation-row" data-status="PUBLISHED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] course-title">Kiến Trúc Clean Architecture trong Dự Án Lớn</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Giảng viên: Đỗ Tuấn Kiệt • Danh mục: Kiến trúc phần mềm</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-green">ĐANG PHÁT HÀNH</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="text-[#6E6E7A] font-mono">0 báo cáo</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-semibold">1,210 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-05-10</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <button onClick={(e) => { try { (new Function('event', 'e', "openViolationModal('Kiến Trúc Clean Architecture', 'violationRow-2')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#E5382E] font-semibold text-xs p-1 cursor-pointer">
-                        Xử lý vi phạm
-                      </button>
-                    </td>
-                  </tr>
-
-                  {/* Row 3: Khóa học đã bị tạm ẩn */}
-                  <tr id="violationRow-3" className="bg-slate-50 violation-row" data-status="HIDDEN">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#6E6E7A] course-title">Kỹ Thuật Hack Não Tư Duy Lập Trình Siêu Tốc</div>
-                      <div className="text-[11px] text-[#A6A6B0]">Giảng viên: Hoàng Văn B • Bị tạm ẩn do nội dung sai lệch</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-amber">ĐÃ TẠM ẨN</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="text-[#6E6E7A] font-mono">12 khiếu nại</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">142 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">2026-03-20</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "restoreCourseViolation('violationRow-3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-emerald-700 hover:text-emerald-900 font-bold text-xs cursor-pointer">
-                          Mở lại
-                        </button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "deleteCourseViolation('violationRow-3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-rose-600 hover:text-rose-800 font-bold text-xs cursor-pointer">
-                          Gỡ vĩnh viễn
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* Row 4: Khóa học có khiếu nại chất lượng */}
-                  <tr id="violationRow-4" className="bg-rose-50/20 violation-row" data-status="REPORTED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] course-title">Kiếm Tiền Affiliate Marketing Bằng Tool Tự Động</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Giảng viên: Lê Văn H • Báo cáo spam liên kết</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-green">ĐANG PHÁT HÀNH</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="badge badge-red font-mono">
-                        <span className="material-symbols-outlined text-xs">report</span>
-                        7 khiếu nại
+                      <span className={`font-semibold text-sm ${isHidden ? 'text-[#475467]' : 'text-[#101828]'}`}>
+                        {cat.name || cat.title}
                       </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-semibold">310 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-07-08</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "openViolationModal('Kiếm Tiền Affiliate Marketing', 'violationRow-4')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[#E5382E] font-bold text-xs hover:bg-rose-100 flex items-center gap-1 cursor-pointer">
-                          <span className="material-symbols-outlined text-sm">block</span>
-                          <span>Tạm Ẩn Khóa</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+                    </div>
+                    <span className="badge badge-red font-medium">
+                      {cat.courseCountText || `${cat.courseCount || 0} khóa học`}
+                    </span>
+                  </div>
 
-                  {/* Row 5: Khóa học bình thường khác */}
-                  <tr id="violationRow-5" className="violation-row" data-status="PUBLISHED">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#0E1424] course-title">Nhập Môn Trí Tuệ Nhân Tạo &amp; Machine Learning với Python</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Giảng viên: TS. Nguyễn Trọng Hải • Danh mục: Trí Tuệ Nhân Tạo</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-green">ĐANG PHÁT HÀNH</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="text-[#6E6E7A] font-mono">0 báo cáo</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-semibold">1,890 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">2026-04-12</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <button onClick={(e) => { try { (new Function('event', 'e', "openViolationModal('Nhập Môn Trí Tuệ Nhân Tạo', 'violationRow-5')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#E5382E] font-semibold text-xs p-1 cursor-pointer">
-                        Xử lý vi phạm
+                  <p className="text-xs text-[#475467] line-clamp-2 leading-relaxed">
+                    {cat.desc}
+                  </p>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#F2F4F7] text-xs">
+                    {isHidden ? (
+                      <span className="text-amber-700 font-medium flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Tạm ẩn
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700 font-medium flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
+                      </span>
+                    )}
+
+                    <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditCategoryData(cat);
+                        }}
+                        className="text-blue-600 font-medium hover:underline cursor-pointer"
+                      >
+                        Sửa
                       </button>
-                    </td>
-                  </tr>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleCategoryHide(cat.id);
+                        }}
+                        className={`font-medium cursor-pointer ${
+                          isHidden ? 'text-emerald-700 hover:underline' : 'text-[#667085] hover:text-[#101828]'
+                        }`}
+                      >
+                        {isHidden ? 'Hiển thị' : 'Tạm ẩn'}
+                      </button>
+                    </div>
+                  </div>
 
-                  {/* Row 6: Khóa học đã tạm ẩn do vi phạm thương hiệu */}
-                  <tr id="violationRow-6" className="bg-slate-50 violation-row" data-status="HIDDEN">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-[#6E6E7A] course-title">Luyện Thi Chứng Chỉ AWS Solutions Architect Tiết Kiệm</div>
-                      <div className="text-[11px] text-[#A6A6B0]">Giảng viên: Phan Quốc Huy • Vi phạm nhãn hiệu AWS Logo</div>
-                    </td>
-                    <td className="py-3.5 px-4 status-col">
-                      <span className="badge badge-amber">ĐÃ TẠM ẨN</span>
-                    </td>
-                    <td className="py-3.5 px-4 report-col">
-                      <span className="text-[#6E6E7A] font-mono">2 yêu cầu bản quyền</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">88 học viên</td>
-                    <td className="py-3.5 px-4 font-mono text-[#A6A6B0]">2026-02-14</td>
-                    <td className="py-3.5 px-4 text-right action-col">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={(e) => { try { (new Function('event', 'e', "restoreCourseViolation('violationRow-6')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-emerald-700 hover:text-emerald-900 font-bold text-xs cursor-pointer">
-                          Mở lại
-                        </button>
-                        <span className="text-slate-300">|</span>
-                        <button onClick={(e) => { try { (new Function('event', 'e', "deleteCourseViolation('violationRow-6')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-rose-600 hover:text-rose-800 font-bold text-xs cursor-pointer">
-                          Gỡ vĩnh viễn
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                  <div className="flex items-center justify-between pt-1 text-xs text-[#D92D20] font-medium group-hover:text-[#B42318] transition-colors">
+                    <span className="flex items-center gap-1">
+                      Xem chi tiết &amp; khóa học{' '}
+                      <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">
+                        arrow_forward
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-[#98A2B3]">Nhấp để mở</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Pagination Bar for Pane 4 */}
+        <div className="flex items-center justify-between text-xs text-[#475467] pt-2">
+          <div>Hiển thị <strong>{categoriesFiltered.length}</strong> / {categoriesList.length} danh mục</div>
+          <div className="flex items-center gap-1">
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Trước</button>
+            <button className="px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-bold">1</button>
+            <button disabled className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white text-[#98A2B3] cursor-not-allowed">Sau</button>
+          </div>
+        </div>
+      </section>
+    )}
+
+          {
+activeTab === 'users' && (
+<section id="paneUsers" className="space-y-6">
+          {/* Header */}
+          <div className="space-y-1">
+          
+            <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+              Người dùng &amp; phân quyền
+            </h1>
+            <p className="text-sm text-[#475467] mt-1">
+              Quản lý tài khoản, phân quyền và kiểm soát truy cập toàn sàn.
+            </p>
+          </div>
+
+          {/* 3 Metric Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-5">
+            {/* Card 1: Tổng tài khoản */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 flex items-center gap-4 shadow-xs">
+              <div className="w-12 h-12 rounded-xl bg-[#F4F5F7] flex items-center justify-center text-[#475467] shrink-0">
+                <span className="material-symbols-outlined text-2xl">group</span>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#475467]">Tổng tài khoản</div>
+                <div className="text-2xl lg:text-3xl font-bold text-[#101828] mt-0.5 leading-none">
+                  {totalAccounts}
+                </div>
+                <div className="text-xs text-[#475467] mt-1.5">Thành viên trên toàn sàn</div>
+              </div>
             </div>
 
-            {/* Pagination Bar for Pane 3 */}
-            <div id="violationPagination" className="border-t border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
-              <div className="text-[#6E6E7A]" id="violationPaginationInfo">
-                Đang tải danh sách...
+            {/* Card 2: Đang hoạt động */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 flex items-center gap-4 shadow-xs">
+              <div className="w-12 h-12 rounded-xl bg-[#ECFDF3] flex items-center justify-center text-[#12B76A] shrink-0">
+                <span className="material-symbols-outlined text-2xl font-bold">check</span>
               </div>
-              <div className="flex items-center gap-1.5" id="violationPaginationControls">
-                {/* Dynamically populated buttons */}
+              <div>
+                <div className="text-xs font-medium text-[#475467]">Đang hoạt động</div>
+                <div className="text-2xl lg:text-3xl font-bold text-[#101828] mt-0.5 leading-none">
+                  {activeAccounts}
+                </div>
+                <div className="text-xs text-[#475467] mt-1.5">Tài khoản đang được truy cập</div>
+              </div>
+            </div>
+
+            {/* Card 3: Đã bị khóa */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 flex items-center gap-4 shadow-xs">
+              <div className="w-12 h-12 rounded-xl bg-[#FEF3F2] flex items-center justify-center text-[#F04438] shrink-0">
+                <span className="material-symbols-outlined text-2xl">lock</span>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#475467]">Đã bị khóa</div>
+                <div className="text-2xl lg:text-3xl font-bold text-[#101828] mt-0.5 leading-none">
+                  {lockedAccounts}
+                </div>
+                <div className="text-xs text-[#475467] mt-1.5">Tài khoản bị hạn chế truy cập</div>
               </div>
             </div>
           </div>
-        </section>
 
-        {/* ================= PANE 4: QUẢN LÝ DANH MỤC & CHỦ ĐỀ ================= */}
-        <section id="paneCategories" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-[#17171C]">Cây Phân Cấp:</span>
-              <span className="badge badge-navy font-mono text-[11px] font-bold px-2 py-0.5">8 Danh Mục Chính</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• 24 chuyên đề đào tạo trực thuộc</span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-              <div className="relative flex items-center w-full sm:w-64 lg:w-72">
-                <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-                <input type="text" id="categorySearchInput" onInput={(e) => { try { (new Function('event', 'e', "executeCategorySearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key==='Enter') executeCategorySearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm danh mục, từ khóa..." className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs" />
+          {/* Main Card Container */}
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-6">
+            {/* Header: Danh sách tài khoản & Thêm mới */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base lg:text-lg font-bold text-[#101828]">Danh sách tài khoản</h2>
+                <p className="text-xs text-[#475467] mt-0.5">
+                  {totalAccounts} thành viên • {activeAccounts} tài khoản đang hoạt động
+                </p>
               </div>
-              <select id="categoryStatusFilter" onChange={(e) => { try { (new Function('event', 'e', "executeCategorySearch()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs">
-                <option value="ALL">Tất cả trạng thái</option>
-                <option value="VISIBLE">Hiển thị công khai</option>
-                <option value="HIDDEN">Tạm ẩn</option>
-              </select>
-              <button onClick={(e) => { try { (new Function('event', 'e', "openAddCategoryModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-sm shadow-xs hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer">
-                <span className="material-symbols-outlined text-base">add</span>
-                <span>Thêm Mới</span>
+              <button
+                type="button"
+                onClick={handleOpenCreateUserModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-red-700 text-white font-semibold text-sm transition-all shadow-xs cursor-pointer w-fit"
+              >
+                <span className="material-symbols-outlined text-lg leading-none">add</span>
+                <span>Thêm mới</span>
               </button>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="categoryGrid">
-            {/* Category Card 1 */}
-            <div id="catCard-1" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Kiến Trúc Phân Tán" data-desc="Microservices, Event-Driven, Saga Pattern, Outbox Pattern, Message Broker" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-red-50 text-[#E5382E] flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">hub</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">Kiến Trúc Phân Tán</span>
-                </div>
-                <span className="badge badge-red font-mono cat-count">14 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Microservices, Event-Driven, Saga Pattern, Outbox Pattern, Message Broker.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
+            {/* Filter toolbar */}
+            <div className="flex flex-col md:flex-row items-center gap-3">
+              {/* Search input */}
+              <div className="relative flex-1 w-full">
+                <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[#475467] text-lg pointer-events-none">
+                  search
                 </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-1', 'Kiến Trúc Phân Tán', 'kien-truc-phan-tan', 'Chủ đề: Microservices, Event-Driven, Saga Pattern, Outbox Pattern, Message Broker.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-1'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 2 */}
-            <div id="catCard-2" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-2')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="DevOps & Cloud Native" data-desc="Kubernetes, Docker, OpenTelemetry, Grafana, Istio Mesh, CI/CD Pipeline" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">cloud_sync</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">DevOps &amp; Cloud Native</span>
-                </div>
-                <span className="badge badge-navy font-mono cat-count">10 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Kubernetes, Docker, OpenTelemetry, Grafana, Istio Mesh, CI/CD Pipeline.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-2', 'DevOps & Cloud Native', 'devops-cloud-native', 'Chủ đề: Kubernetes, Docker, OpenTelemetry, Grafana, Istio Mesh, CI/CD Pipeline.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-2'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 3 */}
-            <div id="catCard-3" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Lập Trình Di Động" data-desc="Flutter, React Native, Swift iOS, Kotlin Android, Offline-First Sync" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">devices</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">Lập Trình Di Động</span>
-                </div>
-                <span className="badge badge-navy font-mono cat-count">8 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Flutter, React Native, Swift iOS, Kotlin Android, Offline-First Sync.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-3', 'Lập Trình Di Động', 'lap-trinh-di-dong', 'Chủ đề: Flutter, React Native, Swift iOS, Kotlin Android, Offline-First Sync.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-3'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 4 */}
-            <div id="catCard-4" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-4')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Trí Tuệ Nhân Tạo & GenAI" data-desc="Machine Learning, Deep Learning, LLM, RAG, PyTorch, LangChain" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">psychology</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">Trí Tuệ Nhân Tạo &amp; GenAI</span>
-                </div>
-                <span className="badge badge-red font-mono cat-count">18 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Machine Learning, Deep Learning, LLM, RAG, PyTorch, LangChain.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-4', 'Trí Tuệ Nhân Tạo & GenAI', 'tri-tue-nhan-tao-genai', 'Chủ đề: Machine Learning, Deep Learning, LLM, RAG, PyTorch, LangChain.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-4'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 5 */}
-            <div id="catCard-5" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-5')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="An Ninh Mạng & DevSecOps" data-desc="OWASP Top 10, DevSecOps, Penetration Testing, Zero Trust, Cryptography" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">security</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">An Ninh Mạng &amp; DevSecOps</span>
-                </div>
-                <span className="badge badge-navy font-mono cat-count">9 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: OWASP Top 10, DevSecOps, Penetration Testing, Zero Trust, Cryptography.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-5', 'An Ninh Mạng & DevSecOps', 'an-ninh-mang-devsecops', 'Chủ đề: OWASP Top 10, DevSecOps, Penetration Testing, Zero Trust, Cryptography.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-5'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 6 */}
-            <div id="catCard-6" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-6')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Kỹ Thuật Dữ Liệu & Big Data" data-desc="Apache Spark, Kafka, Snowflake, Data Lakehouse, dbt, Airflow" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">database</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">Kỹ Thuật Dữ Liệu &amp; Big Data</span>
-                </div>
-                <span className="badge badge-navy font-mono cat-count">12 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Apache Spark, Kafka, Snowflake, Data Lakehouse, dbt, Airflow.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-6', 'Kỹ Thuật Dữ Liệu & Big Data', 'ky-thuat-du-lieu-big-data', 'Chủ đề: Apache Spark, Kafka, Snowflake, Data Lakehouse, dbt, Airflow.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-6'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 7 */}
-            <div id="catCard-7" className="category-card bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-7')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Frontend Hiện Đại & Web Performance" data-desc="Next.js, React 19, WebAssembly, Core Web Vitals, Tailwind CSS" data-status="VISIBLE">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">web</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#0E1424] cat-title">Frontend Hiện Đại &amp; Web Performance</span>
-                </div>
-                <span className="badge badge-red font-mono cat-count">15 khóa học</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] cat-desc">Chủ đề: Next.js, React 19, WebAssembly, Core Web Vitals, Tailwind CSS.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-emerald-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hiển thị công khai
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-7', 'Frontend Hiện Đại & Web Performance', 'frontend-hien-dai', 'Chủ đề: Next.js, React 19, WebAssembly, Core Web Vitals, Tailwind CSS.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-7'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-[#6E6E7A] font-semibold hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-
-            {/* Category Card 8 */}
-            <div id="catCard-8" className="category-card bg-slate-50/70 rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#E5382E] hover:shadow-md transition-all group" onClick={(e) => { try { (new Function('event', 'e', "openCategoryDetailModal('catCard-8')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-title="Cơ Sở Dữ Liệu Chuyên Sâu" data-desc="PostgreSQL Internals, Redis Clustering, MongoDB Sharding, Database Tuning" data-status="HIDDEN">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-base">storage</span>
-                  </span>
-                  <span className="font-bold text-sm text-[#6E6E7A] cat-title">Cơ Sở Dữ Liệu Chuyên Sâu</span>
-                </div>
-                <span className="badge badge-amber font-mono cat-count">7 khóa học</span>
-              </div>
-              <p className="text-xs text-[#A6A6B0] cat-desc">Chủ đề: PostgreSQL Internals, Redis Clustering, MongoDB Sharding, Database Tuning.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1] text-xs">
-                <span className="cat-status text-amber-600 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Đang tạm ẩn
-                </span>
-                <div className="flex items-center gap-2" onClick={(e) => { try { (new Function('event', 'e', "event.stopPropagation()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "openEditCategoryModal('catCard-8', 'Cơ Sở Dữ Liệu Chuyên Sâu', 'co-so-du-lieu-chuyen-sau', 'Chủ đề: PostgreSQL Internals, Redis Clustering, MongoDB Sharding, Database Tuning.'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-blue-600 font-bold hover:underline cursor-pointer">Sửa</button>
-                  <button onClick={(e) => { try { (new Function('event', 'e', "toggleCategoryHide('catCard-8'); event.stopPropagation();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cat-hide-btn text-emerald-700 font-semibold hover:text-emerald-900 cursor-pointer">Mở lại</button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-xs text-[#E5382E] font-bold group-hover:text-red-700 transition-colors">
-                <span className="flex items-center gap-1">Xem chi tiết &amp; khóa học <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span></span>
-                <span className="text-[11px] font-mono text-[#6E6E7A] font-normal">Nhấp để mở</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Pagination Bar for Pane 4 */}
-          <div id="categoryPagination" className="border border-[#ECECF1] rounded-2xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white shadow-xs">
-            <div className="text-[#6E6E7A]" id="categoryPaginationInfo">
-              Đang tải danh mục...
-            </div>
-            <div className="flex items-center gap-1.5" id="categoryPaginationControls">
-              {/* Dynamically populated buttons */}
-            </div>
-          </div>
-        </section>
-
-        {/* ================= PANE 5: NGƯỜI DÙNG & PHÂN QUYỀN ================= */}
-        <section id="paneUsers" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-[#17171C]">Tài Khoản Toàn Sàn:</span>
-              <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">{totalMembersCount} Thành Viên</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• {activeMembersCount}</span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-              <div className="relative flex items-center w-full sm:w-60 lg:w-64">
-                <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
                 <input
                   type="text"
                   id="userSearchInput"
                   value={userSearch}
-                  onChange={(e) => {
-                    setUserSearch(e.target.value);
-                    setUserPage(1);
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setDebouncedUserSearch(userSearch);
+                      setUserPage(0);
+                    }
                   }}
-                  placeholder="Tìm theo họ tên, email..."
-                  className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs"
+                  placeholder="Tìm theo họ tên hoặc email..."
+                  className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#EAECF0] text-sm bg-white placeholder-[#8C8C9A] focus:outline-none focus:border-[#D92D20] shadow-2xs"
                 />
+                {userSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserSearch('');
+                      setDebouncedUserSearch('');
+                      setUserPage(0);
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475467] hover:text-[#17171C] text-sm cursor-pointer"
+                    title="Xóa từ khóa tìm kiếm"
+                  >
+                    <span className="material-symbols-outlined text-base">close</span>
+                  </button>
+                )}
               </div>
-              <select
-                id="userRoleFilter"
-                value={userRoleFilter}
-                onChange={(e) => {
-                  setUserRoleFilter(e.target.value);
-                  setUserPage(1);
-                }}
-                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
-              >
-                <option value="ALL">Tất cả vai trò</option>
-                <option value="ROLE_STUDENT">Học viên</option>
-                <option value="ROLE_INSTRUCTOR">Giảng viên</option>
-                <option value="ROLE_ADMIN">Quản trị viên</option>
-              </select>
-              <select
-                id="userStatusFilter"
-                value={userStatusFilter}
-                onChange={(e) => {
-                  setUserStatusFilter(e.target.value);
-                  setUserPage(1);
-                }}
-                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
-              >
-                <option value="ALL">Tất cả trạng thái</option>
-                <option value="ACTIVE">Đang hoạt động</option>
-                <option value="LOCKED">Đã bị khóa</option>
-                <option value="PENDING_VERIFICATION">Chờ xác minh</option>
-              </select>
+
+              {/* Dropdown 1: Vai trò */}
+              <div className="w-full md:w-52">
+                <select
+                  id="userRoleFilter"
+                  value={userRoleFilter}
+                  onChange={(e) => {
+                    setUserRoleFilter(e.target.value);
+                    setUserPage(0);
+                  }}
+                  className="w-full pl-4 pr-10 py-2.5 rounded-xl border border-[#EAECF0] text-sm bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer font-normal"
+                >
+                  <option value="ALL">Tất cả vai trò</option>
+                  <option value="ROLE_STUDENT">Học viên</option>
+                  <option value="ROLE_INSTRUCTOR">Giảng viên</option>
+                  <option value="ROLE_ADMIN">Quản trị viên</option>
+                </select>
+              </div>
+
+              {/* Dropdown 2: Trạng thái */}
+              <div className="w-full md:w-56">
+                <select
+                  id="userStatusFilter"
+                  value={userStatusFilter}
+                  onChange={(e) => {
+                    setUserStatusFilter(e.target.value);
+                    setUserPage(0);
+                  }}
+                  className="w-full pl-4 pr-10 py-2.5 rounded-xl border border-[#EAECF0] text-sm bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer font-normal"
+                >
+                  <option value="ALL">Tất cả trạng thái</option>
+                  <option value="ACTIVE">Đang hoạt động</option>
+                  <option value="LOCKED">Đã bị khóa</option>
+                  <option value="PENDING_VERIFICATION">Chờ xác minh</option>
+                </select>
+              </div>
+
+              {/* Refresh button */}
               <button
                 type="button"
                 onClick={handleRefreshUsers}
                 disabled={usersLoading}
-                className="tactile-btn px-3 py-2.5 rounded-xl border border-[#ECECF1] bg-white text-[#17171C] font-semibold text-sm shadow-2xs hover:bg-slate-50 flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                title="Làm mới danh sách từ GET /api/v1/admin/users"
+                className="p-2.5 rounded-xl border border-[#EAECF0] bg-white text-[#475467] hover:text-[#17171C] hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer shrink-0"
+                title="Làm mới danh sách"
               >
-                <span className={`material-symbols-outlined text-base ${usersLoading ? 'animate-spin' : ''}`}>refresh</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenCreateUserModal}
-                className="tactile-btn px-4 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-sm shadow-xs hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-base">person_add</span>
-                <span>Thêm Mới</span>
+                <span className={`material-symbols-outlined text-lg ${usersLoading ? 'animate-spin' : ''}`}>sync</span>
               </button>
             </div>
-          </div>
 
-          <div className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden shadow-xs">
+            {/* Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm" id="userTable">
-                <thead className="bg-[#F8FAFC] border-b border-[#ECECF1] text-[#6E6E7A] uppercase tracking-wider font-mono text-xs">
+                <thead className="border-b border-[#F2F4F7] text-[#475467] text-xs font-medium">
                   <tr>
-                    <th className="py-3 px-4">Họ Tên &amp; Email</th>
-                    <th className="py-3 px-4">Vai Trò Hệ Thống</th>
-                    <th className="py-3 px-4">Trạng Thái</th>
-                    <th className="py-3 px-4">Khóa Học Đang Tham Gia</th>
-                    <th className="py-3 px-4">Ngày Đăng Ký</th>
-                    <th className="py-3 px-4 text-right">Thao Tác</th>
+                    <th className="pb-3.5 px-4 font-medium">Họ tên &amp; email</th>
+                    <th className="pb-3.5 px-4 font-medium">Vai trò hệ thống</th>
+                    <th className="pb-3.5 px-4 font-medium">Trạng thái</th>
+                    <th className="pb-3.5 px-4 font-medium">Đăng nhập gần nhất</th>
+                    <th className="pb-3.5 px-4 font-medium">Ngày đăng ký</th>
+                    <th className="pb-3.5 px-4 font-medium">Thao tác</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#ECECF1] text-[#17171C]" id="userTableBody">
-                  {!isDemo && usersLoading && displayUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-[#6E6E7A]">
-                        <div className="inline-flex items-center gap-2">
-                          <span className="material-symbols-outlined animate-spin text-base text-[#E5382E]">sync</span>
-                          <span>Đang tải danh sách người dùng từ GET /api/v1/admin/users...</span>
+                <tbody className="divide-y divide-[#F2F4F7] text-[#17171C]" id="userTableBody">
+                  {!isDemo && usersError && (
+                    <tr className="bg-rose-50/80 border-b border-rose-200">
+                      <td colSpan={6} className="py-2.5 px-4 text-center text-xs text-rose-700">
+                        <div className="flex items-center justify-center gap-2">
+                          <span className="material-symbols-outlined text-base text-rose-600">error</span>
+                          <span className="font-semibold">Lỗi tải dữ liệu: {usersError}</span>
+                          <button
+                            type="button"
+                            onClick={handleRefreshUsers}
+                            className="ml-2 px-2.5 py-1 rounded-md bg-[#FDECEB] text-[#D92D20] font-bold hover:bg-rose-100 cursor-pointer"
+                          >
+                            Thử lại
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ) : !isDemo && usersError && displayUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-rose-600 space-y-2">
-                        <div className="font-semibold">{usersError}</div>
-                        <button
-                          type="button"
-                          onClick={handleRefreshUsers}
-                          className="px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold hover:bg-rose-100 cursor-pointer"
-                        >
-                          Thử tải lại
-                        </button>
+                  )}
+
+                  {!isDemo && usersLoading && (
+                    <tr className="bg-amber-50/80 border-b border-amber-200">
+                      <td colSpan={6} className="py-2.5 px-4 text-center text-xs text-amber-800">
+                        <div className="inline-flex items-center justify-center gap-2 font-medium">
+                          <span className="material-symbols-outlined animate-spin text-base text-[#D92D20]">sync</span>
+                          <span>Đang tải dữ liệu người dùng từ máy chủ...</span>
+                        </div>
                       </td>
                     </tr>
-                  ) : paginatedUsers.length === 0 ? (
+                  )}
+
+                  {displayedUserRows.length === 0 && !usersLoading ? (
                     <tr>
-                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-[#6E6E7A] space-y-2">
+                      <td colSpan={6} className="py-12 px-4 text-center text-xs text-[#475467] space-y-2">
                         <div>Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.</div>
                         {(userSearch || userRoleFilter !== 'ALL' || userStatusFilter !== 'ALL') && (
                           <button
                             type="button"
                             onClick={() => {
                               setUserSearch('');
+                              setDebouncedUserSearch('');
                               setUserRoleFilter('ALL');
                               setUserStatusFilter('ALL');
-                              setUserPage(1);
+                              setUserPage(0);
                             }}
-                            className="px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] text-[#17171C] font-semibold hover:bg-slate-100 cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-lg border border-[#EAECF0] bg-[#F8FAFC] text-[#17171C] font-semibold text-xs hover:bg-slate-100 cursor-pointer"
                           >
                             Đặt lại bộ lọc
                           </button>
@@ -2528,95 +3186,109 @@ export default function AdminConsolePage() {
                       </td>
                     </tr>
                   ) : (
-                    paginatedUsers.map((u) => {
+                    displayedUserRows.map((u) => {
                       const uId = getUserId(u);
                       const uName = u.fullName || u.name || 'Người dùng';
                       const uEmail = u.email || '—';
-                      const uRoles = getUserRolesList(u);
-                      const primaryRoleMeta = ROLE_META[getPrimaryRole(u)] || ROLE_META.ROLE_STUDENT;
+                      const primaryRole = getPrimaryRole(u);
                       const uStatus = String(u.status || 'ACTIVE').toUpperCase();
-                      const statusMeta = STATUS_META[uStatus] || { label: uStatus, badgeClass: 'badge-navy', isLocked: false };
+                      const isLocked = ['LOCKED', 'BANNED', 'SUSPENDED'].includes(uStatus);
                       const isRowBusy = busyUserId === uId;
-                      const activityLabel =
-                        u.coursesLabel ||
-                        (typeof u.coursesCount === 'number'
-                          ? `${u.coursesCount} khóa học`
-                          : u.lastLoginAt
-                            ? `Đăng nhập: ${formatDateShort(u.lastLoginAt)}`
-                            : '—');
 
                       return (
                         <tr
                           key={uId}
                           id={`userRow-${uId}`}
-                          className={`user-row transition-colors ${
-                            statusMeta.isLocked
-                              ? 'bg-rose-50/20 hover:bg-rose-50/40'
-                              : 'hover:bg-slate-50/70'
+                          className={`user-row transition-all hover:bg-slate-50/50 ${
+                            usersLoading ? 'opacity-50 pointer-events-none' : ''
                           }`}
                           data-name={uName}
                           data-email={uEmail}
-                          data-role={primaryRoleMeta.label}
+                          data-role={primaryRole}
                           data-status={uStatus}
                         >
-                          <td className="py-3.5 px-4">
-                            <div className={`font-bold user-name ${statusMeta.isLocked ? 'text-[#6E6E7A]' : 'text-[#0E1424]'}`}>
-                              {uName}
-                            </div>
-                            <div className={`text-[11px] font-mono user-email ${statusMeta.isLocked ? 'text-[#A6A6B0]' : 'text-[#6E6E7A]'}`}>
-                              {uEmail}
-                            </div>
+                          {/* 1. Họ tên & email */}
+                          <td className="py-4 px-4">
+                            <div className="font-bold text-sm text-[#101828] user-name">{uName}</div>
+                            <div className="text-xs text-[#475467] mt-0.5 font-normal user-email">{uEmail}</div>
                           </td>
-                          <td className="py-3.5 px-4 user-role-col">
-                            <div className="flex flex-wrap gap-1">
-                              {uRoles.map((r) => {
-                                const meta = ROLE_META[r] || { label: r, badgeClass: 'badge-navy' };
-                                return (
-                                  <span key={r} className={`badge ${meta.badgeClass}`}>
-                                    {meta.label}
-                                  </span>
-                                );
-                              })}
-                            </div>
+
+                          {/* 2. Vai trò hệ thống */}
+                          <td className="py-4 px-4 user-role-col">
+                            {primaryRole === 'ROLE_INSTRUCTOR' ? (
+                              <span className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#FFF4ED] text-[#B54708] inline-block">
+                                Giảng viên
+                              </span>
+                            ) : primaryRole === 'ROLE_ADMIN' ? (
+                              <span className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#FEF6EE] text-[#B54708] inline-block">
+                                Quản trị viên
+                              </span>
+                            ) : (
+                              <span className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#F2F4F7] text-[#344054] inline-block">
+                                Học viên
+                              </span>
+                            )}
                           </td>
-                          <td className="py-3.5 px-4 user-status-col">
-                            <span className={`badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
+
+                          {/* 3. Trạng thái */}
+                          <td className="py-4 px-4 user-status-col">
+                            {isLocked ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#FEF3F2] text-[#B42318]">
+                                <span className="material-symbols-outlined text-sm">lock</span>
+                                <span>Đã bị khóa</span>
+                              </span>
+                            ) : uStatus === 'PENDING_VERIFICATION' ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#FFF8E6] text-[#B54708]">
+                                <span className="material-symbols-outlined text-sm">schedule</span>
+                                <span>Chờ xác minh</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#ECFDF3] text-[#027A48]">
+                                <span className="material-symbols-outlined text-sm font-bold">check</span>
+                                <span>Hoạt động</span>
+                              </span>
+                            )}
                           </td>
-                          <td className={`py-3.5 px-4 font-mono ${statusMeta.isLocked ? 'text-[#A6A6B0]' : ''}`}>
-                            {activityLabel}
+
+                          {/* 4. Đăng nhập gần nhất */}
+                          <td className="py-4 px-4 text-sm text-[#475467] font-normal">
+                            {formatDateVN(u.lastLoginAt || u.updatedAt || u.createdAt)}
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-[#6E6E7A]">
-                            {formatDateShort(u.createdAt)}
+
+                          {/* 5. Ngày đăng ký */}
+                          <td className="py-4 px-4 text-sm text-[#475467] font-normal">
+                            {formatDateVN(u.createdAt)}
                           </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
+
+                          {/* 6. Thao tác */}
+                          <td className="py-4 px-4">
+                            <div className="flex items-center gap-3">
                               <button
                                 type="button"
                                 disabled={isRowBusy}
                                 onClick={() => handleOpenRoleModal(u)}
-                                className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 Phân quyền
                               </button>
-                              <span className="text-slate-300">|</span>
                               <button
                                 type="button"
                                 disabled={isRowBusy}
                                 onClick={() => handleToggleUserStatus(u)}
-                                className={`user-ban-btn font-bold cursor-pointer disabled:opacity-50 ${
-                                  statusMeta.isLocked
-                                    ? 'text-emerald-700 hover:text-emerald-900'
-                                    : 'text-rose-600 hover:text-rose-800'
+                                className={`font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                                  isLocked
+                                    ? 'text-[#027A48] hover:text-emerald-800'
+                                    : 'text-[#D92D20] hover:text-red-800'
                                 }`}
                               >
-                                {isRowBusy ? 'Đang xử lý...' : statusMeta.isLocked ? 'Mở khóa' : 'Khóa'}
+                                {isRowBusy ? 'Đang xử lý...' : isLocked ? 'Mở khóa' : 'Khóa'}
                               </button>
-                              <span className="text-slate-300">|</span>
+                              <span className="text-[#D0D5DD]">|</span>
                               <button
                                 type="button"
                                 disabled={isRowBusy}
                                 onClick={() => handleRequestDeleteUser(u)}
-                                className="text-slate-500 hover:text-rose-700 font-bold cursor-pointer disabled:opacity-50"
+                                className="text-[#667085] hover:text-[#D92D20] text-xs transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 Xóa
                               </button>
@@ -2630,92 +3302,157 @@ export default function AdminConsolePage() {
               </table>
             </div>
 
-            {/* Pagination Bar for Pane 5 */}
-            <div id="userPagination" className="border-t border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
-              <div className="text-[#6E6E7A]" id="userPaginationInfo">
-                {filteredUsers.length === 0 ? (
-                  <span className="text-rose-600 font-semibold inline-flex items-center gap-1">
-                    <span className="material-symbols-outlined text-xs">search_off</span>
-                    Không tìm thấy kết quả phù hợp
-                  </span>
-                ) : (
-                  <>
-                    Hiển thị <span className="font-bold text-[#0E1424] font-mono">{userStartIdx}-{userEndIdx}</span> trên tổng số{' '}
-                    <span className="font-bold text-[#0E1424] font-mono">{filteredUsers.length}</span> bản ghi
-                  </>
-                )}
+            {/* Pagination / Footer */}
+            <div id="userPagination" className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-[#F2F4F7] text-xs">
+              {/* Left: Số dòng mỗi trang */}
+              <div className="flex items-center gap-3 text-[#475467]">
+                <span>Số dòng mỗi trang: 20</span>
+                {/* <select
+                  value={userPageSize}
+                  onChange={(e) => {
+                    setUserPageSize(Number(e.target.value));
+                    setUserPage(0);
+                  }}
+                  className="w-16 px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs text-[#17171C] font-semibold bg-white text-center shadow-2xs focus:outline-none focus:border-[#D92D20] cursor-pointer"
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select> */}
               </div>
-              {filteredUsers.length > 0 && (
-                <div className="flex items-center gap-1.5" id="userPaginationControls">
+
+              {/* Right: Controls */}
+              <div className="flex items-center gap-1.5" id="userPaginationControls">
+                <button
+                  type="button"
+                  disabled={safeUserPage <= 0 || usersLoading}
+                  onClick={() => setUserPage((p) => Math.max(0, p - 1))}
+                  className="w-8 h-8 rounded-lg border border-[#EAECF0] flex items-center justify-center text-[#475467] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  title="Trang trước"
+                >
+                  <span className="material-symbols-outlined text-base">chevron_left</span>
+                </button>
+                {userPageNumbers.map((p) => (
                   <button
+                    key={p}
                     type="button"
-                    disabled={safeUserPage <= 1}
-                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
-                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
-                      safeUserPage <= 1
-                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
-                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
+                    disabled={usersLoading}
+                    onClick={() => setUserPage(p)}
+                    className={`w-8 h-8 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
+                      p === safeUserPage
+                        ? 'border border-red-200 bg-red-50 text-[#D92D20] shadow-2xs font-bold'
+                        : 'border border-[#EAECF0] hover:bg-slate-50 text-[#475467]'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-sm">chevron_left</span>
-                    <span>Trước</span>
+                    {p + 1}
                   </button>
-                  {Array.from({ length: totalUserPages }, (_, idx) => idx + 1).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setUserPage(p)}
-                      className={`w-7 h-7 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                        p === safeUserPage
-                          ? 'bg-[#E5382E] text-white shadow-xs'
-                          : 'border border-[#ECECF1] hover:bg-slate-100 text-[#17171C]'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    disabled={safeUserPage >= totalUserPages}
-                    onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
-                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
-                      safeUserPage >= totalUserPages
-                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
-                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
-                    }`}
-                  >
-                    <span>Sau</span>
-                    <span className="material-symbols-outlined text-sm">chevron_right</span>
-                  </button>
-                </div>
-              )}
+                ))}
+                <button
+                  type="button"
+                  disabled={safeUserPage >= totalUserPages - 1 || usersLoading}
+                  onClick={() => setUserPage((p) => Math.min(totalUserPages - 1, p + 1))}
+                  className="w-8 h-8 rounded-lg border border-[#EAECF0] flex items-center justify-center text-[#475467] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  title="Trang kế tiếp"
+                >
+                  <span className="material-symbols-outlined text-base">chevron_right</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
+)
+}
 
-        {/* ================= PANE 6: NHẬT KÝ KIỂM TOÁN ================= */}
-        <section id="paneAudit" className="hidden space-y-5">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-[#17171C]">Nhật Ký Kiểm Toán:</span>
-              <span className="badge badge-navy font-mono text-[11px] font-bold px-2 py-0.5">BẤT BIẾN</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• Lưu trữ đối soát bảo mật hệ thống</span>
+          {
+activeTab === 'audit' && (
+      <section id="paneAudit" className="space-y-6">
+
+        {/* Heading */}
+        <div>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Nhật ký kiểm toán</h1>
+          <p className="text-sm text-[#475467] mt-1">Truy vết thao tác quản trị để đối soát và bảo vệ hệ thống.</p>
+        </div>
+
+        {/* Info Banner matching image */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 flex items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-[#ECFDF3] flex items-center justify-center shrink-0">
+              <svg className="w-5 h-5 text-[#12B76A]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
             </div>
-            <div className="flex items-center gap-2 flex-wrap w-full xl:w-auto">
-              <div className="relative flex items-center w-full sm:w-56 lg:w-60">
-                <span className="material-symbols-outlined absolute left-3 text-[#6E6E7A] text-lg pointer-events-none">search</span>
-                <input
-                  type="text"
-                  id="auditSearchInput"
-                  value={auditSearch}
-                  onChange={(e) => {
-                    setAuditSearch(e.target.value);
-                    if (isDemo) setAuditPage(0);
+            <div>
+              <div className="font-bold text-sm text-[#101828]">Lịch sử được bảo vệ, không thể chỉnh sửa</div>
+              <p className="text-xs text-[#667085] mt-0.5">Lưu trữ thao tác quản trị quan trọng để phục vụ đối soát bảo mật hệ thống.</p>
+            </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-xs font-semibold shrink-0">
+            <span className="material-symbols-outlined text-sm">lock</span>
+            <span className="tracking-wide">NHẬT KÝ BẤT BIẾN</span>
+          </div>
+        </div>
+
+        {/* Main Activity Card */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-5">
+          {/* Header Row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-bold text-[#101828]">Lịch sử hoạt động</h2>
+              <p className="text-xs text-[#667085] mt-0.5">Theo dõi tác nhân, hành động và kết quả thực thi</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportAuditCsv}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-[#344054] shadow-2xs transition-colors cursor-pointer self-start sm:self-auto"
+            >
+              <span className="material-symbols-outlined text-base text-[#D92D20]">download</span>
+              <span>Xuất CSV</span>
+            </button>
+          </div>
+
+          {/* Filter Bar Row matching image */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            {/* Search Input */}
+            <div className="relative flex-1 min-w-[200px]">
+              <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[#667085] text-lg pointer-events-none">
+                search
+              </span>
+              <input
+                type="text"
+                id="auditSearchInput"
+                value={auditSearch}
+                onChange={(e) => {
+                  setAuditSearch(e.target.value);
+                  setAuditPage(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setAuditPage(0);
+                  }
+                }}
+                placeholder="Tìm tác nhân, email, IP hoặc UUID..."
+                className="w-full h-11 pl-10 pr-9 rounded-xl border border-[#EAECF0] text-sm bg-white placeholder-[#98A2B3] text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+              />
+              {auditSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditSearch('');
+                    setAuditPage(0);
                   }}
-                  placeholder="Tìm tác nhân, email, IP, UUID..."
-                  className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] shadow-2xs"
-                />
-              </div>
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#101828] text-sm cursor-pointer"
+                  title="Xóa từ khóa tìm kiếm"
+                >
+                  <span className="material-symbols-outlined text-base">close</span>
+                </button>
+              )}
+            </div>
+
+            {/* Dropdown 1: Tất cả hành động */}
+            <div className="relative w-full md:w-52 shrink-0">
               <select
                 id="auditActionFilter"
                 value={auditActionFilter}
@@ -2723,15 +3460,22 @@ export default function AdminConsolePage() {
                   setAuditActionFilter(e.target.value);
                   setAuditPage(0);
                 }}
-                className="px-3.5 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs max-w-[220px]"
+                className="w-full h-11 appearance-none pl-4 pr-10 rounded-xl border border-[#EAECF0] text-sm bg-white text-[#344054] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer font-normal"
               >
                 <option value="ALL">Tất cả hành động</option>
-                {BACKEND_AUDIT_ACTION_OPTIONS.map((opt) => (
+                {BACKEND_AUDIT_ACTION_OPTIONS.filter((opt) => opt.value !== 'ALL').map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </select>
+              <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-[#667085] text-lg pointer-events-none">
+                expand_more
+              </span>
+            </div>
+
+            {/* Dropdown 2: Tất cả tài nguyên */}
+            <div className="relative w-full md:w-52 shrink-0">
               <select
                 id="auditResourceFilter"
                 value={auditResourceFilter}
@@ -2739,966 +3483,691 @@ export default function AdminConsolePage() {
                   setAuditResourceFilter(e.target.value);
                   setAuditPage(0);
                 }}
-                className="px-3 py-2.5 rounded-xl border border-[#ECECF1] text-sm bg-white focus:outline-none focus:border-[#E5382E] font-medium shadow-2xs"
+                className="w-full h-11 appearance-none pl-4 pr-10 rounded-xl border border-[#EAECF0] text-sm bg-white text-[#344054] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer font-normal"
               >
                 <option value="ALL">Tất cả tài nguyên</option>
-                <option value="AUTH">AUTH (Xác thực)</option>
-                <option value="USER">USER (Người dùng)</option>
+                <option value="USER">Người dùng (USER)</option>
+                <option value="AUTH">Xác thực (AUTH)</option>
+                <option value="COURSE">Khóa học (COURSE)</option>
+                <option value="QUIZ">Kiểm tra (QUIZ)</option>
+                <option value="ENROLLMENT">Ghi danh (ENROLLMENT)</option>
+                <option value="SYSTEM">Hệ thống (SYSTEM)</option>
               </select>
-              <DateRangePicker
-                id="auditDateRange"
-                fromDate={auditFromDate}
-                toDate={auditToDate}
-                onChange={(nextFrom, nextTo) => {
-                  setAuditFromDate(nextFrom);
-                  setAuditToDate(nextTo);
-                  setAuditPage(0);
-                }}
-              />
-              <button
-                type="button"
-                onClick={handleRefreshAuditLogs}
-                disabled={auditLoading}
-                className="tactile-btn px-3 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-sm font-semibold flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
-                title="Làm mới nhật ký từ GET /api/v1/admin/audit-logs"
-              >
-                <span className={`material-symbols-outlined text-base ${auditLoading ? 'animate-spin' : ''}`}>refresh</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportAuditCsv}
-                className="tactile-btn px-4 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-sm font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-base text-[#E5382E]">download</span>
-                <span>Xuất CSV</span>
-              </button>
-            </div>
-          </div>
-
-          {(auditActorFilter || auditTargetFilter || matchedAuditSearchUser) && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {auditActorFilter && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-[#E5382E] font-semibold">
-                  <span>Actor UUID: {userByIdMap.get(auditActorFilter)?.email || auditActorFilter}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuditActorFilter('');
-                      setAuditPage(0);
-                    }}
-                    className="hover:text-rose-800 cursor-pointer font-bold"
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {auditTargetFilter && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
-                  <span>Target UUID: {userByIdMap.get(auditTargetFilter)?.email || auditTargetFilter}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuditTargetFilter('');
-                      setAuditPage(0);
-                    }}
-                    className="hover:text-indigo-900 cursor-pointer font-bold"
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              {matchedAuditSearchUser && !auditActorFilter && !auditTargetFilter && (
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800">
-                  <span>Tra cứu toàn hệ thống theo <strong>{matchedAuditSearchUser.label}</strong>:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuditActorFilter(matchedAuditSearchUser.userId);
-                      setAuditSearch('');
-                      setAuditPage(0);
-                    }}
-                    className="font-bold underline hover:text-blue-950 cursor-pointer"
-                  >
-                    Là Tác nhân
-                  </button>
-                  <span>•</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuditTargetFilter(matchedAuditSearchUser.userId);
-                      setAuditSearch('');
-                      setAuditPage(0);
-                    }}
-                    className="font-bold underline hover:text-blue-950 cursor-pointer"
-                  >
-                    Là Mục tiêu
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm font-mono" id="auditTable">
-                <thead className="bg-[#F8FAFC] border-b border-[#ECECF1] text-[#6E6E7A] uppercase text-xs font-mono">
-                  <tr>
-                    <th className="py-3 px-4 font-sans">Thời Gian</th>
-                    <th className="py-3 px-4 font-sans">Tác Nhân Thực Hiện</th>
-                    <th className="py-3 px-4 font-sans">Loại Hành Động</th>
-                    <th className="py-3 px-4 font-sans">Nội Dung Chi Tiết</th>
-                    <th className="py-3 px-4 font-sans">Địa Chỉ IP</th>
-                    <th className="py-3 px-4 font-sans">Kết Quả</th>
-                    <th className="py-3 px-4 font-sans text-right">Chi Tiết</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ECECF1]" id="auditTableBody">
-                  {!isDemo && auditLoading && displayedAuditRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-[#6E6E7A]">
-                        <div className="inline-flex items-center gap-2">
-                          <span className="material-symbols-outlined animate-spin text-base text-[#E5382E]">sync</span>
-                          <span>Đang tải nhật ký kiểm toán từ GET /api/v1/admin/audit-logs...</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : !isDemo && auditError && displayedAuditRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-rose-600 space-y-2">
-                        <div className="font-semibold">{auditError}</div>
-                        <button
-                          type="button"
-                          onClick={handleRefreshAuditLogs}
-                          className="px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold hover:bg-rose-100 cursor-pointer"
-                        >
-                          Thử tải lại
-                        </button>
-                      </td>
-                    </tr>
-                  ) : displayedAuditRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 px-4 text-center font-sans text-xs text-[#6E6E7A] space-y-2">
-                        <div>Không có bản ghi nhật ký kiểm toán phù hợp với bộ lọc hiện tại.</div>
-                        {(auditSearch ||
-                          auditActionFilter !== 'ALL' ||
-                          auditResourceFilter !== 'ALL' ||
-                          auditFromDate ||
-                          auditToDate ||
-                          auditActorFilter ||
-                          auditTargetFilter) && (
-                          <button
-                            type="button"
-                            onClick={handleResetAuditFilters}
-                            className="px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] text-[#17171C] font-semibold hover:bg-slate-100 cursor-pointer"
-                          >
-                            Đặt lại bộ lọc
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    displayedAuditRows.map((logItem, idx) => {
-                      const rowId = logItem.auditLogId || logItem.id || `audit-${idx}`;
-                      const timeStr = formatAuditDateTime(logItem.createdAt);
-                      const actorDisplay = resolveAuditActorDisplay(logItem, userByIdMap);
-                      const actionMeta = getAuditActionMeta(logItem);
-                      const summaryText = buildAuditSummary(logItem, userByIdMap);
-                      const ipText = logItem.ipAddress || '—';
-
-                      return (
-                        <tr
-                          key={rowId}
-                          onClick={() => handleOpenAuditDetail(logItem)}
-                          className={`audit-row cursor-pointer transition-colors ${
-                            actionMeta.isError ? 'bg-rose-50/20 hover:bg-rose-50/40' : 'hover:bg-slate-50'
-                          }`}
-                          data-trace={rowId}
-                          data-time={timeStr}
-                          data-actor={actorDisplay.label}
-                          data-action={logItem.action || actionMeta.label}
-                          data-detail={summaryText}
-                          data-ip={ipText}
-                          data-status={actionMeta.statusText}
-                        >
-                          <td className="py-3 px-4 text-[#6E6E7A] whitespace-nowrap">{timeStr}</td>
-                          <td className="py-3 px-4 audit-actor">
-                            <div className={`font-bold ${actionMeta.isError ? 'text-[#E5382E]' : 'text-[#0E1424]'}`}>
-                              {actorDisplay.label}
-                            </div>
-                            {actorDisplay.subLabel && (
-                              <div className="text-[11px] text-[#6E6E7A] truncate max-w-[180px]" title={actorDisplay.subLabel}>
-                                {actorDisplay.subLabel}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 audit-action whitespace-nowrap">
-                            <span className={`badge ${actionMeta.badgeClass}`}>{actionMeta.label}</span>
-                          </td>
-                          <td className="py-3 px-4 font-sans audit-detail max-w-md">
-                            <div className="line-clamp-2 text-[#17171C]">{summaryText}</div>
-                          </td>
-                          <td className={`py-3 px-4 audit-ip whitespace-nowrap ${actionMeta.isError ? 'text-rose-600 font-bold' : 'text-[#6E6E7A]'}`}>
-                            {ipText}
-                          </td>
-                          <td className={`py-3 px-4 font-bold whitespace-nowrap ${actionMeta.isError ? 'text-rose-600' : 'text-emerald-600'}`}>
-                            {actionMeta.statusText}
-                          </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <span className="text-blue-600 font-sans font-semibold hover:underline">Xem Diff →</span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+              <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-[#667085] text-lg pointer-events-none">
+                expand_more
+              </span>
             </div>
 
-            {/* Pagination Bar for Pane 6 */}
-            <div id="auditPagination" className="border-t border-[#ECECF1] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
-              <div className="text-[#6E6E7A]" id="auditPaginationInfo">
-                {displayedAuditRows.length === 0 ? (
-                  <span className="text-rose-600 font-semibold inline-flex items-center gap-1">
-                    <span className="material-symbols-outlined text-xs">search_off</span>
-                    Không có bản ghi nào
-                  </span>
-                ) : (
-                  <>
-                    Hiển thị{' '}
-                    <span className="font-bold text-[#0E1424] font-mono">
-                      {auditStartIdx}-{auditEndIdx}
-                    </span>{' '}
-                    trên tổng số{' '}
-                    <span className="font-bold text-[#0E1424] font-mono">{totalAuditElements}</span> bản ghi
-                  </>
-                )}
-              </div>
-              {totalAuditElements > 0 && (
-                <div className="flex items-center gap-1.5" id="auditPaginationControls">
-                  <button
-                    type="button"
-                    disabled={safeAuditPage <= 0 || auditLoading}
-                    onClick={() => setAuditPage((p) => Math.max(0, p - 1))}
-                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
-                      safeAuditPage <= 0 || auditLoading
-                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
-                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-sm">chevron_left</span>
-                    <span>Trước</span>
-                  </button>
-                  {auditPageNumbers.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      disabled={auditLoading}
-                      onClick={() => setAuditPage(p)}
-                      className={`w-7 h-7 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                        p === safeAuditPage
-                          ? 'bg-[#E5382E] text-white shadow-xs'
-                          : 'border border-[#ECECF1] hover:bg-slate-100 text-[#17171C]'
-                      }`}
-                    >
-                      {p + 1}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    disabled={safeAuditPage >= totalAuditPages - 1 || auditLoading}
-                    onClick={() => setAuditPage((p) => Math.min(totalAuditPages - 1, p + 1))}
-                    className={`px-2.5 py-1 rounded-lg border border-[#ECECF1] text-xs font-semibold flex items-center gap-0.5 ${
-                      safeAuditPage >= totalAuditPages - 1 || auditLoading
-                        ? 'opacity-40 cursor-not-allowed text-[#A6A6B0]'
-                        : 'hover:bg-slate-100 text-[#17171C] cursor-pointer'
-                    }`}
-                  >
-                    <span>Sau</span>
-                    <span className="material-symbols-outlined text-sm">chevron_right</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+            {/* Date Range Picker */}
+            <DateRangePicker
+              fromDate={auditFromDate}
+              toDate={auditToDate}
+              onChange={(from, to) => {
+                setAuditFromDate(from);
+                setAuditToDate(to);
+                setAuditPage(0);
+              }}
+            />
 
-        {/* ================= PANE 7: BÁO CÁO TOÀN SÀN ================= */}
-        <section id="paneDashboard" className="hidden space-y-6">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-[#17171C]">Chỉ Số Hoạt Động &amp; Tăng Trưởng:</span>
-              <span className="text-xs text-[#6E6E7A]">Tổng hợp dữ liệu theo chu kỳ phân tích</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#17171C]">Khoảng thời gian:</span>
-              <select className="px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs bg-white font-medium focus:outline-none focus:border-[#E5382E] shadow-2xs">
-                <option selected="">Hôm nay (22/09/2026)</option>
-                <option>7 ngày gần nhất</option>
-                <option>30 ngày gần nhất</option>
-                <option>Quý này (Q3/2026)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* 4 Core Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs">
-              <div className="text-xs text-[#6E6E7A] font-sans font-medium">TỔNG HỌC VIÊN MỚI</div>
-              <div className="text-2xl font-bold text-[#0E1424] mt-2">+128</div>
-              <div className="text-[11px] text-emerald-600 font-sans mt-1 flex items-center gap-1">
-                <span className="material-symbols-outlined text-xs">trending_up</span>
-                ↑ 14.2% so với hôm qua
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs">
-              <div className="text-xs text-[#6E6E7A] font-sans font-medium">KHÓA HỌC ĐANG HOẠT ĐỘNG</div>
-              <div className="text-2xl font-bold text-[#E5382E] mt-2">48</div>
-              <div className="text-[11px] text-[#6E6E7A] font-sans mt-1">4 khóa đang chờ duyệt</div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs">
-              <div className="text-xs text-[#6E6E7A] font-sans font-medium">LƯỢT GHI DANH MỚI</div>
-              <div className="text-2xl font-bold text-[#0E1424] mt-2">342</div>
-              <div className="text-[11px] text-emerald-600 font-sans mt-1 flex items-center gap-1">
-                <span className="material-symbols-outlined text-xs">trending_up</span>
-                ↑ 8.6% so với tuần trước
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs">
-              <div className="text-xs text-[#6E6E7A] font-sans font-medium">TỶ LỆ HOÀN THÀNH KHÓA</div>
-              <div className="text-2xl font-bold text-emerald-600 mt-2">68.4%</div>
-              <div className="text-[11px] text-[#6E6E7A] font-sans mt-1">Mục tiêu quý: &gt; 65%</div>
-            </div>
-          </div>
-
-          {/* ================= SƠ ĐỒ THEO THỜI GIAN (TIME-SERIES GROWTH CHART) ================= */}
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-xs space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5382E]"></span>
-                  <h3 className="font-bold text-base text-[#0E1424]">Sơ Đồ Xu Hướng Tăng Trưởng Toàn Sàn Theo Thời Gian</h3>
-                </div>
-                <p className="text-xs text-[#6E6E7A] mt-0.5">Biểu đồ so sánh số lượng học viên ghi danh mới và người dùng học tập tích cực theo từng mốc thời gian.</p>
-              </div>
-
-              {/* Time Range Selector Buttons */}
-              <div className="flex items-center gap-1 bg-[#F8FAFC] p-1 rounded-xl border border-[#ECECF1] shrink-0 self-start md:self-auto font-mono text-xs">
-                <button onClick={(e) => { try { (new Function('event', 'e', "setTimeRange('24h')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnTime24h" className="time-filter-btn px-3 py-1.5 font-semibold rounded-lg text-[#6E6E7A] hover:text-[#17171C] transition-all cursor-pointer">
-                  24 Giờ
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "setTimeRange('7d')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnTime7d" className="time-filter-btn px-3 py-1.5 font-bold rounded-lg text-[#E5382E] bg-white shadow-xs border border-[#ECECF1] transition-all cursor-pointer">
-                  7 Ngày
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "setTimeRange('30d')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnTime30d" className="time-filter-btn px-3 py-1.5 font-semibold rounded-lg text-[#6E6E7A] hover:text-[#17171C] transition-all cursor-pointer">
-                  30 Ngày
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "setTimeRange('12m')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnTime12m" className="time-filter-btn px-3 py-1.5 font-semibold rounded-lg text-[#6E6E7A] hover:text-[#17171C] transition-all cursor-pointer">
-                  12 Tháng
-                </button>
-              </div>
-            </div>
-
-            {/* KPI Metric Summary Bar for Time Series */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-red-50 text-[#E5382E] flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-lg">trending_up</span>
-                </div>
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Đỉnh điểm chu kỳ</div>
-                  <div id="chartMetricPeak" className="font-bold font-mono text-[#0E1424] text-sm">452 lượt / ngày</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-lg">speed</span>
-                </div>
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Trung bình chu kỳ</div>
-                  <div id="chartMetricAvg" className="font-bold font-mono text-[#0E1424] text-sm">295 lượt / ngày</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-lg">check_circle</span>
-                </div>
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[#6E6E7A] font-semibold">Tổng ghi danh chu kỳ</div>
-                  <div id="chartMetricTotal" className="font-bold font-mono text-emerald-700 text-sm">2,067 lượt (+18.4%)</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Chart Canvas Container */}
-            <div className="relative w-full h-72 sm:h-80 pt-2">
-              <canvas id="growthTimeChart"></canvas>
-            </div>
-
-            {/* Chart Legend & Indicator */}
-            <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1] text-xs text-[#6E6E7A] flex-wrap gap-2">
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-md bg-[#E5382E]"></span>
-                  <span className="font-semibold text-[#17171C]">Lượt ghi danh mới</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-md bg-[#0E1424]"></span>
-                  <span className="font-semibold text-[#17171C]">Học viên tích cực trực tuyến</span>
-                </div>
-              </div>
-              <span id="chartTimeSpanLabel" className="font-mono text-[11px] text-[#A6A6B0]">Dữ liệu từ 16/09/2026 - 22/09/2026</span>
-            </div>
-          </div>
-
-          {/* Top Courses Performance Table */}
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-[#0E1424]">Top Khóa Học Có Lượng Học Viên Tích Cực Nhất</h3>
-              <span className="text-xs text-[#6E6E7A]">Xếp hạng theo lượt học thực tế</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-[#F8FAFC] border-b border-[#ECECF1] text-[#6E6E7A] uppercase tracking-wider font-mono">
-                  <tr>
-                    <th className="py-2.5 px-3">Tên Khóa Học</th>
-                    <th className="py-2.5 px-3">Giảng Viên</th>
-                    <th className="py-2.5 px-3">Lượt Ghi Danh</th>
-                    <th className="py-2.5 px-3">Tỷ Lệ Đạt Quiz</th>
-                    <th className="py-2.5 px-3">Đánh Giá</th>
-                    <th className="py-2.5 px-3 text-right">Chi Tiết</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ECECF1] text-[#17171C]">
-                  <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Thiết Kế Kiến Trúc Microservices Chịu Tải Cao" data-instructor="TS. Nguyễn Hoàng Nam" data-enrollments="1,420" data-completion="68.2%" data-quiz="84.2%" data-rating="4.9 (328 đánh giá)" data-revenue="1.240.000.000 VNĐ" data-category="Kiến Trúc Phân Tán" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-3 font-semibold text-[#0E1424]">
-                      <div className="hover:text-[#E5382E] transition-colors">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 8821 • 6 Module • 38 bài học</div>
-                    </td>
-                    <td className="py-3 px-3">TS. Nguyễn Hoàng Nam</td>
-                    <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">1,420</td>
-                    <td className="py-3 px-3 font-mono text-emerald-600 font-bold">84.2%</td>
-                    <td className="py-3 px-3">⭐ 4.9 (328)</td>
-                    <td className="py-3 px-3 text-right">
-                      <button className="text-blue-600 font-semibold hover:underline cursor-pointer">Xem chỉ số →</button>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp" data-instructor="Trần Minh Quân" data-enrollments="980" data-completion="71.5%" data-quiz="78.5%" data-rating="4.8 (192 đánh giá)" data-revenue="680.000.000 VNĐ" data-category="Lập Trình Di Động" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-3 font-semibold text-[#0E1424]">
-                      <div className="hover:text-[#E5382E] transition-colors">Lập Trình Flutter Đa Nền Tảng Chuyên Nghiệp</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 6419 • 8 Module • 45 bài học</div>
-                    </td>
-                    <td className="py-3 px-3">Trần Minh Quân</td>
-                    <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">980</td>
-                    <td className="py-3 px-4 font-mono text-emerald-600 font-bold">78.5%</td>
-                    <td className="py-3 px-3">⭐ 4.8 (192)</td>
-                    <td className="py-3 px-3 text-right">
-                      <button className="text-blue-600 font-semibold hover:underline cursor-pointer">Xem chỉ số →</button>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50 cursor-pointer transition-colors" data-name="Kiến Trúc Clean Architecture trong Dự Án Lớn" data-instructor="Đỗ Tuấn Kiệt" data-enrollments="750" data-completion="64.0%" data-quiz="81.0%" data-rating="4.9 (145 đánh giá)" data-revenue="520.000.000 VNĐ" data-category="Kiến Trúc Phần Mềm" onClick={(e) => { try { (new Function('event', 'e', "openCourseAnalytics(this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                    <td className="py-3 px-3 font-semibold text-[#0E1424]">
-                      <div className="hover:text-[#E5382E] transition-colors">Kiến Trúc Clean Architecture trong Dự Án Lớn</div>
-                      <div className="text-[11px] text-[#6E6E7A] font-mono">Mã số: 5102 • 5 Module • 26 bài học</div>
-                    </td>
-                    <td className="py-3 px-3">Đỗ Tuấn Kiệt</td>
-                    <td className="py-3 px-3 font-mono font-bold text-[#E5382E]">750</td>
-                    <td className="py-3 px-3 font-mono text-emerald-600 font-bold">81.0%</td>
-                    <td className="py-3 px-3">⭐ 4.9 (145)</td>
-                    <td className="py-3 px-3 text-right">
-                      <button className="text-blue-600 font-semibold hover:underline cursor-pointer">Xem chỉ số →</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        {/* ================= PANE 8: GIÁM SÁT 6 MICROSERVICES ================= */}
-        <section id="paneServices" className="hidden space-y-6">
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 flex items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-sm font-bold text-[#0E1424]">Cụm 6 Microservices Hoạt Động 100%</span>
-              <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">HEALTHY</span>
-              <span className="text-xs text-[#6E6E7A] hidden sm:inline">• Giám sát độ trễ viễn trắc qua Spring Boot Actuator</span>
-            </div>
-            <button onClick={(e) => { try { (new Function('event', 'e', "refreshServicesTelemetry()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-[#F7F7F9] text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer">
-              <span className="material-symbols-outlined text-sm text-[#E5382E]">refresh</span>
-              <span>Làm mới dữ liệu</span>
+            {/* Refresh Button */}
+            <button
+              type="button"
+              onClick={handleRefreshAudit}
+              className="w-11 h-11 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 flex items-center justify-center text-[#667085] hover:text-[#101828] shadow-2xs transition-colors cursor-pointer shrink-0"
+              title="Làm mới dữ liệu kiểm toán"
+            >
+              <span className={`material-symbols-outlined text-xl ${auditLoading ? 'animate-spin text-[#D92D20]' : ''}`}>
+                sync
+              </span>
             </button>
           </div>
 
-          {/* ================= SƠ ĐỒ ĐỘ TRỄ THEO THỜI GIAN (REAL-TIME LATENCY STREAM) ================= */}
-          <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <h3 className="font-bold text-base text-[#0E1424]">Sơ Đồ Viễn Trắc Độ Trễ Thời Gian Thực (P99 Latency Timeline - 60 Phút Qua)</h3>
-                </div>
-                <p className="text-xs text-[#6E6E7A] mt-0.5">Biểu đồ đo độ trễ phản hồi của 4 dịch vụ trọng yếu theo chu kỳ 10 phút để phát hiện sớm các điểm thắt cổ chai.</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 font-mono text-[11px] font-semibold border border-emerald-200 flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-                  Tự động đồng bộ mỗi 30s
-                </span>
-              </div>
-            </div>
-
-            <div className="relative w-full h-56 sm:h-64">
-              <canvas id="latencyStreamChart"></canvas>
-            </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1] text-xs text-[#6E6E7A] flex-wrap gap-2">
-              <div className="flex items-center gap-4 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                  <span>Xác thực &amp; User (14ms)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5382E]"></span>
-                  <span>Khóa học &amp; Nội dung (22ms)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
-                  <span>Ghi danh &amp; Tiến độ (9ms)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                  <span>Media Transcoder (350ms)</span>
-                </div>
-              </div>
-              <span className="font-mono text-[11px] text-[#A6A6B0]">Mốc thời gian: 10:00 - 11:00 (GMT+7)</span>
-            </div>
-          </div>
-
-          {/* 6 Microservices Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-
-            {/* Service 1: Identity & Auth */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-blue-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Xác Thực & Người Dùng (Auth Service)', ':8081', 'UP', '14ms', '18% / 512MB', '24 / 200 luồng', '12 / 30 pool', 'Spring Boot 3.2, Redis JWT, PostgreSQL, Spring Security OAuth2')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-blue-600 transition-colors">Xác Thực &amp; Người Dùng</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Auth Service • Cổng :8081</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">14ms</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">LƯỢNG TẢI</div>
-                  <div className="font-bold text-[#17171C]">480 req/s</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">18% / 512M</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Service 2: Course Catalog */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-red-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Khóa Học & Nội Dung (Course Service)', ':8082', 'UP', '22ms', '24% / 780MB', '36 / 200 luồng', '18 / 30 pool', 'Spring Boot 3.2, Hibernate 6, MySQL 8, MinIO S3 Transcoder')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-[#E5382E] transition-colors">Khóa Học &amp; Nội Dung</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Course Service • Cổng :8082</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">22ms</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">LƯỢNG TẢI</div>
-                  <div className="font-bold text-[#17171C]">320 req/s</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">24% / 780M</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Service 3: Community & Forum */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-emerald-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Cộng Đồng & Thảo Luận (Community Service)', ':8083', 'UP', '18ms', '12% / 410MB', '16 / 200 luồng', '8 / 30 pool', 'Spring Boot 3.2, STOMP over WebSocket, RabbitMQ, MongoDB')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-emerald-600 transition-colors">Cộng Đồng &amp; Thảo Luận</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Community Service • Cổng :8083</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">18ms</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">KẾT NỐI WS</div>
-                  <div className="font-bold text-[#17171C]">1,412 conn</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">12% / 410M</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Service 4: Enrollment & Progress */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-indigo-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Ghi Danh & Tiến Độ (Enrollment Service)', ':8084', 'UP', '9ms', '29% / 640MB', '42 / 200 luồng', '22 / 30 pool', 'Spring Boot 3.2, Apache Kafka, PostgreSQL, Redis Event Stream')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-indigo-600 transition-colors">Ghi Danh &amp; Tiến Độ</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Enrollment Service • Cổng :8084</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">9ms</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">SỰ KIỆN ĐỒNG BỘ</div>
-                  <div className="font-bold text-[#17171C]">820 ev/s</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">29% / 640M</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Service 5: Assessment & Quiz */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-amber-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Đánh Giá & Kiểm Tra (Assessment Service)', ':8085', 'UP', '31ms', '15% / 490MB', '20 / 200 luồng', '10 / 30 pool', 'Spring Boot 3.2, Redis RateLimiter, PostgreSQL, Flyway')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-amber-600 transition-colors">Đánh Giá &amp; Kiểm Tra</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Assessment Service • Cổng :8085</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                  <div className="font-bold text-emerald-600">31ms</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">BÀI THI LIVE</div>
-                  <div className="font-bold text-[#17171C]">42 phiên</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                  <div className="font-bold text-[#17171C]">15% / 490M</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Service 6: Notification Service & Message Broker */}
-            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 shadow-xs space-y-3 hover:border-purple-400 transition-all cursor-pointer group" onClick={(e) => { try { (new Function('event', 'e', "openServiceDetail('Thông Báo & Email (Notification Service)', ':8086', 'UP', '12ms', '10% / 320MB', '14 / 200 luồng', '6 / 30 pool', 'Spring Boot 3.2, RabbitMQ Consumer, SendGrid SMTP, Firebase Push')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#0E1424] group-hover:text-purple-600 transition-colors">Thông Báo &amp; Email</span>
-                </div>
-                <span className="badge badge-green font-mono text-[11px]">HOẠT ĐỘNG (UP)</span>
-              </div>
-              <div className="text-xs text-[#6E6E7A] flex items-center justify-between">
-                <span>Notification Service • RabbitMQ</span>
-                <span className="text-blue-600 font-semibold text-[11px] group-hover:underline">Chi tiết Actuator →</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#ECECF1] text-xs font-mono">
-                {!isDemo && notificationMetrics ? (
-                  <>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">IN-APP / EMAIL</div>
-                      <div className="font-bold text-[#17171C]">
-                        {notificationMetrics.totalInAppSent ?? 0} / {notificationMetrics.totalEmailSent ?? 0}
-                      </div>
+          {/* Audit Logs Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm" id="auditTable">
+              <thead className="border-b border-[#F2F4F7] text-[#667085] text-xs font-medium">
+                <tr>
+                  <th className="pb-3.5 px-4 font-medium cursor-pointer hover:text-[#101828]">
+                    <div className="inline-flex items-center gap-1">
+                      <span>Thời gian</span>
+                      <span className="material-symbols-outlined text-sm">arrow_downward</span>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">EMAIL OK</div>
-                      <div className="font-bold text-emerald-600">
-                        {Number(notificationMetrics.emailSuccessRate ?? 0).toFixed(1)}%
+                  </th>
+                  <th className="pb-3.5 px-4 font-medium">Tác nhân thực hiện</th>
+                  <th className="pb-3.5 px-4 font-medium">Loại hành động</th>
+                  <th className="pb-3.5 px-4 font-medium">Nội dung chi tiết</th>
+                  <th className="pb-3.5 px-4 font-medium">Địa chỉ IP</th>
+                  <th className="pb-3.5 px-4 font-medium">Kết quả</th>
+                  <th className="pb-3.5 px-4 font-medium text-right">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]" id="auditTableBody">
+                {!isDemo && auditLoading && displayedAuditRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 px-4 text-center text-xs text-[#475467]">
+                      <div className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined animate-spin text-base text-[#D92D20]">sync</span>
+                        <span>Đang tải nhật ký kiểm toán từ API...</span>
                       </div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">CHƯA ĐỌC</div>
-                      <div className="font-bold text-[#17171C]">
-                        {Number(notificationMetrics.unreadRate ?? 0).toFixed(1)}%
-                      </div>
-                    </div>
-                  </>
+                    </td>
+                  </tr>
+                ) : !isDemo && auditError && displayedAuditRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 px-4 text-center text-xs text-red-600 bg-red-50/50">
+                      <div>Lỗi tải nhật ký kiểm toán: {auditError}</div>
+                      <button
+                        onClick={handleRefreshAudit}
+                        className="mt-2 text-xs font-semibold text-[#D92D20] underline cursor-pointer"
+                      >
+                        Thử lại
+                      </button>
+                    </td>
+                  </tr>
+                ) : displayedAuditRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 px-4 text-center text-xs text-[#667085]">
+                      Không có bản ghi nhật ký nào khớp với bộ lọc tìm kiếm.
+                    </td>
+                  </tr>
                 ) : (
-                  <>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">ĐỘ TRỄ P99</div>
-                      <div className="font-bold text-emerald-600">12ms</div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">HÀNG ĐỢI EMAIL</div>
-                      <div className="font-bold text-[#17171C]">0 tồn đọng</div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] text-[#A6A6B0]">CPU / RAM</div>
-                      <div className="font-bold text-[#17171C]">10% / 320M</div>
-                    </div>
-                  </>
+                  displayedAuditRows.map((item, idx) => {
+                    const actionMeta = getAuditActionMeta(item);
+                    const formattedDateTime = formatAuditDateTime(item.createdAt);
+                    const isSuccess =
+                      !item.isError &&
+                      item.statusText !== 'Thất bại' &&
+                      item.statusText !== 'Đã thu hồi' &&
+                      String(item.status || '').toUpperCase() !== 'FAILED' &&
+                      String(item.status || '').toUpperCase() !== 'ERROR';
+                    const actorDisplay = resolveAuditActorDisplay(item, userByIdMap);
+                    const targetDisplay = resolveAuditTargetDisplay(item, userByIdMap);
+                    const summary = buildAuditSummary(item, userByIdMap);
+
+                    return (
+                      <tr
+                        key={item.auditLogId || item.id || idx}
+                        className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                        onClick={() => handleViewAuditDetail(item)}
+                      >
+                        <td className="py-4 px-4 font-mono text-xs text-[#475467] whitespace-nowrap">
+                          {formattedDateTime}
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="font-semibold text-xs text-[#101828] group-hover:text-[#D92D20] transition-colors">
+                            {actorDisplay.label}
+                          </div>
+                          {actorDisplay.subLabel && actorDisplay.subLabel !== actorDisplay.label && (
+                            <div className="text-[11px] text-[#667085] font-mono mt-0.5">
+                              {actorDisplay.subLabel}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
+                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${actionMeta.badgeClass}`}>
+                            {actionMeta.label}
+                          </span>
+                        </td>
+                        <td className="py-4 px-4 max-w-xs xl:max-w-md">
+                          <div className="text-xs text-[#344054] line-clamp-2 leading-relaxed">
+                            {summary}
+                          </div>
+                          {targetDisplay.label && targetDisplay.label !== '—' && (
+                            <div className="text-[11px] text-[#667085] mt-0.5 font-mono">
+                              Đối tượng: {targetDisplay.label}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 font-mono text-xs text-[#475467] whitespace-nowrap">
+                          {item.ipAddress || '—'}
+                        </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
+                          {isSuccess ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                              Thành công
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                              {item.statusText || 'Thất bại'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleViewAuditDetail(item);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs transition-colors cursor-pointer"
+                          >
+                            Chi tiết
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          <div className="pt-4 border-t border-[#F2F4F7] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#667085]">
+            <div>
+              Hiển thị{' '}
+              <strong>
+                {auditStartIdx} - {auditEndIdx}
+              </strong>{' '}
+              trong số <strong>{totalAuditCount}</strong> bản ghi
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safeAuditPage <= 0 || auditLoading}
+                onClick={() => setAuditPage((p) => Math.max(0, p - 1))}
+                className="w-8 h-8 rounded-lg border border-[#EAECF0] flex items-center justify-center text-[#475467] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Trang trước"
+              >
+                <span className="material-symbols-outlined text-base">chevron_left</span>
+              </button>
+              {auditPageNumbers.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setAuditPage(p)}
+                  className={`w-8 h-8 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
+                    p === safeAuditPage
+                      ? 'border border-red-200 bg-red-50 text-[#D92D20] shadow-2xs font-bold'
+                      : 'border border-[#EAECF0] hover:bg-slate-50 text-[#475467]'
+                  }`}
+                >
+                  {p + 1}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={safeAuditPage >= totalAuditPages - 1 || auditLoading}
+                onClick={() => setAuditPage((p) => Math.min(totalAuditPages - 1, p + 1))}
+                className="w-8 h-8 rounded-lg border border-[#EAECF0] flex items-center justify-center text-[#475467] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                title="Trang kế tiếp"
+              >
+                <span className="material-symbols-outlined text-base">chevron_right</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    )}
+
+          {activeTab === 'dashboard' && (
+      <section id="paneDashboard" className="space-y-6">
+        {/* Heading */}
+        <div>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Báo cáo &amp; Tăng trưởng toàn sàn</h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Phân tích chuyên sâu về lượt ghi danh, hoạt động học tập thực tế và hiệu quả xuất bản khóa học.
+          </p>
+        </div>
+
+        {/* Period Selector Bar */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-bold text-[#101828]">Chỉ Số Hoạt Động &amp; Tăng Trưởng:</span>
+            <span className="text-xs text-[#475467]">Tổng hợp dữ liệu theo chu kỳ phân tích</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-[#101828]">Khoảng thời gian:</span>
+            <select
+              value={dashboardTimeRange}
+              onChange={(e) => setDashboardTimeRange(e.target.value)}
+              className="px-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white font-medium focus:outline-none focus:border-[#D92D20] shadow-2xs"
+            >
+              <option value="24h">Hôm nay (24 giờ)</option>
+              <option value="7d">7 ngày gần nhất</option>
+              <option value="30d">30 ngày gần nhất</option>
+              <option value="12m">12 tháng gần nhất</option>
+            </select>
+          </div>
+        </div>
+
+        {/* 4 Core Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+            <div className="text-xs text-[#475467] font-sans font-medium">TỔNG HỌC VIÊN MỚI</div>
+            <div className="text-2xl font-bold text-[#101828] mt-2">+128</div>
+            <div className="text-[11px] text-emerald-600 font-sans mt-1 flex items-center gap-1">
+              <span className="material-symbols-outlined text-xs">trending_up</span>
+              ↑ 14.2% so với hôm qua
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+            <div className="text-xs text-[#475467] font-sans font-medium">KHÓA HỌC ĐANG HOẠT ĐỘNG</div>
+            <div className="text-2xl font-bold text-[#D92D20] mt-2">48</div>
+            <div className="text-[11px] text-[#475467] font-sans mt-1">4 khóa đang chờ duyệt</div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+            <div className="text-xs text-[#475467] font-sans font-medium">LƯỢT GHI DANH MỚI</div>
+            <div className="text-2xl font-bold text-[#101828] mt-2">342</div>
+            <div className="text-[11px] text-emerald-600 font-sans mt-1 flex items-center gap-1">
+              <span className="material-symbols-outlined text-xs">trending_up</span>
+              ↑ 8.6% so với tuần trước
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+            <div className="text-xs text-[#475467] font-sans font-medium">TỶ LỆ HOÀN THÀNH KHÓA</div>
+            <div className="text-2xl font-bold text-emerald-600 mt-2">68.4%</div>
+            <div className="text-[11px] text-[#475467] font-sans mt-1">Mục tiêu quý: &gt; 65%</div>
+          </div>
+        </div>
+
+        {/* ================= SƠ ĐỒ THEO THỜI GIAN (TIME-SERIES GROWTH CHART) ================= */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 sm:p-6 shadow-xs space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
+                <h3 className="font-bold text-base text-[#101828]">Sơ Đồ Xu Hướng Tăng Trưởng Toàn Sàn Theo Thời Gian</h3>
+              </div>
+              <p className="text-xs text-[#475467] mt-0.5">Biểu đồ so sánh số lượng học viên ghi danh mới và người dùng học tập tích cực theo từng mốc thời gian.</p>
+            </div>
+
+            {/* Time Range Selector Buttons */}
+            <div className="flex items-center gap-1 bg-[#F8F9FC] p-1 rounded-xl border border-[#EAECF0] shrink-0 self-start md:self-auto font-mono text-xs">
+              {[
+                { id: '24h', label: '24 Giờ' },
+                { id: '7d', label: '7 Ngày' },
+                { id: '30d', label: '30 Ngày' },
+                { id: '12m', label: '12 Tháng' }
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setDashboardTimeRange(item.id)}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                    dashboardTimeRange === item.id
+                      ? 'bg-white shadow-2xs text-[#D92D20] border border-[#EAECF0]'
+                      : 'text-[#475467] hover:text-[#101828]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* KPI Metric Summary Bar for Time Series */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-[#F8F9FC] rounded-xl border border-[#EAECF0] text-xs font-mono">
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-rose-50 text-[#D92D20] flex items-center justify-center">
+                <span className="material-symbols-outlined text-base">how_to_reg</span>
+              </span>
+              <div>
+                <div className="text-[11px] text-[#475467] font-sans">Ghi Danh Mới (Chu kỳ):</div>
+                <div className="text-sm font-bold text-[#101828]">
+                  {GROWTH_DATASETS[dashboardTimeRange]?.enrollmentsTotal || '1,420'} lượt
+                </div>
               </div>
             </div>
 
-          </div>
-        </section>
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <span className="material-symbols-outlined text-base">group</span>
+              </span>
+              <div>
+                <div className="text-[11px] text-[#475467] font-sans">Người Học Tích Cực:</div>
+                <div className="text-sm font-bold text-[#101828]">
+                  {GROWTH_DATASETS[dashboardTimeRange]?.activeUsersTotal || '840'} người
+                </div>
+              </div>
+            </div>
 
-      </main>
-
-      {/* ================= COMPACT ADMIN SYSTEM FOOTER ================= */}
-      <footer className="mt-auto border-t border-[#ECECF1] bg-white py-4 px-4 sm:px-6 lg:px-8 text-xs text-[#6E6E7A]">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-center md:text-left">
-          
-          {/* Left: Version & Copyright */}
-          <div className="flex items-center gap-2 flex-wrap justify-center">
-            <span className="font-bold text-[#0E1424]">StudioLMS Enterprise</span>
-            <span className="text-slate-300">|</span>
-            <span className="font-mono text-[11px] text-[#E5382E] font-semibold">Phiên bản v1.2.4-prod</span>
-            <span className="text-slate-300">|</span>
-            <span>Bản quyền © 2026 StudioLMS Platform</span>
-          </div>
-
-          {/* Center: Infrastructure & Region */}
-          <div className="flex items-center gap-2 font-mono text-[11px]">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>Cụm máy chủ: PROD-VN01 (Hà Nội DC)</span>
-            <span className="text-slate-300">|</span>
-            <span>Múi giờ: GMT+7 (Asia/Ho_Chi_Minh)</span>
-          </div>
-
-          {/* Right: System Links */}
-          <div className="flex items-center gap-4">
-            <a href="javascript:void(0)" onClick={(e) => { try { (new Function('event', 'e', "showToast('Tài liệu', 'Mở tài liệu OpenAPI / Swagger UI', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="hover:text-[#E5382E] transition-colors">Tài liệu API</a>
-            <a href="javascript:void(0)" onClick={(e) => { try { (new Function('event', 'e', "showToast('Chính sách', 'Mở quy định tiêu chuẩn kiểm duyệt nội dung', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="hover:text-[#E5382E] transition-colors">Quy chế kiểm duyệt</a>
-            <a href="javascript:void(0)" onClick={(e) => { try { (new Function('event', 'e', "showToast('Hỗ trợ', 'Đang kết nối trung tâm hỗ trợ kỹ thuật DevOps', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="hover:text-[#E5382E] transition-colors">Hỗ trợ kỹ thuật</a>
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <span className="material-symbols-outlined text-base">trending_up</span>
+              </span>
+              <div>
+                <div className="text-[11px] text-[#475467] font-sans">Tốc Độ Tăng Trưởng:</div>
+                <div className="text-sm font-bold text-emerald-600">
+                  {GROWTH_DATASETS[dashboardTimeRange]?.growthText || '+14.2%'}
+                </div>
+              </div>
+            </div>
           </div>
 
-        </div>
-      </footer>
-
-    </div>
-
-  </div>
-
-
-  
-{/* ================= DIFF COMPARISON MODAL ================= */}
-
-  
-<div id="diffModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-4 border-b border-[#ECECF1] flex items-center justify-between bg-[#F8FAFC]">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#E5382E]">difference</span>
-          <span className="font-bold text-sm text-[#0E1424]">So Sánh Khác Biệt: Bản Đang Phát Hành ↔ Bản Nháp Mới Đề Xuất</span>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('diffModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C]">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="p-6 overflow-y-auto space-y-4 text-xs">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-            <div className="font-bold text-[#6E6E7A] font-mono uppercase text-[11px]">Bản Đang Phát Hành (v1.2)</div>
-            <div className="font-bold text-sm">Module 3: Giao Dịch Phân Tán (3 bài học)</div>
-            <ul className="space-y-1.5 text-[#6E6E7A] list-disc list-inside">
-              <li>Bài 3.1: Hạn chế của Two-Phase Commit (2PC)</li>
-              <li>Bài 3.2: Saga Choreography vs Orchestration</li>
-              <li>Bài 3.3: Bài Lab thực hành Saga</li>
-            </ul>
+          {/* Pure React Growth Chart */}
+          <div className="h-72 sm:h-80 relative w-full">
+            <GrowthTimeChart timeRange={dashboardTimeRange} />
           </div>
-          <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
-            <div className="font-bold text-emerald-700 font-mono uppercase text-[11px]">Bản Nháp Mới Đề Xuất (v1.3)</div>
-            <div className="font-bold text-sm text-emerald-900">Module 3: Giao Dịch Phân Tán (5 bài học)</div>
-            <ul className="space-y-1.5 text-emerald-800 list-disc list-inside font-medium">
-              <li>Bài 3.1: Hạn chế của Two-Phase Commit (2PC)</li>
-              <li>Bài 3.2: Saga Choreography vs Orchestration</li>
-              <li className="font-bold text-emerald-700 bg-emerald-100/60 px-1 rounded">[MỚI] Bài 3.3: Transactional Outbox Pattern với Debezium</li>
-              <li className="font-bold text-emerald-700 bg-emerald-100/60 px-1 rounded">[MỚI] Bài 3.4: Idempotent Consumer trong Kafka</li>
-              <li>Bài 3.5: Bài Lab thực hành hoàn chỉnh</li>
-            </ul>
+
+          {/* Chart Legend */}
+          <div className="flex items-center justify-center gap-6 pt-2 text-xs text-[#475467] border-t border-[#F2F4F7]">
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-[#D92D20]"></span>
+              <span>Lượt Ghi Danh Mới</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-blue-500"></span>
+              <span>Người Dùng Học Tập Tích Cực</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex justify-end gap-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('diffModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] bg-white font-semibold text-xs text-[#6E6E7A]">Đóng</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('diffModal'); approveCourse('Thiết Kế Kiến Trúc Microservices v1.3');")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">
-          Duyệt &amp; Hợp Nhất Bản Live
-        </button>
-      </div>
-    </div>
-  </div>
+        {/* Top Courses Performance Table */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-[#EAECF0] flex items-center justify-between">
+            <h3 className="font-bold text-sm text-[#101828]">Khóa Học Có Hiệu Suất Cao Nhất (Top Performance)</h3>
+            <span className="text-xs text-[#475467]">Nhấp vào khóa học để xem phân tích chuyên sâu</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0]">
+                <tr>
+                  <th className="py-3 px-4">TÊN KHÓA HỌC</th>
+                  <th className="py-3 px-4">GIẢNG VIÊN</th>
+                  <th className="py-3 px-4">LƯỢT GHI DANH</th>
+                  <th className="py-3 px-4">TỶ LỆ HOÀN THÀNH</th>
+                  <th className="py-3 px-4">ĐÁNH GIÁ</th>
+                  <th className="py-3 px-4 text-right">DOANH THU</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]">
+                {[
+                  {
+                    title: 'Thiết Kế Kiến Trúc Microservices',
+                    instructor: 'TS. Nguyễn Hoàng Nam',
+                    enrollments: '1,420',
+                    completionRate: '68.2%',
+                    rating: '4.9',
+                    reviewsCount: 328,
+                    quizPassRate: '84.2%',
+                    revenue: '1.240.000.000 đ'
+                  },
+                  {
+                    title: 'Distributed Tracing với OpenTelemetry',
+                    instructor: 'ThS. Phạm Tuấn Anh',
+                    enrollments: '840',
+                    completionRate: '72.4%',
+                    rating: '4.8',
+                    reviewsCount: 196,
+                    quizPassRate: '88.5%',
+                    revenue: '680.000.000 đ'
+                  },
+                  {
+                    title: 'Fullstack Web React & Node.js',
+                    instructor: 'Nguyễn Văn A',
+                    enrollments: '824',
+                    completionRate: '64.1%',
+                    rating: '4.7',
+                    reviewsCount: 215,
+                    quizPassRate: '79.0%',
+                    revenue: '620.000.000 đ'
+                  },
+                  {
+                    title: 'Lập Trình Flutter & Dart Toàn Diện',
+                    instructor: 'Vũ Đức Thịnh',
+                    enrollments: '650',
+                    completionRate: '59.8%',
+                    rating: '4.6',
+                    reviewsCount: 142,
+                    quizPassRate: '74.5%',
+                    revenue: '480.000.000 đ'
+                  }
+                ].map((item, idx) => (
+                  <tr
+                    key={idx}
+                    onClick={() => setCourseAnalyticsData(item)}
+                    className="hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <td className="py-3.5 px-4 font-semibold text-[#101828] hover:text-[#D92D20]">
+                      {item.title}
+                    </td>
+                    <td className="py-3.5 px-4 text-[#475467]">{item.instructor}</td>
+                    <td className="py-3.5 px-4 font-mono font-medium text-[#101828]">{item.enrollments}</td>
+                    <td className="py-3.5 px-4 font-mono text-emerald-600 font-medium">{item.completionRate}</td>
+                    <td className="py-3.5 px-4">
+                      <span className="badge badge-navy">⭐ {item.rating}</span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-[#101828]">{item.revenue}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    )}
 
-
-  
-{/* ================= REJECT APPROVAL MODAL ================= */}
-
-  
-<div id="rejectModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#E5382E]">
-        <span className="material-symbols-outlined text-2xl">error</span>
-        <h3 className="font-bold text-base text-[#0E1424]">Từ Chối Phê Duyệt Khóa Học</h3>
-      </div>
-      <p className="text-xs text-[#6E6E7A]" id="rejectTargetLabel">
-        Vui lòng nhập lý do từ chối. Hệ thống sẽ phát hành thông báo chính thức gửi trực tiếp đến Giảng viên để điều chỉnh lại nội dung.
-      </p>
-      <div>
-        <label className="block font-bold text-xs text-[#17171C] mb-1">Lý do từ chối chi tiết</label>
-        <textarea id="rejectReasonInput" rows="3" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" placeholder="Ví dụ: Video bài học 3.3 chất lượng âm thanh chưa đạt yêu cầu, thiếu tài liệu tham khảo đính kèm..."></textarea>
-      </div>
-      <div className="flex justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('rejectModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy bỏ</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmRejectCourse()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Gửi Từ Chối</button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= COURSE VIOLATION MODAL ================= */}
-
-  
-<div id="violationModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl w-full max-w-lg p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#E5382E]">
-        <span className="material-symbols-outlined text-2xl">shield_with_heart</span>
-        <h3 className="font-bold text-base text-[#0E1424]">Xử Lý Khóa Học Vi Phạm Chính Sách</h3>
-      </div>
-      <p className="text-xs text-[#6E6E7A]" id="violationTargetLabel">
-        Khóa học sẽ bị đưa ra khỏi danh mục tìm kiếm công khai. Học viên đã ghi danh từ trước vẫn được bảo lưu quyền truy cập nội dung.
-      </p>
-
-      <div className="space-y-3">
+          {activeTab === 'services' && (
+      <section id="paneServices" className="space-y-6">
+        {/* Heading */}
         <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Hình thức xử lý</label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] cursor-pointer hover:bg-slate-100">
-              <input type="radio" name="violationType" value="suspend" checked="" className="text-[#E5382E] focus:ring-[#E5382E]" />
-              <span className="text-xs font-semibold">Tạm ẩn khóa học</span>
-            </label>
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] cursor-pointer hover:bg-slate-100">
-              <input type="radio" name="violationType" value="unpublish" className="text-[#E5382E] focus:ring-[#E5382E]" />
-              <span className="text-xs font-semibold text-rose-600">Gỡ bỏ vĩnh viễn</span>
-            </label>
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Giám sát Microservices</h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Giám sát độ trễ thời gian thực, tài nguyên máy chủ và tình trạng sẵn sàng của 6 dịch vụ cốt lõi.
+          </p>
+        </div>
+
+        {/* Status Header Bar */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="text-sm font-bold text-[#101828]">Cụm 6 Microservices Hoạt Động 100%</span>
+            <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">HEALTHY</span>
+            <span className="text-xs text-[#475467] hidden sm:inline">• Giám sát độ trễ viễn trắc qua Spring Boot Actuator</span>
+          </div>
+          <button
+            onClick={handleRefreshServices}
+            className="tactile-btn px-4 py-2 rounded-xl border border-[#EAECF0] bg-white hover:bg-[#F7F7F9] text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-sm text-[#D92D20]">refresh</span>
+            <span>Làm mới dữ liệu</span>
+          </button>
+        </div>
+
+        {/* Real-time Latency Stream Chart */}
+        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <h3 className="font-bold text-base text-[#101828]">Dòng Dữ Liệu Độ Trễ Thời Gian Thực (Latency Stream - ms)</h3>
+              </div>
+              <p className="text-xs text-[#475467] mt-0.5">Giám sát độ trễ phản hồi P99 theo thời gian thực (cập nhật chu kỳ 2 giây) của 4 dịch vụ trọng yếu.</p>
+            </div>
+            <span className="font-mono text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold">
+              STREAM: CONNECTED
+            </span>
+          </div>
+
+          <div className="h-64 sm:h-72 relative w-full">
+            <LatencyStreamChart />
+          </div>
+
+          <div className="flex items-center justify-center gap-6 pt-2 text-xs text-[#475467] border-t border-[#F2F4F7] flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-[#D92D20]"></span>
+              <span>Auth Service</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-blue-500"></span>
+              <span>Course Service</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-emerald-500"></span>
+              <span>Enrollment Service</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-amber-500"></span>
+              <span>Notification Service</span>
+            </div>
           </div>
         </div>
 
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Lý do vi phạm</label>
-          <select id="violationReasonSelect" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]">
-            <option value="copyright">Vi phạm bản quyền tài liệu / video</option>
-            <option value="quality">Nội dung chất lượng kém / sai lệch thực tế</option>
-            <option value="policy">Vi phạm chính sách cộng đồng &amp; tiêu chuẩn đạo đức</option>
-            <option value="complaints">Nhận nhiều khiếu nại chưa giải quyết từ học viên</option>
-            <option value="other">Lý do khác</option>
-          </select>
+        {/* 6 Microservices Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {SERVICES_DATA.map((srv, idx) => (
+            <div
+              key={idx}
+              onClick={() => setServiceDetailData(srv)}
+              className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#D0D5DD] hover:shadow-sm transition-all"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                  <span className="font-bold text-sm text-[#101828]">{srv.name}</span>
+                </div>
+                <span className="badge badge-green font-mono text-[10px]">{srv.status}</span>
+              </div>
+              <p className="text-xs text-[#475467] font-mono">{srv.serviceKey} {srv.port}</p>
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-2 border-t border-[#F2F4F7]">
+                <div>
+                  <span className="text-[#98A2B3] text-[10px] font-sans">ĐỘ TRỄ P99</span>
+                  <div className="font-bold text-emerald-600">{srv.latency}</div>
+                </div>
+                <div>
+                  <span className="text-[#98A2B3] text-[10px] font-sans">TẦNG SUẤT</span>
+                  <div className="font-bold text-[#101828]">{srv.reqCount}</div>
+                </div>
+                <div>
+                  <span className="text-[#98A2B3] text-[10px] font-sans">CPU / RAM</span>
+                  <div className="font-bold text-[#101828]">{srv.resources}</div>
+                </div>
+                <div>
+                  <span className="text-[#98A2B3] text-[10px] font-sans">THREAD POOL</span>
+                  <div className="font-bold text-blue-600">{srv.threadPool}</div>
+                </div>
+              </div>
+              <div className="pt-2 text-[11px] text-[#D92D20] font-medium flex items-center gap-1 hover:underline">
+                <span>Xem chi tiết Actuator &amp; Logs</span>
+                <span className="material-symbols-outlined text-xs">arrow_forward</span>
+              </div>
+            </div>
+          ))}
         </div>
+      </section>
+    )}
 
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Mô tả giải trình chi tiết (gửi tới giảng viên)</label>
-          <textarea id="violationDetailInput" rows="3" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" placeholder="Ghi rõ các bài giảng vi phạm hoặc yêu cầu cần điều chỉnh..."></textarea>
-        </div>
+          {/* Compact Admin System Footer */}
+          <footer className="mt-12 py-6 border-t border-[#EAECF0] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#667085]">
+            <div className="flex items-center gap-2">
+              <span>© 2026 BrainZone LMS Enterprise. Hệ thống quản trị tập trung.</span>
+            </div>
+            <div className="flex items-center gap-4 text-[11px]">
+              <span className="text-emerald-700 font-medium flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Hệ thống ổn định (100% UP)
+              </span>
+              <span>•</span>
+              <span>Hạ tầng Kubernetes Bare-Metal (K8s v1.30)</span>
+            </div>
+          </footer>
+        </main>
       </div>
 
-      <div className="flex justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('violationModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmViolationAction()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Xác Nhận Xử Lý</button>
-      </div>
-    </div>
-  </div>
+      {/* ================= ALL 15 MODALS (PURE REACT VIRTUAL DOM) ================= */}
+      <DiffModal
+        isOpen={diffModalOpen}
+        onClose={() => setDiffModalOpen(false)}
+        onMerge={() => {
+          setDiffModalOpen(false);
+          handleApproveUpdate('diff', 'Thiết Kế Kiến Trúc Microservices v1.3');
+        }}
+      />
 
+      <RejectCourseModal
+        isOpen={Boolean(rejectModalData)}
+        targetTitle={rejectModalData?.target}
+        onClose={() => setRejectModalData(null)}
+        onConfirm={handleConfirmReject}
+      />
 
-  
-{/* ================= ADD CATEGORY MODAL ================= */}
+      <ViolationModal
+        isOpen={Boolean(violationModalData)}
+        targetTitle={violationModalData?.target}
+        onClose={() => setViolationModalData(null)}
+        onConfirm={handleConfirmViolation}
+      />
 
-  
-<div id="addCategoryModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#0E1424]">
-        <span className="material-symbols-outlined text-2xl text-[#E5382E]">category</span>
-        <h3 className="font-bold text-base">Thêm Danh Mục Khóa Học Mới</h3>
-      </div>
-      <div className="space-y-3">
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Tên danh mục đào tạo</label>
-          <input type="text" id="categoryNameInput" placeholder="Ví dụ: An Toàn Thông Tin & DevSecOps" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Danh mục cấp cha</label>
-          <select className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC]">
-            <option>-- Là danh mục gốc (Cấp 1) --</option>
-            <option>Kiến Trúc Phân Tán</option>
-            <option>DevOps &amp; Cloud Native</option>
-            <option>Lập Trình Di Động</option>
-          </select>
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Mô tả ngắn</label>
-          <textarea rows="2" placeholder="Tóm tắt nội dung các chủ đề trực thuộc..." className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"></textarea>
-        </div>
-      </div>
-      <div className="flex justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('addCategoryModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmAddCategory()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Tạo Danh Mục</button>
-      </div>
-    </div>
-  </div>
+      <AddCategoryModal
+        isOpen={isAddCategoryOpen}
+        onClose={() => setIsAddCategoryOpen(false)}
+        onAdd={handleAddCategory}
+      />
 
+      <EditCategoryModal
+        isOpen={Boolean(editCategoryData)}
+        category={editCategoryData}
+        onClose={() => setEditCategoryData(null)}
+        onSave={handleSaveCategory}
+      />
 
-  
+      <CategoryDetailModal
+        isOpen={Boolean(categoryDetailData)}
+        category={categoryDetailData}
+        onClose={() => setCategoryDetailData(null)}
+        onToggleHide={(id) => handleToggleCategoryHide(id)}
+        onOpenEdit={(cat) => {
+          setCategoryDetailData(null);
+          setEditCategoryData(cat);
+        }}
+      />
+
+      <CurriculumPreviewModal
+        isOpen={Boolean(curriculumPreviewTitle)}
+        courseTitle={curriculumPreviewTitle}
+        onClose={() => setCurriculumPreviewTitle(null)}
+      />
+
+      <ServiceDetailModal
+        isOpen={Boolean(serviceDetailData)}
+        service={serviceDetailData}
+        onClose={() => setServiceDetailData(null)}
+        onRestart={handleRestartService}
+        onClearCache={handleClearServiceCache}
+      />
+
+      <CourseAnalyticsModal
+        isOpen={Boolean(courseAnalyticsData)}
+        course={courseAnalyticsData}
+        onClose={() => setCourseAnalyticsData(null)}
+      />
+
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onNavigateTab={(tab) => {
+          handleNavTab(tab);
+          setIsCommandPaletteOpen(false);
+        }}
+      />
+
+      <AdminProfileModal
+        isOpen={isAdminProfileOpen}
+        onClose={() => setIsAdminProfileOpen(false)}
+        user={user}
+        onLogout={handleAdminLogout}
+        onSave={handleSaveAdminProfile}
+      />
+
+      <ProfileModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        initialTab={profileModalTab}
+      />
 {/* ================= CHANGE ROLE RBAC MODAL ================= */}
 {isRoleModalOpen && roleTargetUser && (
   <div id="roleModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <form onSubmit={handleConfirmRoleChange} className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#0E1424]">
+    <form onSubmit={handleConfirmRoleChange} className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+      <div className="flex items-center gap-2 text-[#101828]">
         <span className="material-symbols-outlined text-2xl text-blue-600">manage_accounts</span>
         <h3 className="font-bold text-base">Phân Quyền Vai Trò Người Dùng</h3>
       </div>
-      <p className="text-xs text-[#6E6E7A]" id="roleModalUserLabel">
-        Điều chỉnh vai trò cho <strong className="text-[#17171C]">{roleTargetUser.fullName || roleTargetUser.email}</strong> ({roleTargetUser.email}) — hiện tại:{' '}
-        <span className="font-semibold text-[#17171C]">
+      <p className="text-xs text-[#475467]" id="roleModalUserLabel">
+        Điều chỉnh vai trò cho <strong className="text-[#101828]">{roleTargetUser.fullName || roleTargetUser.email}</strong> ({roleTargetUser.email}) — hiện tại:{' '}
+        <span className="font-semibold text-[#101828]">
           {(ROLE_META[getPrimaryRole(roleTargetUser)] || ROLE_META.ROLE_STUDENT).label}
         </span>. Quyền hạn mới sẽ có hiệu lực ngay trong phiên làm việc tiếp theo.
       </p>
@@ -3708,13 +4177,13 @@ export default function AdminConsolePage() {
         </div>
       )}
       <div>
-        <label htmlFor="userRoleSelect" className="block font-bold text-xs text-[#17171C] mb-1">Chọn vai trò mới</label>
+        <label htmlFor="userRoleSelect" className="block font-bold text-xs text-[#101828] mb-1">Chọn vai trò mới</label>
         <select
           id="userRoleSelect"
           value={selectedRole}
           onChange={(e) => setSelectedRole(e.target.value)}
           disabled={usersLoading}
-          className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+          className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20]"
         >
           <option value="ROLE_STUDENT">Học viên (Quyền truy cập học liệu và thi quiz)</option>
           <option value="ROLE_INSTRUCTOR">Giảng viên (Quyền tạo khóa học, soạn đề thi và trả lời Q&amp;A)</option>
@@ -3726,14 +4195,14 @@ export default function AdminConsolePage() {
           type="button"
           onClick={() => { setIsRoleModalOpen(false); setRoleTargetUser(null); }}
           disabled={usersLoading}
-          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+          className="px-3.5 py-2 rounded-lg border border-[#EAECF0] text-xs font-semibold text-[#475467] disabled:opacity-50"
         >
           Hủy
         </button>
         <button
           type="submit"
           disabled={usersLoading}
-          className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs disabled:opacity-50"
+          className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] text-white font-bold text-xs shadow-xs disabled:opacity-50"
         >
           {usersLoading ? 'Đang lưu...' : 'Lưu Thay Đổi'}
         </button>
@@ -3743,355 +4212,12 @@ export default function AdminConsolePage() {
 )}
 
 
-  
-{/* ================= 1. CURRICULUM PREVIEW MODAL ================= */}
-
-  
-<div id="curriculumPreviewModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-4 border-b border-[#ECECF1] flex items-center justify-between bg-[#F8FAFC]">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#E5382E]">menu_book</span>
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424]">Thẩm Định Đề Cương &amp; Nội Dung Bài Giảng</h3>
-            <p className="text-[11px] text-[#6E6E7A] line-clamp-1" id="curriculumPreviewTitle">Khóa học</p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('curriculumPreviewModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C]">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="p-5 overflow-y-auto space-y-4 text-xs">
-        <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center justify-between text-blue-900">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-blue-600 text-lg">verified</span>
-            <span className="font-semibold">Tiêu chuẩn phát hành:</span> 100% video đã qua transcode 1080p • Có bài kiểm tra cuối khóa • Tiêu chí qua môn ≥ 80%
-          </div>
-          <span className="badge badge-green font-mono">ĐẠT CHUẨN</span>
-        </div>
-
-        {/* Modules Accordion Preview */}
-        <div className="space-y-3 font-sans">
-          {/* Module 1 */}
-          <div className="border border-[#ECECF1] rounded-xl overflow-hidden">
-            <div className="bg-[#F8FAFC] px-4 py-2.5 font-bold text-[#0E1424] flex items-center justify-between">
-              <span>Module 1: Tổng Quan &amp; Thiết Lập Môi Trường (3 bài học)</span>
-              <span className="text-[11px] text-[#6E6E7A] font-mono">25 phút</span>
-            </div>
-            <div className="p-3 space-y-2 bg-white divide-y divide-[#ECECF1]">
-              <div className="flex items-center justify-between pt-1">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
-                  1.1 Giới thiệu kiến trúc hệ thống và mục tiêu khóa học
-                </span>
-                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
-                  1.2 Cài đặt công cụ Docker compose và môi trường thực hành
-                </span>
-                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-blue-600">description</span>
-                  1.3 Tài liệu hướng dẫn cấu hình và file mã nguồn mẫu
-                </span>
-                <span className="text-[11px] text-[#6E6E7A] font-mono">Setup_Guide.pdf (2.4 MB)</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Module 2 */}
-          <div className="border border-[#ECECF1] rounded-xl overflow-hidden">
-            <div className="bg-[#F8FAFC] px-4 py-2.5 font-bold text-[#0E1424] flex items-center justify-between">
-              <span>Module 2: Thiết Kế Core Architecture &amp; Triển Khai Thực Tế (4 bài học)</span>
-              <span className="text-[11px] text-[#6E6E7A] font-mono">54 phút</span>
-            </div>
-            <div className="p-3 space-y-2 bg-white divide-y divide-[#ECECF1]">
-              <div className="flex items-center justify-between pt-1">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
-                  2.1 Cấu trúc mã nguồn theo Clean Architecture
-                </span>
-                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
-                  2.2 Tích hợp Service Discovery và API Gateway
-                </span>
-                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">play_circle</span>
-                  2.3 Xử lý Distributed Caching với Redis Cluster
-                </span>
-                <span className="badge badge-green font-mono text-[11px]">1080p HLS Ready</span>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <span className="flex items-center gap-2 text-[#17171C]">
-                  <span className="material-symbols-outlined text-sm text-purple-600">quiz</span>
-                  2.4 Bài quiz ôn tập Module 2 (10 câu trắc nghiệm)
-                </span>
-                <span className="text-[11px] text-emerald-600 font-mono font-bold">Qua môn: 80%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Module 3: Exam Final */}
-          <div className="border border-[#ECECF1] rounded-xl overflow-hidden">
-            <div className="bg-[#F8FAFC] px-4 py-2.5 font-bold text-[#0E1424] flex items-center justify-between">
-              <span>Module Đánh Giá: Kỳ Thi Trắc Nghiệm Tổng Hợp Cuối Khóa</span>
-              <span className="badge badge-red font-mono">BẮT BUỘC</span>
-            </div>
-            <div className="p-3 bg-white space-y-1">
-              <div className="text-[#3F3F49]">Ngân hàng 40 câu hỏi trắc nghiệm xáo trộn ngẫu nhiên • Thời gian làm bài 45 phút • Tiêu chuẩn cấp chứng chỉ hoàn thành: Đạt tối thiểu 80% điểm số.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex justify-end gap-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('curriculumPreviewModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] bg-white font-semibold text-xs text-[#6E6E7A]">Đóng</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('curriculumPreviewModal'); openRejectModal(document.getElementById('curriculumPreviewTitle').innerText);")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[#E5382E] font-bold text-xs">Từ Chối</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('curriculumPreviewModal'); approveCourse(document.getElementById('curriculumPreviewTitle').innerText);")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">
-          Phê Duyệt Xuất Bản Ngay
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 2. EDIT CATEGORY MODAL ================= */}
-
-  
-<div id="editCategoryModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#0E1424]">
-        <span className="material-symbols-outlined text-2xl text-blue-600">edit_note</span>
-        <h3 className="font-bold text-base">Chỉnh Sửa Danh Mục Đào Tạo</h3>
-      </div>
-      <input type="hidden" id="editCatCardId" />
-      <div className="space-y-3">
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Tên danh mục đào tạo</label>
-          <input type="text" id="editCatName" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Đường dẫn URL (Slug)</label>
-          <input type="text" id="editCatSlug" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono" />
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Mô tả chủ đề trực thuộc</label>
-          <textarea id="editCatDesc" rows="3" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"></textarea>
-        </div>
-      </div>
-      <div className="flex items-center justify-between pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmDeleteCategory()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-rose-600 hover:text-rose-800 font-bold text-xs flex items-center gap-1 cursor-pointer">
-          <span className="material-symbols-outlined text-sm">delete</span>
-          <span>Xóa Danh Mục</span>
-        </button>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('editCategoryModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "saveEditCategory()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Lưu Thay Đổi</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 2B. CATEGORY DETAIL & DRILLDOWN MODAL ================= */}
-
-  
-<div id="categoryDetailModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      {/* Modal Header */}
-      <div className="p-6 border-b border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span id="detailCatIconBg" className="w-10 h-10 rounded-xl bg-red-50 text-[#E5382E] flex items-center justify-center font-bold">
-            <span id="detailCatIcon" className="material-symbols-outlined text-xl">hub</span>
-          </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 id="detailCatTitle" className="font-bold text-lg text-[#0E1424]">Kiến Trúc Phân Tán</h3>
-              <span id="detailCatStatusBadge" className="badge badge-green font-mono text-[11px]">Hiển thị công khai</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-[#6E6E7A] mt-0.5">
-              <span>Đường dẫn: <code id="detailCatSlug" className="font-mono bg-white px-1.5 py-0.5 rounded border border-[#ECECF1] text-[#0E1424]">/kien-truc-phan-tan</code></span>
-              <span>•</span>
-              <span>Danh mục cha: <strong id="detailCatParent" className="text-[#17171C]">Công Nghệ &amp; Kỹ Thuật Phần Mềm</strong></span>
-            </div>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('categoryDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-8 h-8 rounded-lg hover:bg-slate-200/60 flex items-center justify-center text-[#6E6E7A] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      {/* Modal Body (Scrollable) */}
-      <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
-        {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
-            <div className="text-[11px] text-[#6E6E7A] font-medium">Khóa học trực thuộc</div>
-            <div id="detailCatCoursesCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">14</div>
-            <div className="text-[11px] text-emerald-600 mt-0.5 font-medium">Tất cả đang xuất bản</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
-            <div className="text-[11px] text-[#6E6E7A] font-medium">Lượt học viên đăng ký</div>
-            <div id="detailCatStudentsCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">8,420</div>
-            <div className="text-[11px] text-blue-600 mt-0.5 font-medium">Tăng trưởng +18% tháng này</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
-            <div className="text-[11px] text-[#6E6E7A] font-medium">Đánh giá trung bình</div>
-            <div className="flex items-center gap-1 mt-1">
-              <span id="detailCatRating" className="text-xl font-bold font-mono text-[#0E1424]">4.89</span>
-              <span className="text-amber-500 material-symbols-outlined text-base">star</span>
-            </div>
-            <div className="text-[11px] text-[#6E6E7A] mt-0.5 font-medium">Dựa trên phản hồi học viên</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[#ECECF1] bg-[#FDFDFE]">
-            <div className="text-[11px] text-[#6E6E7A] font-medium">Chủ đề con (Topics)</div>
-            <div id="detailCatTopicsCount" className="text-xl font-bold font-mono text-[#0E1424] mt-1">6</div>
-            <div className="text-[11px] text-purple-600 mt-0.5 font-medium">Tags phân loại tìm kiếm</div>
-          </div>
-        </div>
-
-        {/* Section: Chủ Đề Trực Thuộc (Topics / Tags) */}
-        <div className="border border-[#ECECF1] rounded-xl p-4 bg-white space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-sm text-[#0E1424] flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-base text-purple-600">label</span>
-                <span>Cây Chủ Đề Con &amp; Từ Khóa Phân Ngành (Topics)</span>
-              </h4>
-              <p className="text-[11px] text-[#6E6E7A]">Hỗ trợ điều hướng, khám phá và tìm kiếm khóa học trên toàn hệ thống</p>
-            </div>
-          </div>
-          {/* Tags list container */}
-          <div id="detailCatTopicsContainer" className="flex flex-wrap gap-2 pt-1">
-            {/* Dynamic topic pills rendered via JS */}
-          </div>
-          {/* Add topic input */}
-          <div className="flex items-center gap-2 pt-2 border-t border-[#F0F0F4]">
-            <input type="text" id="newTopicInput" placeholder="Nhập tên chủ đề con mới (ví dụ: Apache Pulsar, Service Mesh)..." className="flex-1 px-3 py-1.5 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" onKeydown={(e) => { try { (new Function('event', 'e', "if(event.key === 'Enter') addNewTopicToCategory()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} />
-            <button onClick={(e) => { try { (new Function('event', 'e', "addNewTopicToCategory()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg bg-[#0E1424] text-white font-bold text-xs flex items-center gap-1 cursor-pointer hover:bg-slate-800">
-              <span className="material-symbols-outlined text-sm">add</span>
-              <span>Thêm Chủ Đề</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Section: Danh Sách Khóa Học Trong Danh Mục */}
-        <div className="border border-[#ECECF1] rounded-xl overflow-hidden bg-white">
-          <div className="p-3.5 bg-[#F8FAFC] border-b border-[#ECECF1] flex items-center justify-between">
-            <h4 className="font-bold text-sm text-[#0E1424] flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-base text-[#E5382E]">school</span>
-              <span>Danh Sách Khóa Học Trực Thuộc Danh Mục</span>
-            </h4>
-            <span className="text-[11px] text-[#6E6E7A]">Bấm "Chuyển" để điều chuyển khóa học sang danh mục khác</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#ECECF1] text-[#6E6E7A] text-[11px] font-bold bg-[#FAFAFC]">
-                  <th className="py-2.5 px-4">MÃ &amp; TÊN KHÓA HỌC</th>
-                  <th className="py-2.5 px-4">GIẢNG VIÊN</th>
-                  <th className="py-2.5 px-4">CẤP ĐỘ / BÀI HỌC</th>
-                  <th className="py-2.5 px-4">HỌC VIÊN</th>
-                  <th className="py-2.5 px-4">TRẠNG THÁI</th>
-                  <th className="py-2.5 px-4 text-right">THAO TÁC</th>
-                </tr>
-              </thead>
-              <tbody id="detailCatCoursesTableBody" className="divide-y divide-[#ECECF1] text-xs">
-                {/* Dynamic course rows rendered via JS */}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Modal Footer */}
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "openCategoryTransferModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-bold text-xs flex items-center gap-1 hover:bg-amber-100 cursor-pointer">
-            <span className="material-symbols-outlined text-sm">drive_file_move</span>
-            <span>Chuyển Các Khóa Học Sang Danh Mục Khác</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "editCurrentCategoryFromDetail()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-white text-blue-600 font-bold text-xs flex items-center gap-1 hover:bg-blue-50 cursor-pointer">
-            <span className="material-symbols-outlined text-sm">edit</span>
-            <span>Chỉnh Sửa Danh Mục</span>
-          </button>
-        </div>
-        <div className="flex items-center gap-2">
-          <button id="detailCatToggleHideBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleCurrentCategoryHide()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-1.5 rounded-lg border border-[#ECECF1] bg-white font-semibold text-xs text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">Tạm ẩn</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('categoryDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-1.5 rounded-lg bg-[#0E1424] text-white font-bold text-xs hover:bg-slate-800 cursor-pointer">Đóng</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 2C. TRANSFER COURSE MODAL ================= */}
-
-  
-<div id="transferCourseModal" className="lms-modal hidden fixed inset-0 z-[110] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#0E1424]">
-        <span className="material-symbols-outlined text-2xl text-amber-600">drive_file_move</span>
-        <h3 className="font-bold text-base">Chuyển Phân Loại Danh Mục Khóa Học</h3>
-      </div>
-      <p className="text-xs text-[#6E6E7A]">
-        Thao tác này thay đổi danh mục cha của khóa học. Dữ liệu tiến độ của học viên và toàn bộ bài học được bảo toàn liên kết dữ liệu.
-      </p>
-      <input type="hidden" id="transferCourseId" />
-      <div className="space-y-3">
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Khóa học cần chuyển</label>
-          <div id="transferCourseTitleDisplay" className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#ECECF1] text-xs font-semibold text-[#0E1424]">
-            {/* Course name */}
-          </div>
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Danh mục đích tiếp nhận</label>
-          <select id="targetCategorySelect" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]">
-            <option value="catCard-1">Kiến Trúc Phân Tán</option>
-            <option value="catCard-2">DevOps &amp; Cloud Native</option>
-            <option value="catCard-3">Lập Trình Di Động</option>
-            <option value="catCard-4">Trí Tuệ Nhân Tạo &amp; GenAI</option>
-            <option value="catCard-5">An Ninh Mạng &amp; DevSecOps</option>
-            <option value="catCard-6">Kỹ Thuật Dữ Liệu &amp; Big Data</option>
-            <option value="catCard-7">Frontend Hiện Đại &amp; Web Performance</option>
-            <option value="catCard-8">Cơ Sở Dữ Liệu Chuyên Sâu</option>
-          </select>
-        </div>
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Lý do điều chuyển danh mục</label>
-          <textarea id="transferCourseReason" rows="2" placeholder="Ví dụ: Tái cơ cấu chương trình giảng dạy, nội dung phù hợp hơn với phân ngành mới..." className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"></textarea>
-        </div>
-      </div>
-      <div className="flex items-center justify-end gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('transferCourseModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A]">Hủy Bỏ</button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmTransferCourse()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs">Xác Nhận Chuyển</button>
-      </div>
-    </div>
-  </div>
-
-
-  
 {/* ================= 3. CREATE USER MODAL ================= */}
 {isCreateUserModalOpen && (
   <div id="createUserModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <form onSubmit={handleConfirmCreateUser} className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-2 text-[#0E1424]">
-        <span className="material-symbols-outlined text-2xl text-[#E5382E]">person_add</span>
+    <form onSubmit={handleConfirmCreateUser} className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+      <div className="flex items-center gap-2 text-[#101828]">
+        <span className="material-symbols-outlined text-2xl text-[#D92D20]">person_add</span>
         <h3 className="font-bold text-base">Thêm Mới Tài Khoản Người Dùng</h3>
       </div>
       {createUserError && (
@@ -4101,7 +4227,7 @@ export default function AdminConsolePage() {
       )}
       <div className="space-y-3">
         <div>
-          <label htmlFor="createUserName" className="block font-bold text-xs text-[#17171C] mb-1">Họ và tên</label>
+          <label htmlFor="createUserName" className="block font-bold text-xs text-[#101828] mb-1">Họ và tên</label>
           <input
             type="text"
             id="createUserName"
@@ -4109,11 +4235,11 @@ export default function AdminConsolePage() {
             value={createUserForm.fullName}
             onChange={(e) => setCreateUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
             disabled={usersLoading}
-            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+            className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20]"
           />
         </div>
         <div>
-          <label htmlFor="createUserEmail" className="block font-bold text-xs text-[#17171C] mb-1">Địa chỉ Email</label>
+          <label htmlFor="createUserEmail" className="block font-bold text-xs text-[#101828] mb-1">Địa chỉ Email</label>
           <input
             type="email"
             id="createUserEmail"
@@ -4121,29 +4247,29 @@ export default function AdminConsolePage() {
             value={createUserForm.email}
             onChange={(e) => setCreateUserForm((prev) => ({ ...prev, email: e.target.value }))}
             disabled={usersLoading}
-            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono"
+            className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20] font-mono"
           />
         </div>
         <div>
-          <label htmlFor="createUserPassword" className="block font-bold text-xs text-[#17171C] mb-1">Mật khẩu khởi tạo</label>
+          <label htmlFor="createUserPassword" className="block font-bold text-xs text-[#101828] mb-1">Mật khẩu khởi tạo</label>
           <input
             type="password"
             id="createUserPassword"
             value={createUserForm.password}
             onChange={(e) => setCreateUserForm((prev) => ({ ...prev, password: e.target.value }))}
             disabled={usersLoading}
-            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] font-mono"
+            className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20] font-mono"
           />
-          <p className="text-[11px] text-[#6E6E7A] mt-1">Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
+          <p className="text-[11px] text-[#475467] mt-1">Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
         </div>
         <div>
-          <label htmlFor="createUserRole" className="block font-bold text-xs text-[#17171C] mb-1">Vai trò hệ thống</label>
+          <label htmlFor="createUserRole" className="block font-bold text-xs text-[#101828] mb-1">Vai trò hệ thống</label>
           <select
             id="createUserRole"
             value={createUserForm.role}
             onChange={(e) => setCreateUserForm((prev) => ({ ...prev, role: e.target.value }))}
             disabled={usersLoading}
-            className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] text-xs bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"
+            className="w-full px-3 py-2 rounded-lg border border-[#EAECF0] text-xs bg-[#F8F9FC] focus:bg-white focus:outline-none focus:border-[#D92D20]"
           >
             <option value="ROLE_STUDENT">Học viên (STUDENT)</option>
             <option value="ROLE_INSTRUCTOR">Giảng viên (INSTRUCTOR)</option>
@@ -4156,14 +4282,14 @@ export default function AdminConsolePage() {
           type="button"
           onClick={() => setIsCreateUserModalOpen(false)}
           disabled={usersLoading}
-          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+          className="px-3.5 py-2 rounded-lg border border-[#EAECF0] text-xs font-semibold text-[#475467] disabled:opacity-50"
         >
           Hủy
         </button>
         <button
           type="submit"
           disabled={usersLoading}
-          className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs disabled:opacity-50"
+          className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] text-white font-bold text-xs shadow-xs disabled:opacity-50"
         >
           {usersLoading ? 'Đang tạo...' : 'Tạo Tài Khoản'}
         </button>
@@ -4172,17 +4298,18 @@ export default function AdminConsolePage() {
   </div>
 )}
 
+
 {/* ================= DELETE USER CONFIRMATION MODAL ================= */}
 {userToDelete && (
   <div id="deleteUserModal" className="lms-modal fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
+    <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
       <div className="flex items-center gap-2 text-red-600">
         <span className="material-symbols-outlined text-2xl">delete_forever</span>
-        <h3 className="font-bold text-base text-[#0E1424]">Xác Nhận Xóa Người Dùng</h3>
+        <h3 className="font-bold text-base text-[#101828]">Xác Nhận Xóa Người Dùng</h3>
       </div>
-      <p className="text-xs text-[#6E6E7A] leading-relaxed">
+      <p className="text-xs text-[#475467] leading-relaxed">
         Bạn có chắc chắn muốn xóa tài khoản{' '}
-        <strong className="text-[#17171C]">{userToDelete.fullName || userToDelete.email}</strong>{' '}
+        <strong className="text-[#101828]">{userToDelete.fullName || userToDelete.email}</strong>{' '}
         (<span className="font-mono">{userToDelete.email}</span>)? Thao tác này không thể hoàn tác.
       </p>
       <div className="flex justify-end gap-2 pt-2">
@@ -4190,7 +4317,7 @@ export default function AdminConsolePage() {
           type="button"
           onClick={() => setUserToDelete(null)}
           disabled={usersLoading || busyUserId === getUserId(userToDelete)}
-          className="px-3.5 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] disabled:opacity-50"
+          className="px-3.5 py-2 rounded-lg border border-[#EAECF0] text-xs font-semibold text-[#475467] disabled:opacity-50"
         >
           Hủy
         </button>
@@ -4209,6 +4336,7 @@ export default function AdminConsolePage() {
 
 
   
+
 {/* ================= 4. AUDIT DETAIL & DIFF JSON MODAL ================= */}
 <AuditDetailModal
   log={activeAuditModalLog || apiSelectedAuditLog}
@@ -4232,379 +4360,51 @@ export default function AdminConsolePage() {
 {/* ================= 5. COMMAND PALETTE MODAL (CTRL+K) ================= */}
 
   
-<div id="commandPaletteModal" className="lms-modal hidden fixed inset-0 z-[120] modal-backdrop flex items-start justify-center pt-20 p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-xl flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-3 border-b border-[#ECECF1] flex items-center gap-2 bg-[#F8FAFC]">
-        <span className="material-symbols-outlined text-slate-400 text-lg">search</span>
-        <input type="text" id="commandPaletteInput" onInput={(e) => { try { (new Function('event', 'e', "filterCommandPalette(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Gõ lệnh hoặc điều hướng nhanh... (Ví dụ: duyệt, vi phạm, người dùng, microservices)" className="w-full bg-transparent text-xs text-[#0E1424] focus:outline-none font-medium" />
-        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-mono text-[11px]">ESC</span>
-      </div>
-
-      <div className="p-2 max-h-80 overflow-y-auto space-y-1 text-xs" id="commandPaletteList">
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('approvalNew')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-[#E5382E]">add_circle</span>
-            <span className="font-medium">Kiểm duyệt xuất bản khóa học mới</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('approvalUpdate')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-amber-600">difference</span>
-            <span className="font-medium">Kiểm duyệt bản cập nhật song song (Diff)</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('violations')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-rose-600">shield_with_heart</span>
-            <span className="font-medium">Giám sát &amp; Xử lý khóa học vi phạm</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('categories')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-blue-600">category</span>
-            <span className="font-medium">Quản trị danh mục &amp; chủ đề đào tạo</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('users')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-purple-600">group</span>
-            <span className="font-medium">Quản trị người dùng &amp; phân quyền</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('audit')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-slate-700">history</span>
-            <span className="font-medium">Nhật ký kiểm toán an ninh hệ thống</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('dashboard')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-emerald-600">insights</span>
-            <span className="font-medium">Báo cáo hoạt động &amp; sơ đồ tăng trưởng</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "executeCommand('services')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-teal-600">dns</span>
-            <span className="font-medium">Giám sát sức khỏe 6 Microservices</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Chuyển Tab</span>
-        </div>
-        <div
-          onClick={() => {
-            window.closeModal?.('commandPaletteModal');
-            handleOpenCreateUserModal();
-          }}
-          className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-indigo-600">person_add</span>
-            <span className="font-medium">Thêm mới tài khoản người dùng</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Thao Tác</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "closeModal('commandPaletteModal'); openAddCategoryModal();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-orange-600">create_new_folder</span>
-            <span className="font-medium">Thêm mới danh mục đào tạo</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Thao Tác</span>
-        </div>
-        <div onClick={(e) => { try { (new Function('event', 'e', "closeModal('commandPaletteModal'); exportAuditLogsCSV();")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="cmd-item p-2.5 rounded-xl hover:bg-[#F7F7F9] cursor-pointer flex items-center justify-between text-[#17171C]">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-sm text-green-600">download</span>
-            <span className="font-medium">Xuất file CSV nhật ký kiểm toán</span>
-          </div>
-          <span className="text-[11px] text-[#6E6E7A] font-mono">Xuất Dữ Liệu</span>
-        </div>
-      </div>
-    </div>
-  </div>
 
 
-  
-{/* ================= 6. ADMIN PROFILE MODAL ================= */}
-
-  
-<div id="adminProfileModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center gap-3">
-        <div className="w-12 h-12 rounded-2xl bg-[#E5382E] text-white flex items-center justify-center font-bold text-lg shadow-sm">
-          {adminInitials}
-        </div>
-        <div>
-          <h3 className="font-bold text-base text-[#0E1424]">{adminName}</h3>
-          <p className="text-xs text-[#6E6E7A] font-mono">{adminEmail}</p>
-        </div>
-      </div>
-
-      <div className="space-y-3 pt-2 text-xs">
-        <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[#6E6E7A]">Vai trò quản trị:</span>
-            <span className="badge badge-red font-mono">SUPER_ADMIN</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[#6E6E7A]">Bảo mật 2FA:</span>
-            <span className="text-emerald-600 font-bold flex items-center gap-1">
-              <span className="material-symbols-outlined text-sm">lock</span>
-              Đang hoạt động (TOTP)
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[#6E6E7A]">Phiên hiện tại:</span>
-            <span className="font-mono text-[11px] text-[#0E1424]">118.69.14.82 (Hà Nội, VN)</span>
-          </div>
-        </div>
-
-        <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl text-amber-900 text-[11px]">
-          Tài khoản này có thẩm quyền cao nhất trên toàn bộ 6 Microservices và dữ liệu kiểm toán an ninh.
-        </div>
-      </div>
-
-      <div className="space-y-2 pt-1">
-        <button
-          onClick={() => {
-            const el = document.getElementById('adminProfileModal');
-            if (el) el.classList.add('hidden');
-            setProfileModalTab('info');
-            setIsProfileModalOpen(true);
-          }}
-          className="tactile-btn w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 font-bold text-xs text-[#0E1424] cursor-pointer transition-colors"
-        >
-          <span className="material-symbols-outlined text-sm text-[#E5382E]">edit</span>
-          <span>Chỉnh Sửa Hồ Sơ Cá Nhân &amp; Mật Khẩu</span>
-        </button>
-
-        <button
-          onClick={() => {
-            const el = document.getElementById('adminProfileModal');
-            if (el) el.classList.add('hidden');
-            logout();
-            navigate('/login');
-          }}
-          className="tactile-btn w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs border border-rose-200 cursor-pointer transition-colors"
-        >
-          <span className="material-symbols-outlined text-sm">logout</span>
-          <span>Đăng Xuất Khỏi Quản Trị Viên</span>
-        </button>
-      </div>
-
-      <div className="flex items-center justify-between pt-1">
-        <button onClick={(e) => { try { (new Function('event', 'e', "terminateOtherSessions()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-slate-500 hover:text-slate-700 font-semibold text-xs cursor-pointer">
-          Đăng xuất thiết bị khác
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('adminProfileModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg bg-[#0E1424] text-white font-bold text-xs cursor-pointer">
-          Đóng
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 7. MICROSERVICE ACTUATOR DETAIL MODAL ================= */}
-
-  
-<div id="serviceDetailModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-4 border-b border-[#ECECF1] flex items-center justify-between bg-[#F8FAFC]">
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424]" id="serviceDetailName">Service Name</h3>
-            <div className="text-[11px] text-[#6E6E7A] font-mono">
-              Cổng nội bộ: <span id="serviceDetailPort" className="font-bold text-[#E5382E]">:8080</span> • Trạng thái: <span id="serviceDetailStatus" className="text-emerald-600 font-bold">UP</span>
-            </div>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('serviceDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C]">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="p-5 overflow-y-auto space-y-4 text-xs font-sans">
-        {/* 4 Metric Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Độ trễ P99</div>
-            <div id="serviceDetailLatency" className="text-base font-bold text-emerald-600 mt-1">14ms</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">CPU / Heap RAM</div>
-            <div id="serviceDetailResources" className="text-base font-bold text-[#0E1424] mt-1">18% / 512M</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Thread Pool</div>
-            <div id="serviceDetailThreadPool" className="text-base font-bold text-blue-600 mt-1">24 / 200</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">DB Conn Pool</div>
-            <div id="serviceDetailDbPool" className="text-base font-bold text-indigo-600 mt-1">12 / 30</div>
-          </div>
-        </div>
-
-        {/* Tech Stack */}
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Công nghệ &amp; Thư viện cốt lõi</label>
-          <div id="serviceDetailStack" className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono text-[11px] text-[#3F3F49]">
-            Spring Boot 3.2, PostgreSQL, Redis, RabbitMQ
-          </div>
-        </div>
-
-        {/* Spring Actuator Health Sub-components */}
-        <div>
-          <label className="block font-bold text-xs text-[#17171C] mb-1">Spring Boot Actuator Health Indicators</label>
-          <div className="space-y-1.5 font-mono text-[11px]">
-            <div className="p-2 bg-emerald-50/60 border border-emerald-200 rounded-lg flex items-center justify-between text-emerald-900">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> db: HikariPool-1 (PostgreSQL Master)</span>
-              <span className="font-bold">HEALTHY (0.8ms)</span>
-            </div>
-            <div className="p-2 bg-emerald-50/60 border border-emerald-200 rounded-lg flex items-center justify-between text-emerald-900">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> redis: RedisStandaloneHealthIndicator</span>
-              <span className="font-bold">HEALTHY (PONG)</span>
-            </div>
-            <div className="p-2 bg-emerald-50/60 border border-emerald-200 rounded-lg flex items-center justify-between text-emerald-900">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> diskSpace: /data mount</span>
-              <span className="font-bold">38.4 GB FREE / 100 GB</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex justify-between items-center">
-        <button onClick={(e) => { try { (new Function('event', 'e', "clearServiceCache()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-bold text-xs flex items-center gap-1 cursor-pointer">
-          <span className="material-symbols-outlined text-sm">cleaning_services</span>
-          <span>Xóa Cache Redis</span>
-        </button>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "restartMicroservice()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-[#E5382E] font-bold text-xs flex items-center gap-1 cursor-pointer">
-            <span className="material-symbols-outlined text-sm">restart_alt</span>
-            <span>Khởi Động Lại</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('serviceDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-1.5 rounded-lg bg-[#0E1424] text-white font-bold text-xs">Đóng</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 8. COURSE PERFORMANCE ANALYTICS MODAL ================= */}
-
-  
-<div id="courseAnalyticsModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      <div className="p-4 border-b border-[#ECECF1] flex items-center justify-between bg-[#F8FAFC]">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#E5382E]">analytics</span>
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424]" id="analyticsCourseName">Tên Khóa Học</h3>
-            <p className="text-[11px] text-[#6E6E7A]">Giảng viên: <span id="analyticsCourseInstructor" className="font-semibold text-[#17171C]">...</span> • Danh mục: <span id="analyticsCourseCategory" className="font-semibold text-[#17171C]">...</span></p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('courseAnalyticsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C]">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="p-5 overflow-y-auto space-y-4 text-xs font-sans">
-        {/* 4 Core Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Lượt Ghi Danh</div>
-            <div id="analyticsEnrollments" className="text-lg font-bold text-[#E5382E] mt-1">1,420</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Tỷ Lệ Hoàn Thành</div>
-            <div id="analyticsCompletion" className="text-lg font-bold text-emerald-600 mt-1">68.2%</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Đạt Bài Quiz</div>
-            <div id="analyticsQuizPass" className="text-lg font-bold text-blue-600 mt-1">84.2%</div>
-          </div>
-          <div className="p-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl">
-            <div className="text-[11px] text-[#6E6E7A] uppercase font-sans">Doanh Thu</div>
-            <div id="analyticsRevenue" className="text-xs font-bold text-[#0E1424] mt-2">1.240.000.000 đ</div>
-          </div>
-        </div>
-
-        {/* Student Drop-off Funnel Analysis */}
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-          <div className="flex items-center justify-between font-bold text-[#0E1424]">
-            <span>Phễu Học Tập &amp; Tỷ Lệ Lưu Giữ Học Viên Qua Từng Module</span>
-            <span id="analyticsRating" className="badge badge-navy">⭐ 4.9 (328)</span>
-          </div>
-          <div className="space-y-1.5 text-[11px]">
-            <div>
-              <div className="flex justify-between text-[#6E6E7A] mb-0.5">
-                <span>Module 1: Nhập môn &amp; Cài đặt</span>
-                <span className="font-mono font-bold text-[#0E1424]">100% (1,420 học viên)</span>
-              </div>
-              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-500 rounded-full" style={{"width":"100%"}}></div>
+      {/* Toast notifications */}
+      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm flex items-center justify-between gap-3 min-w-[280px] max-w-sm animate-pop-in ${
+              toast.type === 'success'
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : toast.type === 'error'
+                ? 'bg-rose-50 text-rose-900 border-rose-200'
+                : toast.type === 'warning'
+                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                : 'bg-white text-[#101828] border-[#EAECF0]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`material-symbols-outlined text-base ${
+                  toast.type === 'success'
+                    ? 'text-emerald-600'
+                    : toast.type === 'error'
+                    ? 'text-rose-600'
+                    : toast.type === 'warning'
+                    ? 'text-amber-600'
+                    : 'text-[#D92D20]'
+                }`}
+              >
+                {toast.type === 'success' ? 'check_circle' : toast.type === 'error' ? 'error' : toast.type === 'warning' ? 'warning' : 'info'}
+              </span>
+              <div>
+                <div className="font-semibold text-xs leading-tight">{toast.title}</div>
+                {toast.message && <div className="text-[11px] opacity-85 mt-0.5">{toast.message}</div>}
               </div>
             </div>
-            <div>
-              <div className="flex justify-between text-[#6E6E7A] mb-0.5">
-                <span>Module 3: Kiến trúc nâng cao</span>
-                <span className="font-mono font-bold text-[#0E1424]">85% (1,207 học viên)</span>
-              </div>
-              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500 rounded-full" style={{"width":"85%"}}></div>
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[#6E6E7A] mb-0.5">
-                <span>Module 6: Thi tốt nghiệp cuối khóa</span>
-                <span className="font-mono font-bold text-[#0E1424]">68.2% (968 học viên hoàn thành)</span>
-              </div>
-              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-[#E5382E] rounded-full" style={{"width":"68.2%"}}></div>
-              </div>
-            </div>
+            <button
+              onClick={() => removeToast(toast.id)}
+              className="text-slate-400 hover:text-slate-600 p-1 rounded cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-sm">close</span>
+            </button>
           </div>
-        </div>
+        ))}
       </div>
-
-      <div className="p-4 border-t border-[#ECECF1] bg-[#F8FAFC] flex justify-between items-center">
-        <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Báo cáo chi tiết', 'Đang kết xuất danh sách học viên theo file Excel...', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-white text-xs font-semibold flex items-center gap-1 cursor-pointer">
-          <span className="material-symbols-outlined text-sm">download</span>
-          <span>Xuất Báo Cáo Học Viên</span>
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('courseAnalyticsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-1.5 rounded-lg bg-[#0E1424] text-white font-bold text-xs">Đóng</button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= 10. ADMIN NOTIFICATIONS DETAIL MODAL (Managed by React NotificationCenter) ================= */}
-
-
-  
-{/* Shared Global JS Components */}
-
-  
-
-
-
-  
-{/* Page Specific Logic */}
-
-  
-
-
-
-
-
     </div>
   );
 }

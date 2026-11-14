@@ -156,7 +156,12 @@ export const adminController = {
    * @returns {Promise<any>} ApiResponse<List<UserResponse>>
    */
   getUsers: (params = {}) => {
-    return axiosClientApi.get('/api/v1/admin/users', { params });
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(
+        ([, v]) => v !== undefined && v !== null && v !== '' && v !== 'ALL'
+      )
+    );
+    return axiosClientApi.get('/api/v1/admin/users', { params: cleanParams });
   },
 
   /**

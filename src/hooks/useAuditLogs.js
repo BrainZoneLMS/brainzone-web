@@ -27,32 +27,39 @@ export function useAuditLogs() {
       setLoading(true);
       setError(null);
       const res = await auditLogController.getAuditLogs(params);
-      const data = res?.data || res;
-      if (data && Array.isArray(data.content)) {
-        const resolvedSize = Number(data.size ?? params.size ?? 10) || 10;
-        const resolvedPage = Number(data.page ?? data.number ?? params.page ?? 0) || 0;
-        const resolvedTotal = Number(data.totalElements ?? data.content.length) || 0;
-        const resolvedTotalPages =
-          Number(data.totalPages) ||
-          Math.max(1, Math.ceil(resolvedTotal / Math.max(1, resolvedSize)));
-
-        setAuditLogs(data.content);
-        setPageInfo({
-          page: resolvedPage,
-          size: resolvedSize,
-          totalPages: resolvedTotalPages,
-          totalElements: resolvedTotal,
-        });
-      } else if (Array.isArray(data)) {
-        setAuditLogs(data);
-        setPageInfo({
-          page: 0,
-          size: data.length || 10,
-          totalPages: 1,
-          totalElements: data.length,
-        });
+      let payload = res?.result ?? res?.data?.result ?? res?.data ?? res;
+      if (payload?.data && typeof payload.data === 'object' && !Array.isArray(payload) && (payload.data.content || payload.data.data)) {
+        payload = payload.data;
       }
-      return data;
+
+      let list = [];
+      if (Array.isArray(payload)) {
+        list = payload;
+      } else if (payload && typeof payload === 'object') {
+        list = Array.isArray(payload.content)
+          ? payload.content
+          : Array.isArray(payload.data)
+          ? payload.data
+          : Array.isArray(payload.items)
+          ? payload.items
+          : [];
+      }
+
+      const resolvedSize = Number(payload?.size ?? payload?.pageSize ?? params.size ?? 10) || 10;
+      const resolvedPage = Number(payload?.page ?? payload?.number ?? payload?.currentPage ?? params.page ?? 0) || 0;
+      const resolvedTotal = Number(payload?.totalElements ?? payload?.total ?? list.length) || 0;
+      const resolvedTotalPages =
+        Number(payload?.totalPages ?? payload?.totalPage) ||
+        Math.max(1, Math.ceil(resolvedTotal / Math.max(1, resolvedSize)));
+
+      setAuditLogs(list);
+      setPageInfo({
+        page: resolvedPage,
+        size: resolvedSize,
+        totalPages: resolvedTotalPages,
+        totalElements: resolvedTotal,
+      });
+      return { list, pageInfo: { page: resolvedPage, size: resolvedSize, totalPages: resolvedTotalPages, totalElements: resolvedTotal }, raw: res };
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Không thể tải nhật ký kiểm toán';
       setError(msg);
@@ -70,7 +77,7 @@ export function useAuditLogs() {
     try {
       setDetailLoading(true);
       const res = await auditLogController.getAuditLogById(auditLogId);
-      const data = res?.data || res;
+      const data = res?.result ?? res?.data?.result ?? res?.data ?? res;
       if (data) {
         setSelectedLog(data);
       }

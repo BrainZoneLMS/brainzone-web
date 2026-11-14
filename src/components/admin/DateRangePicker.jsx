@@ -22,6 +22,7 @@ export default function DateRangePicker({
   toDate = '',
   onChange,
   placeholder = 'Chọn khoảng ngày',
+  className = '',
 }) {
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
@@ -176,12 +177,12 @@ export default function DateRangePicker({
   const hasValue = Boolean(fromDate || toDate || draftStart);
 
   return (
-    <div ref={containerRef} className="relative inline-flex items-center">
+    <div ref={containerRef} className={`relative flex items-center shrink-0 w-full md:w-52 ${className}`}>
       <div
-        className={`inline-flex items-center rounded-xl border bg-white shadow-2xs transition-colors ${
+        className={`w-full flex items-center h-11 rounded-xl border bg-white shadow-2xs transition-colors ${
           open || draftStart
-            ? 'border-[#E5382E]'
-            : 'border-[#ECECF1] hover:border-[#D4D4DC]'
+            ? 'border-[#D92D20]'
+            : 'border-[#EAECF0] hover:border-[#D0D5DD]'
         }`}
       >
         <button
@@ -193,39 +194,56 @@ export default function DateRangePicker({
           aria-haspopup="dialog"
           aria-label="Chọn khoảng ngày lọc nhật ký kiểm toán"
           title="Nhấp 2 lần trên lịch: lần 1 chọn ngày bắt đầu, lần 2 chọn ngày kết thúc"
-          className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[#17171C] cursor-pointer focus:outline-none rounded-xl"
+          className="flex items-center justify-between w-full h-full pl-3.5 pr-2.5 text-sm font-normal text-[#101828] cursor-pointer focus:outline-none rounded-xl"
         >
-          <span
-            className={`material-symbols-outlined text-[18px] ${
-              hasValue ? 'text-[#E5382E]' : 'text-[#6E6E7A]'
-            }`}
-          >
-            calendar_month
-          </span>
-          <span
-            className={`whitespace-nowrap ${
-              draftStart
-                ? 'text-[#E5382E] font-semibold'
-                : hasValue
-                  ? 'text-[#17171C]'
-                  : 'text-[#6E6E7A]'
-            }`}
-          >
-            {triggerLabel}
-          </span>
+          <div className="flex items-center gap-2.5 min-w-0 pr-1">
+            <span
+              className={`material-symbols-outlined text-lg shrink-0 ${
+                hasValue ? 'text-[#D92D20]' : 'text-[#667085]'
+              }`}
+            >
+              calendar_month
+            </span>
+            <span
+              className={`truncate text-sm ${
+                draftStart
+                  ? 'text-[#D92D20] font-semibold'
+                  : hasValue
+                    ? 'text-[#101828] font-medium'
+                    : 'text-[#344054]'
+              }`}
+            >
+              {triggerLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0 ml-1">
+            {hasValue && (
+              <span
+                role="button"
+                tabIndex={0}
+                id={`${id}Clear`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleClear();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.stopPropagation();
+                    handleClear();
+                  }
+                }}
+                aria-label="Xóa khoảng ngày"
+                title="Xóa khoảng ngày"
+                className="w-5 h-5 rounded-md inline-flex items-center justify-center text-[#667085] hover:text-[#D92D20] hover:bg-rose-50 cursor-pointer transition-colors"
+              >
+                <span className="material-symbols-outlined text-[15px]">close</span>
+              </span>
+            )}
+            <span className="material-symbols-outlined text-lg text-[#667085]">
+              expand_more
+            </span>
+          </div>
         </button>
-        {hasValue && (
-          <button
-            type="button"
-            id={`${id}Clear`}
-            onClick={handleClear}
-            aria-label="Xóa khoảng ngày"
-            title="Xóa khoảng ngày"
-            className="mr-1.5 w-6 h-6 rounded-lg inline-flex items-center justify-center text-[#6E6E7A] hover:text-[#E5382E] hover:bg-[#FFF0EE] cursor-pointer transition-colors"
-          >
-            <span className="material-symbols-outlined text-[16px]">close</span>
-          </button>
-        )}
       </div>
 
       {open && (

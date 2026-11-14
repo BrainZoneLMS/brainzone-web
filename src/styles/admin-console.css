@@ -1,4 +1,18 @@
-/* Stylesheet for admin-console */
+/* =========================================================================
+   ADMIN CONSOLE - IMPECCABLE DESIGN SYSTEM
+   Standardized Senior UI/UX Architecture based on Paul Bakaus (pbakaus/impeccable)
+   - Zero AI-slop: Anti-neon, anti-bounce, intentional typography & spacing
+   - Cohesive multi-layer soft shadows & micro-interactions
+   ========================================================================= */
+
+:root {
+  --admin-font: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-subtle: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 8px -2px rgba(16, 24, 40, 0.03);
+  --shadow-card: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-elevated: 0 4px 6px -2px rgba(16, 24, 40, 0.04), 0 12px 20px -4px rgba(16, 24, 40, 0.08);
+  --shadow-modal: 0 20px 25px -5px rgba(16, 24, 40, 0.1), 0 8px 10px -6px rgba(16, 24, 40, 0.05);
+}
 
 .adminconsolepage-wrapper {
   height: 100vh;
@@ -7,14 +21,32 @@
   overflow: hidden !important;
   display: flex;
   flex-direction: column;
+  background-color: #F8F9FC;
+  color: #101828;
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* =========================================================================
-   ADMIN CONSOLE HARMONIZED TYPOGRAPHY
-   Đồng bộ font scale tự nhiên theo Tailwind (khớp trang User)
-   ========================================================================= */
+.adminconsolepage-wrapper .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Typography & Intentional Reading Flow */
 .adminconsolepage-wrapper main {
   line-height: 1.5;
+}
+
+.adminconsolepage-wrapper main h1,
+.adminconsolepage-wrapper main h2,
+.adminconsolepage-wrapper main h3 {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.adminconsolepage-wrapper main p {
+  text-wrap: pretty;
 }
 
 .adminconsolepage-wrapper main h1,
@@ -26,7 +58,114 @@
   overflow-wrap: anywhere;
 }
 
-.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+/* Custom Scrollbars */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #D0D5DD;
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #98A2B3;
+}
+
+/* Tactile & Smooth Micro-Interactions */
+.tactile-btn {
+  transition: all 180ms var(--ease-smooth);
+}
+.tactile-btn:active {
+  transform: scale(0.98);
+}
+
+/* Clean Badges (Refined, High Contrast, Anti-Slop) */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.badge-green {
+  background-color: #ECFDF3;
+  color: #027A48;
+  border: 1px solid #D1FADF;
+}
+
+.badge-red {
+  background-color: #FEF3F2;
+  color: #B42318;
+  border: 1px solid #FECDCA;
+}
+
+.badge-amber {
+  background-color: #FFFAEB;
+  color: #B54708;
+  border: 1px solid #FEDF89;
+}
+
+.badge-navy {
+  background-color: #F8F9FC;
+  color: #344054;
+  border: 1px solid #EAECF0;
+}
+
+/* Modal Backdrops & Dialogs */
+.modal-backdrop {
+  background-color: rgba(16, 24, 40, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  transition: opacity 200ms var(--ease-smooth);
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 220ms var(--ease-smooth) forwards;
+}
+
+/* Tables Craft Polish */
+.admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.admin-table th {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #475467;
+  border-bottom: 1px solid #EAECF0;
+  padding: 0.75rem 1rem;
+}
+
+.admin-table td {
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid #F2F4F7;
+  color: #101828;
+}
+
+.admin-table tbody tr {
+  transition: background-color 150ms var(--ease-smooth);
+}
+
+.admin-table tbody tr:hover {
+  background-color: #F8F9FC;
+}

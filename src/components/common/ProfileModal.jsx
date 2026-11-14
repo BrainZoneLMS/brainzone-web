@@ -29,9 +29,6 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
-  // Modal xác nhận đăng xuất
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-
   // Đồng bộ khi modal được mở
   useEffect(() => {
     if (!isOpen) return;
@@ -42,7 +39,6 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    setShowLogoutConfirm(false);
 
     // Điền dữ liệu từ user hiện tại trước
     if (user) {
@@ -191,13 +187,22 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
     }
   };
 
-  // Xử lý xác nhận đăng xuất
-  const handlePerformLogout = async () => {
-    await logout();
-    onClose();
-    navigate('/login');
-    if (window.showToast) {
-      window.showToast('Đã đăng xuất', 'Bạn đã kết thúc phiên làm việc an toàn.', 'info');
+  // Xử lý xác nhận đăng xuất qua alert confirm thay cho hộp thoại hiện tại
+  const handleLogoutClick = async () => {
+    const isConfirmed = window.confirm('Bạn có chắc chắn muốn đăng xuất khỏi hệ thống không?');
+    if (!isConfirmed) return;
+
+    try {
+      await logout();
+      onClose();
+      navigate('/login');
+      if (window.showToast) {
+        window.showToast('Đã đăng xuất', 'Bạn đã kết thúc phiên làm việc an toàn.', 'info');
+      }
+    } catch (err) {
+      console.error('Lỗi khi đăng xuất:', err);
+      onClose();
+      navigate('/login');
     }
   };
 
@@ -342,10 +347,10 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#ECECF1]">
-                {/* NÚT ĐĂNG XUẤT NẰM TRONG HỒ SƠ CÁ NHÂN (Theo yêu cầu 3) */}
+                {/* NÚT ĐĂNG XUẤT NẰM TRONG HỒ SƠ CÁ NHÂN */}
                 <button
                   type="button"
-                  onClick={() => setShowLogoutConfirm(true)}
+                  onClick={handleLogoutClick}
                   className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[#CC2E25] hover:bg-rose-100 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                   title="Đăng xuất khỏi tài khoản"
                 >
@@ -460,10 +465,10 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#ECECF1]">
-                {/* NÚT ĐĂNG XUẤT NẰM TRONG HỒ SƠ CÁ NHÂN (Theo yêu cầu 3) */}
+                {/* NÚT ĐĂNG XUẤT NẰM TRONG HỒ SƠ CÁ NHÂN */}
                 <button
                   type="button"
-                  onClick={() => setShowLogoutConfirm(true)}
+                  onClick={handleLogoutClick}
                   className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[#CC2E25] hover:bg-rose-100 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                   title="Đăng xuất khỏi tài khoản"
                 >
@@ -490,36 +495,6 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
                 </div>
               </div>
             </form>
-          )}
-
-          {/* Hộp xác nhận Đăng xuất lồng trong Modal */}
-          {showLogoutConfirm && (
-            <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/80 space-y-3 animate-pop-in">
-              <div className="flex items-center gap-2 text-[#CC2E25] font-bold text-xs">
-                <span className="material-symbols-outlined text-base">warning</span>
-                <span>Xác nhận kết thúc phiên làm việc?</span>
-              </div>
-              <p className="text-[11px] text-[#6E6E7A] leading-relaxed">
-                Toàn bộ phiên xác thực JWT trên thiết bị này sẽ được đóng lại an toàn. Bạn sẽ được chuyển hướng về trang Đăng nhập.
-              </p>
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowLogoutConfirm(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer"
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePerformLogout}
-                  className="tactile-btn px-3 py-1.5 rounded-lg bg-[#E5382E] text-white text-xs font-bold hover:bg-[#CC2E25] cursor-pointer flex items-center gap-1"
-                >
-                  <span className="material-symbols-outlined text-sm">logout</span>
-                  <span>Đồng Ý Đăng Xuất</span>
-                </button>
-              </div>
-            </div>
           )}
         </div>
       </div>

@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/instructor-studio.css';
-import { useAuth, useCourses, useCommunity } from '../../hooks';
+import { useAuth, useCourses } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
+import QuestionCsvUploadModal from '../../components/instructor/QuestionCsvUploadModal';
 import {
   extractRolesFromToken,
   getRoleRedirectPath,
@@ -13,15 +14,592 @@ import {
   SYSTEM_ROLES,
 } from '../../utils/roleRouting';
 
+// =========================================================================
+// MOCK DATASETS (100% Comprehensive Instructor Studio Store)
+// =========================================================================
+
+const INITIAL_INSTRUCTOR_COURSES = [
+  {
+    id: 'CRS-8821',
+    title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
+    status: 'live',
+    statusText: 'ĐÃ XUẤT BẢN',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    students: '14,820',
+    modules: 3,
+    videos: 6,
+    completion: '78.4%',
+    quizAttempts: '4,210',
+    revenue: '148,200,000 đ',
+    updatedAt: 'Vừa chỉnh sửa'
+  },
+  {
+    id: 'CRS-2048',
+    title: 'Lập Trình Go & Distributed Systems Core',
+    status: 'draft',
+    statusText: 'BẢN NHÁP v0.4',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    students: '0',
+    modules: 4,
+    videos: 8,
+    completion: '0%',
+    quizAttempts: '0',
+    revenue: '0 đ',
+    updatedAt: '2 giờ trước'
+  },
+  {
+    id: 'CRS-1002',
+    title: 'Hướng Dẫn Docker & K8s Từ Cơ Bản Đến Nâng Cao',
+    status: 'live',
+    statusText: 'ĐÃ XUẤT BẢN',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    students: '8,920',
+    modules: 5,
+    videos: 12,
+    completion: '84.2%',
+    quizAttempts: '2,680',
+    revenue: '89,200,000 đ',
+    updatedAt: 'Hôm qua'
+  },
+  {
+    id: 'CRS-3101',
+    title: 'Xây Dựng Hệ Thống Event Streaming với Kafka & Debezium',
+    status: 'review',
+    statusText: 'CHỜ DUYỆT',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    students: '0',
+    modules: 3,
+    videos: 7,
+    completion: '0%',
+    quizAttempts: '0',
+    revenue: '0 đ',
+    updatedAt: '3 ngày trước'
+  },
+  {
+    id: 'CRS-4090',
+    title: 'Triển Khai CI/CD & GitOps Với ArgoCD & Kubernetes',
+    status: 'live',
+    statusText: 'ĐÃ XUẤT BẢN',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    students: '6,410',
+    modules: 6,
+    videos: 14,
+    completion: '72.1%',
+    quizAttempts: '1,950',
+    revenue: '64,100,000 đ',
+    updatedAt: '5 ngày trước'
+  },
+  {
+    id: 'CRS-5512',
+    title: 'Domain-Driven Design (DDD) Trong Dự Án Doanh Nghiệp',
+    status: 'draft',
+    statusText: 'BẢN NHÁP v0.2',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    students: '0',
+    modules: 2,
+    videos: 3,
+    completion: '0%',
+    quizAttempts: '0',
+    revenue: '0 đ',
+    updatedAt: '1 tuần trước'
+  },
+  {
+    id: 'CRS-6190',
+    title: 'Tối Ưu Hiệu Năng Cơ Sở Dữ Liệu PostgreSQL High-Load',
+    status: 'live',
+    statusText: 'ĐÃ XUẤT BẢN',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    students: '11,200',
+    modules: 4,
+    videos: 10,
+    completion: '81.5%',
+    quizAttempts: '3,400',
+    revenue: '112,000,000 đ',
+    updatedAt: '2 tuần trước'
+  },
+  {
+    id: 'CRS-7011',
+    title: 'Bảo Mật API Gateway & Zero-Trust Architecture',
+    status: 'review',
+    statusText: 'CHỜ DUYỆT',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    students: '0',
+    modules: 3,
+    videos: 6,
+    completion: '0%',
+    quizAttempts: '0',
+    revenue: '0 đ',
+    updatedAt: '3 tuần trước'
+  }
+];
+
+const INITIAL_COURSE_DATA = {
+  id: 'CRS-8821',
+  title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
+  status: 'published',
+  modules: [
+    {
+      id: 'mod-1',
+      title: 'Module 1: Nền Tảng Domain-Driven Design (DDD)',
+      isLive: true,
+      lessons: [
+        {
+          id: 'les-1-1',
+          title: '1.1 Strategic Design: Bounded Contexts',
+          type: 'video',
+          duration: '15:00',
+          freePreview: true,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          attachments: [
+            { id: 'att-1', name: 'Slide-Bai-01-DDD-Strategic.pptx', size: '14.2 MB', ext: 'pptx' },
+            { id: 'att-2', name: 'Giao-Trinh-DDD-Tom-Tat.pdf', size: '3.8 MB', ext: 'pdf' }
+          ]
+        },
+        {
+          id: 'les-1-2',
+          title: '1.2 Aggregate Roots & Consistency Boundaries',
+          type: 'video',
+          duration: '22:00',
+          freePreview: false,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: [
+            { id: 'att-3', name: 'SourceCode-AggregateRoot-Pattern.zip', size: '8.4 MB', ext: 'zip' }
+          ]
+        },
+        {
+          id: 'les-1-3',
+          title: '1.3 Hướng dẫn thiết lập môi trường Docker cụm',
+          type: 'reading',
+          duration: '10 phút đọc',
+          freePreview: false,
+          isNewInDraft: false,
+          content: '### Hướng dẫn thiết lập cụm Docker Compose cho môi trường Microservices\n\n1. Cài đặt Docker Desktop và kích hoạt Docker Compose v2.\n2. Cấu hình file `docker-compose.yml` với các services: Kafka, Zookeeper, PostgreSQL, MinIO.\n3. Khởi chạy bằng lệnh `docker compose up -d`.\n4. Kiểm tra trạng thái health check tại cổng 8080.',
+          attachments: []
+        }
+      ],
+      quiz: {
+        id: 'quiz-1',
+        title: 'Bài Kiểm Tra Nền Tảng Domain-Driven Design',
+        duration: 30,
+        passScore: 80,
+        questionCount: 10
+      }
+    },
+    {
+      id: 'mod-2',
+      title: 'Module 2: Event-Driven Architecture & Message Broker',
+      isLive: true,
+      lessons: [
+        {
+          id: 'les-2-1',
+          title: '2.1 Apache Kafka Architecture & Partitioning Strategy',
+          type: 'video',
+          duration: '25:30',
+          freePreview: false,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: [
+            { id: 'att-4', name: 'Kafka-Cluster-Topology.png', size: '2.1 MB', ext: 'png' }
+          ]
+        },
+        {
+          id: 'les-2-2',
+          title: '2.2 Consumer Groups, Rebalance Protocol & Offset Commit',
+          type: 'video',
+          duration: '30:15',
+          freePreview: false,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: []
+        }
+      ],
+      quiz: null
+    },
+    {
+      id: 'mod-3',
+      title: 'Module 3: Distributed Transactions & Saga Pattern',
+      isLive: true,
+      hasDraftEdits: true,
+      lessons: [
+        {
+          id: 'les-3-1',
+          title: '3.1 Dual Write Problem & Cơ Chế 2-Phase Commit (2PC)',
+          type: 'video',
+          duration: '18:40',
+          freePreview: false,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: []
+        },
+        {
+          id: 'les-3-2',
+          title: '3.2 Saga Choreography vs Orchestration',
+          type: 'video',
+          duration: '28:45',
+          freePreview: false,
+          isNewInDraft: false,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: [
+            { id: 'att-5', name: 'Saga-State-Machine-Sample.zip', size: '12.5 MB', ext: 'zip' }
+          ]
+        },
+        {
+          id: 'les-3-3',
+          title: '3.3 Transactional Outbox Pattern với Debezium CDC',
+          type: 'video',
+          duration: '32:10',
+          freePreview: false,
+          isNewInDraft: true,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          videoUrl: '',
+          attachments: [
+            { id: 'att-6', name: 'docker-compose-debezium-postgres.yml', size: '15.4 KB', ext: 'zip' }
+          ]
+        }
+      ],
+      quiz: {
+        id: 'quiz-3',
+        title: 'Bài Kiểm Tra Chuyên Sâu: Saga & Distributed Transactions',
+        duration: 45,
+        passScore: 80,
+        questionCount: 10
+      }
+    }
+  ]
+};
+
+const INITIAL_QUESTION_BANK = [
+  {
+    id: 'Q-DDD-01',
+    module: 'Module 1',
+    type: 'single',
+    difficulty: 'medium',
+    content: 'Aggregate Root trong kiến trúc Domain-Driven Design (DDD) giữ vai trò chính là gì?',
+    options: [
+      { text: 'Là điểm truy cập duy nhất để bảo đảm các bất biến (invariants) bên trong Aggregate', isCorrect: true },
+      { text: 'Là lớp trung gian chịu trách nhiệm kết nối trực tiếp CSDL qua ORM', isCorrect: false },
+      { text: 'Là thành phần tự động phát sự kiện tới toàn bộ người dùng', isCorrect: false },
+      { text: 'Là nơi xử lý xác thực bảo mật và phân quyền vai trò người dùng', isCorrect: false }
+    ],
+    explanation: 'Aggregate Root là điểm kiểm soát ranh giới duy nhất bảo vệ tính toàn vẹn của dữ liệu và các quy tắc nghiệp vụ bất biến.'
+  },
+  {
+    id: 'Q-DDD-02',
+    module: 'Module 1',
+    type: 'boolean',
+    difficulty: 'easy',
+    content: 'Hai Bounded Contexts khác nhau hoàn toàn có thể sử dụng cùng một thuật ngữ (ví dụ: "User") với ý nghĩa và mô hình dữ liệu hoàn toàn khác nhau.',
+    options: [
+      { text: 'Đúng (Chính xác theo chuẩn thiết kế chiến lược DDD)', isCorrect: true },
+      { text: 'Sai (Mỗi khái niệm trong hệ thống bắt buộc phải đồng nhất một Schema)', isCorrect: false }
+    ],
+    explanation: 'Trong DDD, mỗi Bounded Context có ngôn ngữ chung (Ubiquitous Language) riêng biệt phù hợp với phạm vi ngữ cảnh cụ thể.'
+  },
+  {
+    id: 'Q-SAGA-01',
+    module: 'Module 3',
+    type: 'multiple',
+    difficulty: 'hard',
+    content: 'Những hạn chế lớn nhất của phương pháp Saga Choreography (dựa trên Event phân tán) khi hệ thống phát triển là gì? (Chọn các phương án đúng)',
+    options: [
+      { text: 'Nguy cơ phụ thuộc vòng lặp (Cyclic Dependencies) giữa các Microservices', isCorrect: true },
+      { text: 'Khó khăn trong việc theo dõi và gỡ lỗi toàn bộ quy trình nghiệp vụ tổng thể', isCorrect: true },
+      { text: 'Tất cả các dịch vụ đều phải dùng chung một cơ sở dữ liệu vật lý duy nhất', isCorrect: false },
+      { text: 'Độ phức tạp khi kiểm thử tích hợp tăng cao theo cấp số nhân', isCorrect: true }
+    ],
+    explanation: 'Saga Choreography thiếu một bộ điều phối trung tâm nên khi quy trình có trên 4-5 bước sẽ rất dễ phát sinh vòng lặp và mù mờ về bức tranh tổng thể.'
+  },
+  {
+    id: 'Q-SAGA-02',
+    module: 'Module 3',
+    type: 'single',
+    difficulty: 'hard',
+    content: 'Khi dùng Saga Orchestration, nếu Orchestrator bị crash giữa chừng thì cơ chế nào đảm bảo tính toàn vẹn trạng thái?',
+    options: [
+      { text: 'Orchestrator lưu trạng thái từng bước vào State Machine Store bền vững trước khi gửi lệnh', isCorrect: true },
+      { text: 'Tự động kích hoạt giao thức 2-Phase Commit trên toàn bộ CSDL', isCorrect: false },
+      { text: 'Hệ thống tự động hủy đơn hàng và xóa trắng dữ liệu của phiên', isCorrect: false },
+      { text: 'Thử lại vô hạn lần cho đến khi thành công', isCorrect: false }
+    ],
+    explanation: 'Saga Orchestrator duy trì bản ghi trạng thái (Saga Log/State Store) để khi phục hồi sau crash có thể tiếp tục bước tiếp theo hoặc chạy các giao dịch bù trừ.'
+  }
+];
+
+const INITIAL_QA_THREADS = [
+  {
+    id: 'qa-1',
+    studentName: 'Trần Minh Đức',
+    studentEmail: 'duc.tran@vng.com.vn',
+    lessonContext: 'Bài 3.2: Saga Choreography vs Orchestration',
+    time: '2 giờ trước',
+    isPinned: true,
+    isResolved: false,
+    content: 'Thầy cho em hỏi: nếu Orchestrator bị crash giữa chừng lúc đang gửi lệnh giao dịch bù trừ (Compensating Transaction) thì có nguy cơ bị trừ tiền 2 lần không ạ?',
+    replies: [
+      {
+        id: 'rep-1',
+        author: 'TS. Nguyễn Hoàng Nam (Giảng viên)',
+        time: '1 giờ trước',
+        content: 'Chào Đức! Câu hỏi rất thực chiến. Để chống trừ tiền 2 lần, dịch vụ thanh toán bắt buộc phải hỗ trợ tính lũy đẳng (Idempotency Key). Khi Orchestrator tỉnh lại và gửi lại lệnh bù trừ với cùng transaction_id, dịch vụ thanh toán sẽ nhận diện và không thực thi lặp lại.',
+        isInstructor: true
+      }
+    ]
+  },
+  {
+    id: 'qa-2',
+    studentName: 'Phạm Hồng Ánh',
+    studentEmail: 'anh.pham@tech.vn',
+    lessonContext: 'Bài 1.1: Strategic Design: Bounded Contexts',
+    time: '5 giờ trước',
+    isPinned: false,
+    isResolved: true,
+    content: 'Chào giảng viên, tài liệu tham khảo sách Domain-Driven Design Distilled của Vaughn Vernon có phiên bản dịch tiếng Việt không ạ?',
+    replies: [
+      {
+        id: 'rep-2',
+        author: 'TS. Nguyễn Hoàng Nam (Giảng viên)',
+        time: '4 giờ trước',
+        content: 'Chào Ánh, hiện cuốn Distilled chỉ có bản tiếng Anh gốc. Tuy nhiên trong mục Tài liệu đính kèm của bài 1.1 mình đã tổng hợp bản tóm tắt 20 trang bằng tiếng Việt để các bạn tiện ôn tập nhé.',
+        isInstructor: true
+      }
+    ]
+  },
+  {
+    id: 'qa-3',
+    studentName: 'Hoàng Quốc Việt',
+    studentEmail: 'viet.hq@fintech.io',
+    lessonContext: 'Bài 3.3: Transactional Outbox Pattern với Debezium',
+    time: '1 ngày trước',
+    isPinned: false,
+    isResolved: false,
+    content: 'Em chạy docker-compose nhưng Debezium Connector báo lỗi không tìm thấy plugin logical decoding `pgoutput`. Có cần đổi cấu hình Postgres không ạ?',
+    replies: []
+  }
+];
+
+const INITIAL_ANNOUNCEMENTS = [
+  {
+    id: 'anc-1',
+    title: 'Cập nhật bài giảng 3.3 & Mẫu Docker Compose Debezium CDC',
+    time: 'Hôm qua lúc 15:30',
+    content: 'Chào toàn thể các kỹ sư, mình vừa bổ sung video thực hành chi tiết bài 3.3 về Transactional Outbox Pattern kết hợp Debezium CDC. Các bạn có thể tải file compose mẫu trong tab Tài liệu đính kèm.',
+    inAppSent: 14820,
+    emailSent: 12450,
+    isEdited: false
+  },
+  {
+    id: 'anc-2',
+    title: 'Lịch giải đáp trực tiếp (Office Hour) chuyên đề Phân rã Microservices',
+    time: '5 ngày trước',
+    content: 'Buổi Office Hour trực tuyến tháng này sẽ diễn ra vào tối thứ Năm (20:00). Các bạn hãy chuẩn bị trước các câu hỏi về Bounded Contexts trong mục Hỏi đáp nhé!',
+    inAppSent: 14820,
+    emailSent: 12100,
+    isEdited: true
+  }
+];
+
+const MOCK_STUDENT_ATTEMPTS = [
+  { student: 'Đặng Thanh Tùng', email: 'tung.dt@fpt.com', score: 95, pass: true, time: 'Hôm nay 10:15', duration: '24m 12s' },
+  { student: 'Nguyễn Thị Mai', email: 'mai.nt@viettel.vn', score: 85, pass: true, time: 'Hôm nay 09:30', duration: '28m 40s' },
+  { student: 'Lê Hoàng Long', email: 'long.lh@momo.vn', score: 90, pass: true, time: 'Hôm qua 18:20', duration: '22m 10s' },
+  { student: 'Vũ Minh Trí', email: 'tri.vm@zalopay.vn', score: 65, pass: false, time: 'Hôm qua 15:45', duration: '30m 00s' },
+  { student: 'Phạm Thu Trang', email: 'trang.pt@shopee.vn', score: 100, pass: true, time: '2 ngày trước', duration: '19m 50s' }
+];
+
+// =========================================================================
+// ANALYTICS PERFORMANCE CHART COMPONENT
+// =========================================================================
+
+const ANALYTICS_CHART_DATA = {
+  '7d': {
+    labels: ['T2 (08/11)', 'T3 (09/11)', 'T4 (10/11)', 'T5 (11/11)', 'T6 (12/11)', 'T7 (13/11)', 'CN (14/11)'],
+    completions: [142, 168, 185, 210, 195, 240, 228],
+    quizPassRate: [82, 85, 84, 88, 86, 91, 89]
+  },
+  '30d': {
+    labels: ['01/10', '04/10', '07/10', '10/10', '13/10', '16/10', '19/10', '22/10', '25/10', '28/10', '31/10'],
+    completions: [110, 128, 145, 172, 160, 198, 215, 205, 230, 245, 238],
+    quizPassRate: [79, 81, 83, 85, 84, 86, 88, 87, 89, 90, 89]
+  },
+  '90d': {
+    labels: ['Tháng 8', 'Giữa T8', 'Tháng 9', 'Giữa T9', 'Tháng 10', 'Giữa T10', 'Tháng 11'],
+    completions: [850, 980, 1120, 1250, 1420, 1580, 1690],
+    quizPassRate: [76, 78, 82, 84, 86, 88, 89]
+  },
+  'all': {
+    labels: ['Q1/2026', 'Q2/2026', 'Q3/2026', 'Q4/2026'],
+    completions: [2400, 3850, 5200, 6800],
+    quizPassRate: [75, 80, 85, 89]
+  }
+};
+
+function InstructorPerformanceChart({ range = '30d' }) {
+  const canvasRef = useRef(null);
+  const chartInstanceRef = useRef(null);
+
+  const currentData = ANALYTICS_CHART_DATA[range] || ANALYTICS_CHART_DATA['30d'];
+
+  useEffect(() => {
+    if (!canvasRef.current) return;
+
+    if (window.Chart) {
+      if (chartInstanceRef.current) {
+        chartInstanceRef.current.destroy();
+      }
+
+      const ctx = canvasRef.current.getContext('2d');
+      chartInstanceRef.current = new window.Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: currentData.labels,
+          datasets: [
+            {
+              label: 'Lượt Hoàn Thành Bài Học',
+              data: currentData.completions,
+              borderColor: '#D92D20',
+              backgroundColor: 'rgba(217, 45, 32, 0.05)',
+              fill: true,
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 4,
+              pointBackgroundColor: '#FFFFFF',
+              pointBorderColor: '#D92D20',
+              pointBorderWidth: 2,
+              pointHoverRadius: 6,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Tỷ Lệ Đạt Quiz (%)',
+              data: currentData.quizPassRate,
+              borderColor: '#10B981',
+              backgroundColor: 'transparent',
+              borderDash: [4, 4],
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 3,
+              pointBackgroundColor: '#FFFFFF',
+              pointBorderColor: '#10B981',
+              pointBorderWidth: 2,
+              pointHoverRadius: 5,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              display: false
+            },
+            tooltip: {
+              backgroundColor: '#101828',
+              titleFont: { family: 'Be Vietnam Pro', size: 12, weight: 'bold' },
+              bodyFont: { family: 'JetBrains Mono', size: 12 },
+              padding: 10,
+              cornerRadius: 8,
+              boxPadding: 4
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                font: { family: 'Be Vietnam Pro', size: 11 },
+                color: '#667085'
+              }
+            },
+            y: {
+              type: 'linear',
+              display: true,
+              position: 'left',
+              grid: {
+                color: 'rgba(0, 0, 0, 0.04)'
+              },
+              ticks: {
+                font: { family: 'JetBrains Mono', size: 11 },
+                color: '#667085'
+              }
+            },
+            y1: {
+              type: 'linear',
+              display: true,
+              position: 'right',
+              grid: {
+                drawOnChartArea: false
+              },
+              ticks: {
+                font: { family: 'JetBrains Mono', size: 11 },
+                color: '#10B981',
+                callback: (val) => `${val}%`
+              },
+              min: 50,
+              max: 100
+            }
+          }
+        }
+      });
+    }
+
+    return () => {
+      if (chartInstanceRef.current) {
+        chartInstanceRef.current.destroy();
+        chartInstanceRef.current = null;
+      }
+    };
+  }, [range, currentData]);
+
+  return (
+    <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F2F4F7] pb-3">
+        <div>
+          <h3 className="text-base font-bold text-[#101828]">Xu Hướng Học Tập - Tỷ Lệ Hoàn Thành Khóa Học</h3>
+          <p className="text-xs text-[#667085] mt-0.5">Theo dõi số lượt học bài hoàn tất và tỷ lệ đạt bài kiểm tra theo chu kỳ</p>
+        </div>
+        <div className="flex items-center gap-4 text-xs font-semibold">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
+            <span className="text-[#344054]">Lượt hoàn thành</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span>
+            <span className="text-[#344054]">Tỷ lệ đạt Quiz (%)</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="relative h-[280px] w-full">
+        <canvas ref={canvasRef} />
+      </div>
+    </div>
+  );
+}
+
 export default function InstructorStudioPage() {
   const navigate = useNavigate();
-
-  // Hook thông tin Giảng viên (UserController) & Quản lý khóa học (Course Service)
   const { user, fetchMe, logout } = useAuth();
   const { courses } = useCourses();
-  // TODO: Gọi courseService.createCourse() / updateCourse() cho Studio giảng viên khi API sẵn sàng
 
-  // Bắt buộc xác thực & Phân quyền ROLE_INSTRUCTOR (đọc trực tiếp từ JWT token)
+  // Bắt buộc xác thực & Phân quyền ROLE_INSTRUCTOR
   const hasFetchedRef = useRef(false);
   useEffect(() => {
     const token = tokenStorage.getAccessToken();
@@ -46,40 +624,854 @@ export default function InstructorStudioPage() {
     }
   }, [fetchMe, navigate]);
 
-  const instructorName = user?.fullName || 'Giảng viên';
+  // Thông tin Giảng viên
+  const instructorName = user?.fullName || 'TS. Nguyễn Hoàng Nam';
   const instructorEmail = user?.email || 'instructor@brainzone.vn';
-  const instructorCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#INS-STUDIO';
-  const instructorBio = user?.bio || 'Lead Architect & Giảng viên • BrainZone';
-  const instructorInitials = instructorName.split(' ').filter(Boolean).map(w => w[0]).slice(-2).join('').toUpperCase() || 'GV';
+  const instructorCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#INS-8821';
+  const instructorBio = user?.bio || 'Lead Solution Architect & Giảng viên • BrainZone';
+  const instructorInitials = instructorName.split(' ').filter(Boolean).map((w) => w[0]).slice(-2).join('').toUpperCase() || 'HN';
 
+  // Hệ thống Toasts thông báo mượt mà
+  const [toasts, setToasts] = useState([]);
+  const addToast = useCallback((title, text, type = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, title, text, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    window.showToast = (title, text, type) => addToast(title, text, type);
+    return () => {
+      window.showToast = null;
+    };
+  }, [addToast]);
+
+  // Profile Modal State
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState('info');
 
-  useEffect(() => {
-    window.__openReactProfileModal = (tab = 'info') => {
-      setProfileModalTab(tab);
-      setIsProfileModalOpen(true);
-    };
-    window.openProfileModal = window.__openReactProfileModal;
-    window.openInstructorProfileModal = window.__openReactProfileModal;
-    return () => {
-      window.__openReactProfileModal = null;
-      window.openProfileModal = null;
-      window.openInstructorProfileModal = null;
-    };
+  // Navigation & Workspace State
+  const [activeTab, setActiveTab] = useState('home');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const mainContentRef = useRef(null);
+
+  const handleNavTab = useCallback((tabKey) => {
+    setActiveTab(tabKey);
+    setIsMobileSidebarOpen(false);
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
   }, []);
 
+  // Course Management State
+  const [instructorCourses, setInstructorCourses] = useState(INITIAL_INSTRUCTOR_COURSES);
+  const [currentSelectedCourseId, setCurrentSelectedCourseId] = useState('CRS-8821');
+  const [isCourseDropdownOpen, setIsCourseDropdownOpen] = useState(false);
+  const [currentVersionMode, setCurrentVersionMode] = useState('draft'); // 'live' | 'draft'
+  const [currentCourseStatus, setCurrentCourseStatus] = useState('published'); // 'draft' | 'pending_review' | 'published' | 'rejected'
+  const [hasRejectedFeedback, setHasRejectedFeedback] = useState(false);
+
+  const currentCourse = useMemo(() => {
+    return instructorCourses.find((c) => c.id === currentSelectedCourseId) || instructorCourses[0];
+  }, [instructorCourses, currentSelectedCourseId]);
+
+  // Curriculum Data State
+  const [courseData, setCourseData] = useState(INITIAL_COURSE_DATA);
+  const [expandedModules, setExpandedModules] = useState({ 'mod-1': true, 'mod-2': true, 'mod-3': true });
+
+  // Question Bank State
+  const [questionBank, setQuestionBank] = useState(INITIAL_QUESTION_BANK);
+  const [qBankModuleFilter, setQBankModuleFilter] = useState('all');
+  const [qBankDiffFilter, setQBankDiffFilter] = useState('all');
+  const [qBankSearch, setQBankSearch] = useState('');
+
+  // Q&A State
+  const [qaThreads, setQaThreads] = useState(INITIAL_QA_THREADS);
+  const [qaFilter, setQaFilter] = useState('all'); // 'all' | 'unresolved' | 'pinned'
+  const [qaReplyInputs, setQaReplyInputs] = useState({});
+
+  // Announcements State
+  const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
+
+  // Media Tab State
+  const [activeMediaLessonId, setActiveMediaLessonId] = useState('les-1-1');
+  const [activeVideoTab, setActiveVideoTab] = useState('minio'); // 'minio' | 's3' | 'youtube'
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [youtubeInputUrl, setYoutubeInputUrl] = useState('');
+  const [readingContentDraft, setReadingContentDraft] = useState('');
+
+  // All Courses Modal State
+  const [isAllCoursesModalOpen, setIsAllCoursesModalOpen] = useState(false);
+  const [allCoursesFilterStatus, setAllCoursesFilterStatus] = useState('all');
+  const [allCoursesSearch, setAllCoursesSearch] = useState('');
+
+  // New Course Modal State
+  const [isNewCourseModalOpen, setIsNewCourseModalOpen] = useState(false);
+  const [newCourseForm, setNewCourseForm] = useState({
+    title: '',
+    code: 'CRS-' + Math.floor(1000 + Math.random() * 9000),
+    category: 'Backend & Distributed Systems',
+    price: '1,490,000 đ',
+    level: 'Chuyên sâu (Senior/Architect)',
+    description: '',
+    thumbnail: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80'
+  });
+
+  // Module Modal State
+  const [isAddModuleModalOpen, setIsAddModuleModalOpen] = useState(false);
+  const [editingModuleIndex, setEditingModuleIndex] = useState(null);
+  const [moduleTitleInput, setModuleTitleInput] = useState('');
+
+  // Lesson Modal State
+  const [isAddLessonModalOpen, setIsAddLessonModalOpen] = useState(false);
+  const [targetModuleIndex, setTargetModuleIndex] = useState(0);
+  const [editingLessonIndex, setEditingLessonIndex] = useState(null);
+  const [lessonForm, setLessonForm] = useState({
+    title: '',
+    type: 'video',
+    duration: '15:00',
+    freePreview: false
+  });
+
+  // Question Modal State
+  const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
+  const [isCsvUploadModalOpen, setIsCsvUploadModalOpen] = useState(false);
+  const [editingQuestionId, setEditingQuestionId] = useState(null);
+  const [questionForm, setQuestionForm] = useState({
+    module: 'Module 1',
+    type: 'single',
+    difficulty: 'medium',
+    content: '',
+    explanation: '',
+    options: [
+      { text: '', isCorrect: true },
+      { text: '', isCorrect: false }
+    ]
+  });
+
+  // Assign Questions to Quiz Modal State
+  const [isAssignQuestionsModalOpen, setIsAssignQuestionsModalOpen] = useState(false);
+  const [assignQuizModuleIndex, setAssignQuizModuleIndex] = useState(null);
+  const [selectedQuestionIdsForQuiz, setSelectedQuestionIdsForQuiz] = useState(['Q-DDD-01', 'Q-DDD-02']);
+
+  // Quiz Score Detail Modal State
+  const [isQuizScoreModalOpen, setIsQuizScoreModalOpen] = useState(false);
+  const [selectedQuizDetail, setSelectedQuizDetail] = useState(null);
+
+  // Announcement Modal State
+  const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
+  const [editingAnnouncementIndex, setEditingAnnouncementIndex] = useState(null);
+  const [announcementForm, setAnnouncementForm] = useState({
+    title: '',
+    content: '',
+    sendInApp: true,
+    sendEmail: true
+  });
+
+  // Submit Review & Change Log Modal State
+  const [isSubmitReviewModalOpen, setIsSubmitReviewModalOpen] = useState(false);
+  const [isChangeLogModalOpen, setIsChangeLogModalOpen] = useState(false);
+
+  // Generic Confirm Modal State
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmText: 'Xác nhận',
+    confirmClass: 'bg-[#E5382E] hover:bg-[#CC2E25] text-white',
+    onConfirm: () => {}
+  });
+
+  // Analytics Filter State
+  const [analyticsRange, setAnalyticsRange] = useState('30d');
+
+  // Đóng dropdown khi click ngoài
+  const dropdownRef = useRef(null);
   useEffect(() => {
-    const scriptEl = document.createElement('script');
-    scriptEl.src = '/scripts/InstructorStudioPage.js';
-    document.body.appendChild(scriptEl);
-    return () => {
-      scriptEl.remove();
-    };
+    function handleClickOutside(e) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setIsCourseDropdownOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, []);
+
+  // Sync Reading Lesson content when lesson changes
+  const activeLesson = useMemo(() => {
+    for (const mod of courseData.modules) {
+      for (const les of mod.lessons) {
+        if (les.id === activeMediaLessonId) return les;
+      }
+    }
+    return courseData.modules[0]?.lessons[0] || null;
+  }, [courseData, activeMediaLessonId]);
+
+  useEffect(() => {
+    if (activeLesson) {
+      setReadingContentDraft(activeLesson.content || '');
+      setYoutubeInputUrl(activeLesson.videoUrl || '');
+    }
+  }, [activeLesson]);
+
+  // =========================================================================
+  // ACTIONS & HANDLERS
+  // =========================================================================
+
+  const handleSelectCourse = useCallback((courseId) => {
+    setCurrentSelectedCourseId(courseId);
+    setIsCourseDropdownOpen(false);
+    setIsAllCoursesModalOpen(false);
+    const found = instructorCourses.find((c) => c.id === courseId);
+    if (found) {
+      addToast('Chuyển đổi khóa học', `Đang quản trị: ${found.title} (#${found.id})`, 'info');
+    }
+  }, [instructorCourses, addToast]);
+
+  const handleToggleModuleExpand = useCallback((modId) => {
+    setExpandedModules((prev) => ({ ...prev, [modId]: !prev[modId] }));
+  }, []);
+
+  const handleExpandAllModules = useCallback((expand = true) => {
+    const updated = {};
+    courseData.modules.forEach((m) => {
+      updated[m.id] = expand;
+    });
+    setExpandedModules(updated);
+  }, [courseData.modules]);
+
+  // Module Add / Edit
+  const handleOpenAddModule = useCallback(() => {
+    setEditingModuleIndex(null);
+    setModuleTitleInput('');
+    setIsAddModuleModalOpen(true);
+  }, []);
+
+  const handleOpenEditModule = useCallback((index) => {
+    setEditingModuleIndex(index);
+    setModuleTitleInput(courseData.modules[index]?.title || '');
+    setIsAddModuleModalOpen(true);
+  }, [courseData.modules]);
+
+  const handleSaveModule = useCallback((e) => {
+    e.preventDefault();
+    if (!moduleTitleInput.trim()) return;
+
+    setCourseData((prev) => {
+      const newModules = [...prev.modules];
+      if (editingModuleIndex !== null) {
+        newModules[editingModuleIndex] = {
+          ...newModules[editingModuleIndex],
+          title: moduleTitleInput.trim(),
+          hasDraftEdits: true
+        };
+      } else {
+        const newId = `mod-${newModules.length + 1}`;
+        newModules.push({
+          id: newId,
+          title: moduleTitleInput.trim(),
+          isLive: false,
+          hasDraftEdits: true,
+          lessons: [],
+          quiz: null
+        });
+        setExpandedModules((exp) => ({ ...exp, [newId]: true }));
+      }
+      return { ...prev, modules: newModules };
+    });
+
+    setIsAddModuleModalOpen(false);
+    addToast(
+      editingModuleIndex !== null ? 'Cập nhật Module' : 'Thêm Module mới',
+      `Đã lưu: ${moduleTitleInput.trim()}`,
+      'success'
+    );
+  }, [moduleTitleInput, editingModuleIndex, addToast]);
+
+  const handleMoveModule = useCallback((index, direction) => {
+    setCourseData((prev) => {
+      const newModules = [...prev.modules];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= newModules.length) return prev;
+      const temp = newModules[index];
+      newModules[index] = newModules[targetIndex];
+      newModules[targetIndex] = temp;
+      return { ...prev, modules: newModules };
+    });
+    addToast('Sắp xếp đề cương', 'Đã thay đổi thứ tự module thành công.', 'info');
+  }, [addToast]);
+
+  const handleDeleteModule = useCallback((index) => {
+    const mod = courseData.modules[index];
+    setConfirmModal({
+      isOpen: true,
+      title: 'Xóa Module Đề Cương',
+      message: `Bạn có chắc muốn xóa "${mod.title}" và toàn bộ bài học bên trong không?`,
+      confirmText: 'Xác nhận xóa',
+      confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      onConfirm: () => {
+        setCourseData((prev) => ({
+          ...prev,
+          modules: prev.modules.filter((_, i) => i !== index)
+        }));
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        addToast('Đã xóa Module', `Đã xóa module ${mod.title}`, 'info');
+      }
+    });
+  }, [courseData.modules, addToast]);
+
+  // Lesson Add / Edit
+  const handleOpenAddLesson = useCallback((modIdx) => {
+    setTargetModuleIndex(modIdx);
+    setEditingLessonIndex(null);
+    setLessonForm({
+      title: '',
+      type: 'video',
+      duration: '15:00',
+      freePreview: false
+    });
+    setIsAddLessonModalOpen(true);
+  }, []);
+
+  const handleOpenEditLesson = useCallback((modIdx, lesIdx) => {
+    setTargetModuleIndex(modIdx);
+    setEditingLessonIndex(lesIdx);
+    const les = courseData.modules[modIdx].lessons[lesIdx];
+    setLessonForm({
+      title: les.title,
+      type: les.type,
+      duration: les.duration,
+      freePreview: les.freePreview
+    });
+    setIsAddLessonModalOpen(true);
+  }, [courseData.modules]);
+
+  const handleSaveLesson = useCallback((e) => {
+    e.preventDefault();
+    if (!lessonForm.title.trim()) return;
+
+    setCourseData((prev) => {
+      const newModules = [...prev.modules];
+      const lessons = [...newModules[targetModuleIndex].lessons];
+
+      if (editingLessonIndex !== null) {
+        lessons[editingLessonIndex] = {
+          ...lessons[editingLessonIndex],
+          title: lessonForm.title.trim(),
+          type: lessonForm.type,
+          duration: lessonForm.duration,
+          freePreview: lessonForm.freePreview,
+          isNewInDraft: true
+        };
+      } else {
+        const newLesson = {
+          id: `les-${targetModuleIndex + 1}-${lessons.length + 1}`,
+          title: lessonForm.title.trim(),
+          type: lessonForm.type,
+          duration: lessonForm.duration,
+          freePreview: lessonForm.freePreview,
+          isNewInDraft: true,
+          videoSource: 'minio',
+          videoStatus: 'ready',
+          attachments: []
+        };
+        lessons.push(newLesson);
+      }
+
+      newModules[targetModuleIndex] = {
+        ...newModules[targetModuleIndex],
+        lessons,
+        hasDraftEdits: true
+      };
+      return { ...prev, modules: newModules };
+    });
+
+    setIsAddLessonModalOpen(false);
+    addToast(
+      editingLessonIndex !== null ? 'Cập nhật Bài học' : 'Thêm Bài học mới',
+      `Đã lưu: ${lessonForm.title.trim()}`,
+      'success'
+    );
+  }, [lessonForm, targetModuleIndex, editingLessonIndex, addToast]);
+
+  const handleDeleteLesson = useCallback((modIdx, lesIdx) => {
+    const les = courseData.modules[modIdx].lessons[lesIdx];
+    setConfirmModal({
+      isOpen: true,
+      title: 'Xóa Bài Học',
+      message: `Bạn có chắc chắn muốn xóa bài giảng "${les.title}"?`,
+      confirmText: 'Xóa bài học',
+      confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      onConfirm: () => {
+        setCourseData((prev) => {
+          const newModules = [...prev.modules];
+          newModules[modIdx] = {
+            ...newModules[modIdx],
+            lessons: newModules[modIdx].lessons.filter((_, i) => i !== lesIdx),
+            hasDraftEdits: true
+          };
+          return { ...prev, modules: newModules };
+        });
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        addToast('Đã xóa Bài học', `Đã xóa: ${les.title}`, 'info');
+      }
+    });
+  }, [courseData.modules, addToast]);
+
+  const handleToggleLessonFreePreview = useCallback((modIdx, lesIdx, isChecked) => {
+    setCourseData((prev) => {
+      const newModules = [...prev.modules];
+      const lessons = [...newModules[modIdx].lessons];
+      lessons[lesIdx] = { ...lessons[lesIdx], freePreview: isChecked, isNewInDraft: true };
+      newModules[modIdx] = { ...newModules[modIdx], lessons, hasDraftEdits: true };
+      return { ...prev, modules: newModules };
+    });
+    addToast(
+      'Học thử miễn phí',
+      isChecked ? 'Đã bật chế độ xem thử trước cho học viên chưa ghi danh.' : 'Đã khóa bài học vào chương trình trả phí.',
+      'info'
+    );
+  }, [addToast]);
+
+  // Media Management
+  const handleQuickManageMedia = useCallback((lessonId) => {
+    setActiveMediaLessonId(lessonId);
+    setActiveTab('media');
+    addToast('Quản lý Media', `Đang chỉnh sửa media cho bài học #${lessonId}`, 'info');
+  }, [addToast]);
+
+  const handleSimulateVideoUpload = useCallback(() => {
+    setIsUploadingVideo(true);
+    setUploadProgress(0);
+    const interval = setInterval(() => {
+      setUploadProgress((p) => {
+        if (p >= 100) {
+          clearInterval(interval);
+          setIsUploadingVideo(false);
+          addToast('Tải video thành công', 'File video đã lưu trữ an toàn trên MinIO S3 nội bộ và hoàn tất mã hóa 1080p.', 'success');
+          return 100;
+        }
+        return p + 20;
+      });
+    }, 400);
+  }, [addToast]);
+
+  const handleSaveYoutubeUrl = useCallback((e) => {
+    e.preventDefault();
+    if (!youtubeInputUrl.trim()) return;
+    setCourseData((prev) => {
+      const newModules = prev.modules.map((m) => ({
+        ...m,
+        lessons: m.lessons.map((les) =>
+          les.id === activeMediaLessonId
+            ? { ...les, videoUrl: youtubeInputUrl.trim(), videoSource: 'youtube', isNewInDraft: true }
+            : les
+        )
+      }));
+      return { ...prev, modules: newModules };
+    });
+    addToast('Lưu liên kết YouTube', 'Đã gắn URL video bài giảng thành công.', 'success');
+  }, [youtubeInputUrl, activeMediaLessonId, addToast]);
+
+  const handleSaveReadingContent = useCallback(() => {
+    setCourseData((prev) => {
+      const newModules = prev.modules.map((m) => ({
+        ...m,
+        lessons: m.lessons.map((les) =>
+          les.id === activeMediaLessonId
+            ? { ...les, content: readingContentDraft, isNewInDraft: true }
+            : les
+        )
+      }));
+      return { ...prev, modules: newModules };
+    });
+    addToast('Đã lưu nội dung bài đọc', 'Nội dung bài viết giáo trình đã được lưu vào bản nháp.', 'success');
+  }, [readingContentDraft, activeMediaLessonId, addToast]);
+
+  const handleAddAttachmentDemo = useCallback(() => {
+    const fileName = prompt('Nhập tên tài liệu đính kèm mới (ví dụ: Bai-tap-DDD.pdf):');
+    if (!fileName) return;
+    const newAtt = {
+      id: `att-${Date.now()}`,
+      name: fileName.trim(),
+      size: '5.2 MB',
+      ext: fileName.split('.').pop() || 'pdf'
+    };
+    setCourseData((prev) => {
+      const newModules = prev.modules.map((m) => ({
+        ...m,
+        lessons: m.lessons.map((les) =>
+          les.id === activeMediaLessonId
+            ? { ...les, attachments: [...les.attachments, newAtt], isNewInDraft: true }
+            : les
+        )
+      }));
+      return { ...prev, modules: newModules };
+    });
+    addToast('Đính kèm tài liệu', `Đã thêm tài liệu: ${newAtt.name}`, 'success');
+  }, [activeMediaLessonId, addToast]);
+
+  const handleDeleteAttachment = useCallback((attId) => {
+    setCourseData((prev) => {
+      const newModules = prev.modules.map((m) => ({
+        ...m,
+        lessons: m.lessons.map((les) =>
+          les.id === activeMediaLessonId
+            ? { ...les, attachments: les.attachments.filter((a) => a.id !== attId), isNewInDraft: true }
+            : les
+        )
+      }));
+      return { ...prev, modules: newModules };
+    });
+    addToast('Xóa tài liệu', 'Đã gỡ tài liệu đính kèm khỏi bài giảng.', 'info');
+  }, [activeMediaLessonId, addToast]);
+
+  // Question Bank
+  const filteredQuestionBank = useMemo(() => {
+    const q = qBankSearch.trim().toLowerCase();
+    return questionBank.filter((item) => {
+      const matchMod = qBankModuleFilter === 'all' || item.module === qBankModuleFilter;
+      const matchDiff = qBankDiffFilter === 'all' || item.difficulty === qBankDiffFilter;
+      const matchQ =
+        !q ||
+        item.id.toLowerCase().includes(q) ||
+        item.content.toLowerCase().includes(q) ||
+        item.options.some((opt) => opt.text.toLowerCase().includes(q));
+      return matchMod && matchDiff && matchQ;
+    });
+  }, [questionBank, qBankModuleFilter, qBankDiffFilter, qBankSearch]);
+
+  const handleOpenAddQuestion = useCallback(() => {
+    setEditingQuestionId(null);
+    setQuestionForm({
+      module: 'Module 1',
+      type: 'single',
+      difficulty: 'medium',
+      content: '',
+      explanation: '',
+      options: [
+        { text: '', isCorrect: true },
+        { text: '', isCorrect: false },
+        { text: '', isCorrect: false },
+        { text: '', isCorrect: false }
+      ]
+    });
+    setIsQuestionModalOpen(true);
+  }, []);
+
+  const handleOpenEditQuestion = useCallback((q) => {
+    setEditingQuestionId(q.id);
+    setQuestionForm({
+      module: q.module,
+      type: q.type,
+      difficulty: q.difficulty,
+      content: q.content,
+      explanation: q.explanation || '',
+      options: q.options.map((opt) => ({ ...opt }))
+    });
+    setIsQuestionModalOpen(true);
+  }, []);
+
+  const handleSaveQuestion = useCallback((e) => {
+    e.preventDefault();
+    if (!questionForm.content.trim()) return;
+
+    if (editingQuestionId) {
+      setQuestionBank((prev) =>
+        prev.map((q) => (q.id === editingQuestionId ? { ...questionForm, id: q.id } : q))
+      );
+      addToast('Cập nhật câu hỏi', `Đã lưu câu hỏi #${editingQuestionId}`, 'success');
+    } else {
+      const newId = `Q-${Math.floor(100 + Math.random() * 900)}`;
+      setQuestionBank((prev) => [{ ...questionForm, id: newId }, ...prev]);
+      addToast('Thêm câu hỏi mới', `Đã tạo câu hỏi #${newId} vào Ngân hàng đề thi`, 'success');
+    }
+    setIsQuestionModalOpen(false);
+  }, [questionForm, editingQuestionId, addToast]);
+
+  const handleDeleteQuestion = useCallback((qId) => {
+    setConfirmModal({
+      isOpen: true,
+      title: 'Xóa Câu Hỏi Khỏi Ngân Hàng',
+      message: `Bạn có chắc muốn xóa câu hỏi #${qId}? Thao tác này sẽ không thể hoàn tác.`,
+      confirmText: 'Xác nhận xóa',
+      confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      onConfirm: () => {
+        setQuestionBank((prev) => prev.filter((q) => q.id !== qId));
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        addToast('Đã xóa câu hỏi', `Đã xóa #${qId} khỏi ngân hàng đề thi.`, 'info');
+      }
+    });
+  }, [addToast]);
+
+  const handleImportCsvQuestions = useCallback(
+    (newQuestions) => {
+      if (!newQuestions || newQuestions.length === 0) return;
+      setQuestionBank((prev) => [...newQuestions, ...prev]);
+      addToast(
+        'Tạo câu hỏi từ CSV',
+        `Đã tạo thành công ${newQuestions.length} câu hỏi mới vào Ngân hàng đề thi theo đúng quy tắc backend.`,
+        'success'
+      );
+    },
+    [addToast]
+  );
+
+  // Q&A
+  const filteredQaThreads = useMemo(() => {
+    return qaThreads.filter((t) => {
+      if (qaFilter === 'unresolved') return !t.isResolved;
+      if (qaFilter === 'pinned') return t.isPinned;
+      return true;
+    });
+  }, [qaThreads, qaFilter]);
+
+  const handleTogglePinQa = useCallback((id) => {
+    setQaThreads((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, isPinned: !t.isPinned } : t))
+    );
+    addToast('Ghim thảo luận', 'Đã thay đổi trạng thái ghim câu hỏi.', 'info');
+  }, [addToast]);
+
+  const handleToggleResolveQa = useCallback((id) => {
+    setQaThreads((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, isResolved: !t.isResolved } : t))
+    );
+    addToast('Trạng thái câu hỏi', 'Đã cập nhật trạng thái giải quyết.', 'success');
+  }, [addToast]);
+
+  const handleSubmitQaReply = useCallback((threadId) => {
+    const text = qaReplyInputs[threadId]?.trim();
+    if (!text) return;
+
+    const newReply = {
+      id: `rep-${Date.now()}`,
+      author: `${instructorName} (Giảng viên)`,
+      time: 'Vừa xong',
+      content: text,
+      isInstructor: true
+    };
+
+    setQaThreads((prev) =>
+      prev.map((t) =>
+        t.id === threadId
+          ? { ...t, isResolved: true, replies: [...t.replies, newReply] }
+          : t
+      )
+    );
+
+    setQaReplyInputs((prev) => ({ ...prev, [threadId]: '' }));
+    addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo ngay tức thì.', 'success');
+  }, [qaReplyInputs, instructorName, addToast]);
+
+  // Announcements
+  const handleOpenCreateAnnouncement = useCallback(() => {
+    setEditingAnnouncementIndex(null);
+    setAnnouncementForm({
+      title: '',
+      content: '',
+      sendInApp: true,
+      sendEmail: true
+    });
+    setIsAnnouncementModalOpen(true);
+  }, []);
+
+  const handleOpenEditAnnouncement = useCallback((idx) => {
+    setEditingAnnouncementIndex(idx);
+    const anc = announcements[idx];
+    setAnnouncementForm({
+      title: anc.title,
+      content: anc.content,
+      sendInApp: true,
+      sendEmail: true
+    });
+    setIsAnnouncementModalOpen(true);
+  }, [announcements]);
+
+  const handleSaveAnnouncement = useCallback((e) => {
+    e.preventDefault();
+    if (!announcementForm.title.trim() || !announcementForm.content.trim()) return;
+
+    if (editingAnnouncementIndex !== null) {
+      setAnnouncements((prev) => {
+        const next = [...prev];
+        next[editingAnnouncementIndex] = {
+          ...next[editingAnnouncementIndex],
+          title: announcementForm.title.trim(),
+          content: announcementForm.content.trim(),
+          isEdited: true
+        };
+        return next;
+      });
+      addToast('Cập nhật bản tin', 'Bản tin khóa học đã được chỉnh sửa thành công.', 'success');
+    } else {
+      const newAnc = {
+        id: `anc-${Date.now()}`,
+        title: announcementForm.title.trim(),
+        content: announcementForm.content.trim(),
+        time: 'Vừa xong',
+        inAppSent: 14820,
+        emailSent: 12450,
+        isEdited: false
+      };
+      setAnnouncements((prev) => [newAnc, ...prev]);
+      addToast(
+        'Phát bản tin thành công',
+        'Đã gửi thông báo đến 14,820 học viên trong khóa học.',
+        'success'
+      );
+    }
+    setIsAnnouncementModalOpen(false);
+  }, [announcementForm, editingAnnouncementIndex, addToast]);
+
+  const handleDeleteAnnouncement = useCallback((idx) => {
+    const anc = announcements[idx];
+    setConfirmModal({
+      isOpen: true,
+      title: 'Xóa Bản Tin Khóa Học',
+      message: `Bạn có chắc chắn muốn xóa bản tin "${anc.title}"?`,
+      confirmText: 'Xác nhận xóa',
+      confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      onConfirm: () => {
+        setAnnouncements((prev) => prev.filter((_, i) => i !== idx));
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        addToast('Đã xóa bản tin', 'Bản tin đã được gỡ khỏi danh sách.', 'info');
+      }
+    });
+  }, [announcements, addToast]);
+
+  // Version Mode & Publishing
+  const handleSetVersionMode = useCallback((mode) => {
+    setCurrentVersionMode(mode);
+    addToast(
+      'Chuyển đổi phiên bản',
+      mode === 'live' ? 'Đang xem Bản Trực Tiếp v1.2 (Chỉ đọc)' : 'Đang soạn thảo Bản Nháp Song Song v1.3 (Shadow Draft)',
+      mode === 'live' ? 'info' : 'warning'
+    );
+  }, [addToast]);
+
+  const handleDiscardDraft = useCallback(() => {
+    setConfirmModal({
+      isOpen: true,
+      title: 'Hủy Toàn Bộ Bản Nháp Song Song',
+      message: 'Mọi thay đổi chưa nộp duyệt trong bản nháp v1.3 sẽ bị xóa và đồng bộ lại 100% theo bản Live v1.2. Thao tác này không thể hoàn tác.',
+      confirmText: 'Hủy bản nháp',
+      confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      onConfirm: () => {
+        setCourseData(INITIAL_COURSE_DATA);
+        setCurrentVersionMode('live');
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        addToast('Đã hủy bản nháp', 'Khóa học đã trở về nguyên trạng Bản trực tiếp v1.2.', 'info');
+      }
+    });
+  }, [addToast]);
+
+  const handleSubmitForReview = useCallback(() => {
+    setCurrentCourseStatus('pending_review');
+    setIsSubmitReviewModalOpen(false);
+    setIsChangeLogModalOpen(false);
+    addToast(
+      'Đã gửi yêu cầu kiểm duyệt',
+      'Đề cương và bài giảng bản v1.3 đã chuyển đến Quản trị viên (ROLE_ADMIN). Trạng thái hiện tại: Đang kiểm duyệt.',
+      'success'
+    );
+  }, [addToast]);
+
+  // Create New Course
+  const handleCreateCourseSubmit = useCallback((e) => {
+    e.preventDefault();
+    if (!newCourseForm.title.trim()) return;
+
+    const newCourseItem = {
+      id: newCourseForm.code,
+      title: newCourseForm.title.trim(),
+      status: 'draft',
+      statusText: 'BẢN NHÁP v0.1',
+      badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+      students: '0',
+      modules: 1,
+      videos: 0,
+      completion: '0%',
+      quizAttempts: '0',
+      revenue: '0 đ',
+      updatedAt: 'Vừa tạo'
+    };
+
+    setInstructorCourses((prev) => [newCourseItem, ...prev]);
+    setCurrentSelectedCourseId(newCourseItem.id);
+    setIsNewCourseModalOpen(false);
+    addToast('Khởi tạo khóa học thành công', `Bắt đầu thiết kế: ${newCourseItem.title} (#${newCourseItem.id})`, 'success');
+  }, [newCourseForm, addToast]);
+
+  // Test Scenario Switcher
+  const handleTestScenario = useCallback((scenario) => {
+    if (scenario === 'draft_edits') {
+      setCurrentVersionMode('draft');
+      setCurrentCourseStatus('published');
+      setHasRejectedFeedback(false);
+      addToast('Scenario: Draft Edits', 'Chế độ Bản Nháp Song Song với các bài học bổ sung.', 'info');
+    } else if (scenario === 'rejected_feedback') {
+      setCurrentVersionMode('draft');
+      setCurrentCourseStatus('rejected');
+      setHasRejectedFeedback(true);
+      addToast('Scenario: Rejected Feedback', 'Hiển thị banner phản hồi từ Quản trị viên kèm lý do từ chối.', 'warning');
+    } else if (scenario === 'frozen_review') {
+      setCurrentVersionMode('draft');
+      setCurrentCourseStatus('pending_review');
+      setHasRejectedFeedback(false);
+      addToast('Scenario: Frozen Review', 'Khóa học đang trong hàng đợi kiểm duyệt (đóng băng đề cương).', 'info');
+    } else if (scenario === 'live_only') {
+      setCurrentVersionMode('live');
+      setCurrentCourseStatus('published');
+      setHasRejectedFeedback(false);
+      addToast('Scenario: Live Only', 'Xem bản trực tiếp đã phát hành của khóa học.', 'success');
+    }
+  }, [addToast]);
 
   return (
-    <div className="instructorstudiopage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col font-sans antialiased text-[#17171C] overflow-hidden bg-[#F8FAFC]">
+    <div className="instructorstudiopage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col font-sans antialiased text-[#101828] overflow-hidden bg-[#F8FAFC]">
+      
+      {/* Toast Notifications Overlay */}
+      <div className="fixed top-20 right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-sm w-full">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto p-4 rounded-xl border shadow-lg flex items-start gap-3 transition-all animate-pop-in ${
+              toast.type === 'success'
+                ? 'bg-white border-emerald-200 text-emerald-950'
+                : toast.type === 'warning'
+                ? 'bg-white border-amber-200 text-amber-950'
+                : toast.type === 'error'
+                ? 'bg-white border-rose-200 text-rose-950'
+                : 'bg-white border-[#EAECF0] text-[#101828]'
+            }`}
+          >
+            <span className={`material-symbols-outlined text-xl shrink-0 mt-0.5 ${
+              toast.type === 'success' ? 'text-emerald-600' :
+              toast.type === 'warning' ? 'text-amber-600' :
+              toast.type === 'error' ? 'text-rose-600' : 'text-[#D92D20]'
+            }`}>
+              {toast.type === 'success' ? 'check_circle' :
+               toast.type === 'warning' ? 'warning' :
+               toast.type === 'error' ? 'error' : 'info'}
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-bold text-[#101828]">{toast.title}</div>
+              <div className="text-xs text-[#475467] mt-0.5 leading-relaxed">{toast.text}</div>
+            </div>
+            <button
+              onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
+              className="text-[#98A2B3] hover:text-[#101828] text-xs cursor-pointer p-0.5"
+            >
+              <span className="material-symbols-outlined text-base">close</span>
+            </button>
+          </div>
+        ))}
+      </div>
+
       {/* Profile & Security Modal */}
       <ProfileModal
         isOpen={isProfileModalOpen}
@@ -87,2209 +1479,2806 @@ export default function InstructorStudioPage() {
         initialTab={profileModalTab}
       />
 
-{/* ================= TOP GLOBAL / STUDIO NAVIGATION HEADER (full-bleed, rigid pinned) ================= */}
+      {/* ================= TOP GLOBAL / STUDIO NAVIGATION HEADER ================= */}
+      <header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#EAECF0] shadow-xs flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full">
+        {/* Left: Mobile Menu Toggle, Brand Logo & Course Selector Dropdown */}
+        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Mobile Sidebar Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+              className="lg:hidden p-2 rounded-xl border border-[#EAECF0] text-[#344054] hover:bg-slate-50 cursor-pointer"
+              aria-label="Mở menu điều hướng"
+            >
+              <span className="material-symbols-outlined text-xl">menu</span>
+            </button>
 
-<header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full">
-    
-    {/* Left: Mobile Menu Toggle, Brand Logo & Course Title Display */}
-    <div className="flex items-center gap-6 sm:gap-9 min-w-0">
-      <div className="flex items-center gap-3 shrink-0">
-        {/* Mobile Sidebar Toggle */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-2 rounded-xl border border-[#ECECF1] text-slate-600 hover:bg-slate-100 cursor-pointer" aria-label="Mở menu">
-          <span className="material-symbols-outlined text-xl">menu</span>
-        </button>
-
-        {/* Brand Logo (Giữ kích thước chuẩn logo lớn như student-dashboard.html) */}
-        <a href="index.html" className="flex items-center shrink-0" aria-label="StudioLMS">
-          <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png" alt="StudioLMS" className="h-12 sm:h-14 w-auto object-contain" onError={(e) => { try { (new Function('event', 'e', "this.style.display='none';this.nextElementSibling.style.display='block'")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} />
-          <span style={{"display":"none"}} className="font-mono font-bold text-2xl text-navy-900">STUDIO<span className="text-brand-500">.LMS</span></span>
-        </a>
-      </div>
-
-      {/* Course Title Dropdown Selector (Giảm lại xíu vừa vặn, thanh thoát, không tràn đè) */}
-      <div className="relative min-w-0 shrink" id="courseDropdownContainer">
-        <button id="courseDropdownBtn" onClick={(e) => { try { (new Function('event', 'e', "toggleCourseDropdown()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn group flex items-center gap-1.5 p-1 sm:px-2 sm:py-1 rounded-xl border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer text-left max-w-[190px] sm:max-w-[260px] lg:max-w-[320px] shrink" title="Bấm để chuyển đổi khóa học đang thiết kế">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span id="headerCourseCode" className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-8821</span>
-              <span id="courseStatusBadge" className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
-            </div>
-            <div className="flex items-center gap-1 mt-0.5">
-              <h1 id="currentCourseTitleDisplay" className="text-sm font-bold text-[#0E1424] truncate tracking-tight group-hover:text-[#E5382E] transition-colors max-w-[140px] sm:max-w-[200px] lg:max-w-[260px]">
-                Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
-              </h1>
-              <span id="courseDropdownArrow" className="material-symbols-outlined text-base text-[#6E6E7A] group-hover:text-[#0E1424] transition-transform duration-200 shrink-0">expand_more</span>
-            </div>
-          </div>
-        </button>
-
-        {/* Course Dropdown Popover Menu */}
-        <div id="courseDropdownMenu" className="hidden absolute left-0 mt-4 w-[340px] sm:w-[400px] bg-white border border-[#ECECF1] rounded-none shadow-2xl p-4 z-50 animate-pop-in space-y-2.5">
-          
-          <div className="px-1 py-1 flex items-center justify-between border-b border-slate-100">
-            <div className="flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-sm text-[#E5382E]">history</span>
-              <span className="text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">3 Thiết kế mới nhất</span>
-            </div>
-            <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-none">Gần đây</span>
+            {/* Brand Logo */}
+            <Link to="/" className="flex items-center shrink-0" aria-label="StudioLMS">
+              <img
+                src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
+                alt="BrainZone LMS"
+                className="h-12 sm:h-14 w-auto object-contain"
+              />
+            </Link>
           </div>
 
-          {/* 3 Latest Designs List (Dynamic from JS) */}
-          <div className="space-y-2" id="latestCoursesList">
-            {/* Course 1 (Active) */}
-            <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-8821')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-[#FDECEB]/70 border border-[#FBD8D6] hover:bg-[#FDECEB] transition-all cursor-pointer flex items-center justify-between gap-3 group">
+          {/* Course Title Dropdown Selector */}
+          <div className="relative min-w-0 shrink" ref={dropdownRef}>
+            <button
+              type="button"
+              onClick={() => setIsCourseDropdownOpen((prev) => !prev)}
+              className="group flex items-center gap-1.5 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-transparent hover:border-[#EAECF0] hover:bg-slate-50 transition-all cursor-pointer text-left max-w-[200px] sm:max-w-[280px] lg:max-w-[340px] shrink"
+              title="Bấm để chuyển đổi khóa học đang thiết kế"
+            >
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono font-bold text-[#E5382E]">#CRS-8821</span>
-                  <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
-                  <span className="text-[11px] text-[#6E6E7A] font-medium">Vừa chỉnh sửa</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-mono font-bold text-[#667085]">#{currentCourse.id}</span>
+                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full border ${currentCourse.badgeClass}`}>
+                    {currentCourse.statusText}
+                  </span>
                 </div>
-                <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
-                  Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
+                <div className="flex items-center gap-1 mt-0.5">
+                  <h1 className="text-sm font-bold text-[#101828] truncate tracking-tight group-hover:text-[#D92D20] transition-colors max-w-[150px] sm:max-w-[220px] lg:max-w-[280px]">
+                    {currentCourse.title}
+                  </h1>
+                  <span className={`material-symbols-outlined text-base text-[#667085] transition-transform duration-200 shrink-0 ${isCourseDropdownOpen ? 'rotate-180 text-[#101828]' : ''}`}>
+                    expand_more
+                  </span>
                 </div>
               </div>
-              <span className="material-symbols-outlined text-sm text-[#E5382E] shrink-0">check_circle</span>
             </button>
 
-            {/* Course 2 */}
-            <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-2048')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-white border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer flex items-center justify-between gap-3 group">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-2048</span>
-                  <span className="badge badge-amber font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">NHÁP v0.4</span>
-                  <span className="text-[11px] text-[#6E6E7A] font-medium">2 giờ trước</span>
+            {/* Course Dropdown Popover Menu */}
+            {isCourseDropdownOpen && (
+              <div className="absolute left-0 mt-3 w-[340px] sm:w-[400px] bg-white border border-[#EAECF0] rounded-2xl shadow-xl p-4 z-50 animate-pop-in space-y-3">
+                <div className="px-1 py-1 flex items-center justify-between border-b border-[#F2F4F7]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-sm text-[#D92D20]">history</span>
+                    <span className="text-[11px] font-bold text-[#667085] uppercase tracking-wider">3 Khóa học gần đây</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 font-mono">
+                    Gần đây
+                  </span>
                 </div>
-                <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
-                  Lập Trình Go &amp; Distributed Systems Core
+
+                {/* 3 Latest Courses List */}
+                <div className="space-y-1.5">
+                  {instructorCourses.slice(0, 3).map((c) => {
+                    const isActive = c.id === currentSelectedCourseId;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => handleSelectCourse(c.id)}
+                        className={`w-full text-left p-3 rounded-xl transition-all cursor-pointer flex items-center justify-between gap-3 group border ${
+                          isActive
+                            ? 'bg-red-50/60 border-red-200'
+                            : 'bg-white border-transparent hover:border-[#EAECF0] hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[11px] font-mono font-bold ${isActive ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                              #{c.id}
+                            </span>
+                            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full border ${c.badgeClass}`}>
+                              {c.status === 'live' ? 'LIVE' : c.status === 'draft' ? 'NHÁP' : 'CHỜ DUYỆT'}
+                            </span>
+                            <span className="text-[11px] text-[#667085]">{c.updatedAt}</span>
+                          </div>
+                          <div className="text-xs font-bold text-[#101828] truncate mt-1 group-hover:text-[#D92D20]">
+                            {c.title}
+                          </div>
+                        </div>
+                        {isActive && (
+                          <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">check_circle</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 border-t border-[#F2F4F7] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCourseDropdownOpen(false);
+                      setIsAllCoursesModalOpen(true);
+                    }}
+                    className="text-xs font-semibold text-[#344054] hover:text-[#D92D20] flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-base">view_list</span>
+                    <span>Tất cả {instructorCourses.length} khóa học</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCourseDropdownOpen(false);
+                      setIsNewCourseModalOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold cursor-pointer transition-colors flex items-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-sm">add</span>
+                    <span>Tạo mới</span>
+                  </button>
                 </div>
               </div>
-              <span className="material-symbols-outlined text-sm text-[#A6A6B0] shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">arrow_forward</span>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Version Switcher, Action Buttons, Role Switcher & Profile */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Dual Version Mode Switcher Pill */}
+          <div className="bg-[#F2F4F7] border border-[#EAECF0] rounded-xl p-1 flex items-center gap-1 text-xs">
+            <button
+              type="button"
+              onClick={() => handleSetVersionMode('live')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                currentVersionMode === 'live'
+                  ? 'bg-white text-emerald-800 border border-emerald-200 shadow-2xs'
+                  : 'text-[#667085] hover:text-[#101828]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-base text-emerald-600">verified</span>
+              <span className="hidden md:inline">Bản trực tiếp</span> v1.2
             </button>
-
-            {/* Course 3 */}
-            <button onClick={(e) => { try { (new Function('event', 'e', "selectCourseFromDropdown('CRS-1002')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full text-left p-2.5 rounded-none bg-white border border-transparent hover:border-[#ECECF1] hover:bg-slate-50 transition-all cursor-pointer flex items-center justify-between gap-3 group">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">#CRS-1002</span>
-                  <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2 rounded-none">LIVE</span>
-                  <span className="text-[11px] text-[#6E6E7A] font-medium">Hôm qua</span>
-                </div>
-                <div className="text-xs font-bold text-[#0E1424] truncate mt-0.5 group-hover:text-[#E5382E]">
-                  Hướng Dẫn Docker &amp; K8s Từ Cơ Bản Đến Nâng Cao
-                </div>
-              </div>
-              <span className="material-symbols-outlined text-sm text-[#A6A6B0] shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">arrow_forward</span>
+            <button
+              type="button"
+              onClick={() => handleSetVersionMode('draft')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                currentVersionMode === 'draft'
+                  ? 'bg-amber-100 text-amber-950 border border-amber-300 shadow-2xs'
+                  : 'text-[#667085] hover:text-[#101828]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-base text-amber-700">edit_document</span>
+              <span className="hidden md:inline">Bản nháp</span> v1.3
             </button>
           </div>
 
-          {/* Bottom Action: Xem thêm (show ra hết tất cả) */}
-          <div className="pt-2 border-t border-[#ECECF1] flex items-center gap-2">
-            <button onClick={(e) => { try { (new Function('event', 'e', "openAllCoursesModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-2 px-3 rounded-none bg-white hover:bg-[#FDECEB] text-[#17171C] hover:text-[#E5382E] font-bold text-xs transition-colors flex items-center justify-center gap-1.5 border border-[#ECECF1] hover:border-[#FBD8D6] cursor-pointer">
-              <span className="material-symbols-outlined text-base">apps</span>
-              <span>Xem thêm (Tất cả 12 khóa học)</span>
+          {/* Action Button: Discard Draft */}
+          {currentVersionMode === 'draft' && (
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer"
+              title="Hủy toàn bộ bản nháp song song"
+            >
+              <span className="material-symbols-outlined text-base text-rose-700">delete_sweep</span>
+              <span className="hidden lg:inline">Hủy Nháp</span>
             </button>
-          </div>
-        </div>
-      </div>
-    </div>
+          )}
 
-    {/* Right: Version Mode Switcher & Quick Actions (Giảm lại xíu gọn gàng, tinh tế) */}
-    <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-      
-      {/* Live vs Shadow Draft Version Switcher */}
-      <div className="bg-white border border-[#ECECF1] rounded-xl p-1 flex items-center gap-1 text-xs">
-        <button id="btnVersionLive" onClick={(e) => { try { (new Function('event', 'e', "setVersionMode('live')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-2.5 sm:px-3 py-1.5 rounded-lg text-[#6E6E7A] hover:text-[#17171C] font-bold transition-all flex items-center gap-1 cursor-pointer">
-          <span className="material-symbols-outlined text-base text-emerald-600">verified</span>
-          <span className="hidden md:inline">Bản trực tiếp</span> v1.2
-        </button>
-        <button id="btnVersionDraft" onClick={(e) => { try { (new Function('event', 'e', "setVersionMode('draft')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-100 text-amber-950 font-bold border border-amber-300 transition-all flex items-center gap-1 cursor-pointer shadow-2xs">
-          <span className="material-symbols-outlined text-base text-amber-700">edit_document</span>
-          <span className="hidden md:inline">Bản nháp</span> v1.3
-        </button>
-      </div>
+          {/* Dynamic Action Button: Submit for Review */}
+          <button
+            type="button"
+            onClick={() => setIsSubmitReviewModalOpen(true)}
+            className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs sm:text-sm shadow-xs flex items-center gap-1 cursor-pointer transition-all"
+          >
+            <span className="material-symbols-outlined text-base">send</span>
+            <span className="hidden sm:inline">Gửi Duyệt</span>
+            <span className="sm:hidden">Duyệt</span>
+          </button>
 
-      {/* Action Button: Discard Draft */}
-      <button id="btnDiscardDraft" onClick={(e) => { try { (new Function('event', 'e', "openDiscardDraftModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer" title="Hủy toàn bộ bản nháp song song">
-        <span className="material-symbols-outlined text-base text-rose-700">delete_sweep</span>
-        <span className="hidden lg:inline">Hủy Nháp</span>
-      </button>
+          {/* Notification Bell */}
+          <NotificationCenter
+            variant="default"
+            buttonClassName="relative p-2 sm:p-2.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] transition-colors cursor-pointer flex items-center justify-center shadow-2xs"
+            iconClassName="text-xl text-[#667085]"
+            badgeSizeClassName="min-w-[17px] h-[17px] text-[10px]"
+          />
 
-      {/* Dynamic Action Button: Submit for Review */}
-      <button id="btnSubmitReview" onClick={(e) => { try { (new Function('event', 'e', "handleSubmitReviewClick()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-xs flex items-center gap-1 cursor-pointer transition-all">
-        <span className="material-symbols-outlined text-base">send</span>
-        <span id="btnSubmitReviewText" className="hidden sm:inline">Gửi Duyệt</span>
-        <span className="sm:hidden">Gửi Duyệt</span>
-      </button>
+          {/* Role Switcher */}
+          <RoleSwitcher
+            currentRole={SYSTEM_ROLES.INSTRUCTOR}
+            buttonLabel="Giảng viên"
+            buttonClassName="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] transition-colors cursor-pointer shadow-2xs"
+            onLogout={() => {
+              logout();
+              navigate('/login');
+            }}
+            logoutLabel="Đăng xuất Giảng viên"
+          />
 
-      {/* Notification Bell (Notification Service) */}
-      <NotificationCenter
-        variant="default"
-        buttonClassName="tactile-btn relative p-2 sm:p-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
-        iconClassName="text-xl text-[#6E6E7A]"
-        badgeSizeClassName="min-w-[17px] h-[17px] text-[10px]"
-      />
-
-      {/* Role Switcher */}
-      <RoleSwitcher
-        currentRole={SYSTEM_ROLES.INSTRUCTOR}
-        buttonLabel="Giảng viên"
-        buttonClassName="tactile-btn flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] transition-colors cursor-pointer"
-        onLogout={() => {
-          logout();
-          navigate('/login');
-        }}
-        logoutLabel="Đăng xuất Giảng viên"
-      />
-
-      {/* User Profile Button (Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật) */}
-      <button
-        onClick={() => {
-          setProfileModalTab('info');
-          setIsProfileModalOpen(true);
-        }}
-        id="userProfileBtn"
-        className="tactile-btn flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424] cursor-pointer transition-colors shadow-2xs"
-        title="Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
-      >
-        <div className="w-8 h-8 rounded-full bg-[#0E1424] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
-          {instructorInitials}
-        </div>
-        <div className="hidden sm:flex flex-col text-left min-w-0">
-          <span className="text-sm font-bold text-[#0E1424] truncate leading-tight">{instructorName}</span>
-          <span className="text-[11px] text-[#6E6E7A] font-medium leading-none">{instructorCode}</span>
-        </div>
-      </button>
-
-    </div>
-  </header>
-
-
-  
-{/* ================= WORKSPACE WRAPPER (SIDEBAR + MAIN CONTENT) ================= */}
-
-<div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
-
-    {/* ================= STUDIO SIDEBAR NAVIGATION (Cố định cứng vị trí, không di chuyển khi cuộn) ================= */}
-  <aside id="studioSidebar" className="hidden lg:flex w-60 xl:w-[17rem] shrink-0 bg-white border-r border-[#F1DAD8] flex-col h-full overflow-y-auto custom-scrollbar select-none shadow-xs z-30">
-    
-    {/* 1. Thông Tin Giảng Viên (tương tự student-dashboard.html) */}
-    <div
-      onClick={() => {
-        setProfileModalTab('info');
-        setIsProfileModalOpen(true);
-      }}
-      className="p-3.5 sm:p-4 flex items-center justify-between gap-2.5 border-b border-[#F1DAD8] bg-white cursor-pointer hover:bg-slate-50 transition-colors"
-      title="Mở Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-9 h-9 shrink-0 rounded-xl bg-[#0E1424] text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-          {instructorInitials}
-        </div>
-        <div className="min-w-0">
-          <div className="text-lg font-bold text-[#0E1424] truncate">{instructorName}</div>
-          <div className="text-[12px] text-[#6E6E7A] truncate">{instructorBio}</div>
-          <div className="text-[11px] text-[#A6A6B0] font-mono truncate">{instructorCode} • {instructorEmail}</div>
-        </div>
-      </div>
-      <button onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" title="Đóng menu">
-        <span className="material-symbols-outlined text-lg">close</span>
-      </button>
-    </div>
-
-    {/* 2. Navigation Tabs Nghiệp Vụ */}
-    
-    <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto custom-scrollbar">
-        <div className="px-2.5 pb-1 text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Tổng quan &amp; Điều hành</div>
-        
-        {/* Tab 0: TRANG CHỦ & THÔNG TIN ƯU TIÊN (Active by default) */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('home')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavHome" className="w-full text-left px-3.5 py-2.5 text-xs font-bold rounded-xl text-white bg-[#A8241D] border border-[#A8241D] transition-all flex items-center gap-2.5 cursor-pointer shadow-2xs relative">
-          <span className="material-symbols-outlined text-lg">dashboard</span>
-          <span className="flex-1">Trang Chủ &amp; Ưu Tiên</span>
-          <span className="badge badge-red font-mono text-[11px] font-bold px-1.5 py-0.2">3 GẤP</span>
-        </button>
-
-        <div className="px-2.5 pt-2 pb-1 text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Nghiệp vụ giảng dạy</div>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('curriculum')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavCurriculum" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer relative">
-          <span className="material-symbols-outlined text-lg">account_tree</span>
-          <span className="flex-1">Đề Cương &amp; Bài Học</span>
-        </button>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('media')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavMedia" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer">
-          <span className="material-symbols-outlined text-lg">video_library</span>
-          <span className="flex-1">Video &amp; Tài Liệu</span>
-        </button>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('quizbank')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavQuizbank" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer">
-          <span className="material-symbols-outlined text-lg">quiz</span>
-          <span className="flex-1">Ngân Hàng Đề Thi</span>
-        </button>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavQa" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer relative">
-          <span className="material-symbols-outlined text-lg">question_answer</span>
-          <span className="flex-1">Hỏi Đáp Học Viên</span>
-          <span id="qaUnreadBadge" className="px-1.5 py-0.5 rounded-full bg-[#E5382E] text-white text-xs font-bold font-mono">3</span>
-        </button>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('announcements')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavAnnouncements" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer">
-          <span className="material-symbols-outlined text-lg">campaign</span>
-          <span className="flex-1">Bản Tin Khóa Học</span>
-        </button>
-
-        <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('analytics')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabNavAnalytics" className="w-full text-left px-3.5 py-2.5 text-xs font-semibold rounded-xl text-[#6E6E7A] hover:text-[#0E1424] hover:bg-slate-50 border border-transparent transition-all flex items-center gap-2.5 cursor-pointer">
-          <span className="material-symbols-outlined text-lg">analytics</span>
-          <span className="flex-1">Báo Cáo &amp; Thống Kê</span>
-        </button>
-      </nav>
-
-    {/* 4. Sidebar Footer */}
-    <div className="p-3 border-t border-[#ECECF1] bg-white flex items-center justify-between text-xs">
-      <a href="index.html" className="flex items-center gap-1.5 text-xs text-[#6E6E7A] hover:text-[#E5382E] transition-colors py-1 px-2 rounded-lg hover:bg-white" title="Trở về cổng chính">
-        <span className="material-symbols-outlined text-base">arrow_back</span>
-        <span className="font-medium">Về trang chủ</span>
-      </a>
-      <span className="text-[11px] text-[#A6A6B0] font-mono">v1.2 Studio</span>
-    </div>
-  </aside>
-
-  {/* Mobile Sidebar Backdrop */}
-  <div id="sidebarBackdrop" onClick={(e) => { try { (new Function('event', 'e', "toggleMobileSidebar()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="fixed inset-0 bg-black/50 backdrop-blur-xs z-[65] lg:hidden hidden"></div>
-
-    {/* ================= RIGHT COLUMN: MAIN WORKSPACE ================= */}
-    <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      
-      {/* Mobile course title fallback if screen is very small (< sm) */}
-      <div className="sm:hidden px-4 pt-3 pb-2 border-b border-[#ECECF1] bg-white">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-mono font-bold text-[#6E6E7A]">#CRS-8821</span>
-          <span className="badge badge-green font-mono text-[11px] font-bold px-1.5 py-0.2">ĐÃ XUẤT BẢN</span>
-        </div>
-        <div className="text-sm font-bold text-[#0E1424] truncate">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
-      </div>
-
-    {/* DYNAMIC NOTICE BANNER (SHADOW DRAFT / FROZEN / REJECTED) */}
-    <div id="noticeBannerContainer" className="px-4 sm:px-6 lg:px-7 pt-3.5 w-full">
-      {/* Will be injected or toggled dynamically */}
-      <div id="shadowDraftInfoBanner" className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl flex items-start justify-between gap-3 text-xs sm:text-sm text-amber-900 shadow-2xs">
-        <div className="flex items-start gap-3">
-          <span className="material-symbols-outlined text-lg sm:text-xl text-amber-700 shrink-0 mt-0.5">info</span>
-          <div>
-            <strong className="font-bold text-amber-950">Chế độ Bản Nháp Song Song (Shadow Draft v1.3)</strong>
-            <p className="mt-0.5 text-amber-800 leading-relaxed">
-              Mọi thao tác thêm mới bài giảng, sửa đề cương và đính kèm tài liệu ở chế độ này hoàn toàn độc lập và không gây gián đoạn đến 14,820 học viên đang học bản trực tiếp v1.2.
-            </p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "setVersionMode('live')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs sm:text-sm font-bold text-amber-900 hover:underline shrink-0 cursor-pointer">
-          Xem Bản Trực Tiếp →
-        </button>
-      </div>
-
-      <div id="rejectionFeedbackBanner" className="hidden p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start justify-between gap-3 text-xs sm:text-sm text-rose-900 mt-2 shadow-2xs">
-        <div className="flex items-start gap-3">
-          <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E] shrink-0 mt-0.5">report_problem</span>
-          <div>
-            <strong className="font-bold text-[#E5382E]">Góp ý từ chối của Quản trị viên (Kiểm duyệt trước)</strong>
-            <p className="mt-0.5 text-rose-800 leading-relaxed" id="rejectionReasonText">
-              "Vui lòng bổ sung đầy đủ video bài giảng cho bài 3.3 và cập nhật tài liệu mẫu docker-compose.yml trước khi nộp duyệt lại."
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button onClick={(e) => { try { (new Function('event', 'e', "dismissRejectionBanner()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl bg-white text-rose-700 border border-rose-200 hover:bg-rose-50 font-bold text-xs cursor-pointer">
-            Đã hiểu, tiếp tục sửa
+          {/* User Profile Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setProfileModalTab('info');
+              setIsProfileModalOpen(true);
+            }}
+            className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
+            title="Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
+          >
+            <div className="w-8 h-8 rounded-full bg-[#101828] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
+              {instructorInitials}
+            </div>
+            <div className="hidden sm:flex flex-col text-left min-w-0">
+              <span className="text-sm font-bold text-[#101828] truncate leading-tight">{instructorName}</span>
+              <span className="text-[11px] text-[#667085] font-medium leading-none">{instructorCode}</span>
+            </div>
           </button>
         </div>
-      </div>
+      </header>
 
-      <div id="frozenReviewBanner" className="hidden p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center gap-3 text-xs sm:text-sm text-blue-900 mt-2 shadow-2xs">
-        <span className="material-symbols-outlined text-lg sm:text-xl text-blue-600 shrink-0">lock_clock</span>
-        <div>
-          <strong className="font-bold text-blue-950">Khóa học đang trong hàng đợi kiểm duyệt</strong>
-          <span>Toàn bộ thao tác chỉnh sửa đề cương và bài giảng tạm thời bị đóng băng để Quản trị viên thẩm định chất lượng.</span>
-        </div>
-      </div>
-    </div>
-
-    {/* ================= MAIN STUDIO WORKSPACE (Vùng duy nhất cuộn nội dung) ================= */}
-    <main className="flex-1 p-4 sm:p-6 lg:p-7 w-full max-w-[1720px] mx-auto overflow-y-auto custom-scrollbar h-full">
-
-            {/* =========================================================================
-           TAB 0: STUDIO HOME & HIGH PRIORITY CONTROL HUB (TRANG CHỦ ƯU TIÊN)
-           ========================================================================= */}
-      <section id="paneHome" className="space-y-6 mt-0">
+      {/* ================= WORKSPACE (SIDEBAR + MAIN CONTENT) ================= */}
+      <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
         
-        {/* Welcome & Priority Summary Header */}
-        <div id="instructorWelcomeSummary" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#0E1424] text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-              NN
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-[#6E6E7A]">#INS-8821</span>
-                <span className="badge badge-green font-mono text-[11px] font-bold px-2 py-0.5">TRỰC TUYẾN</span>
-                <span className="badge badge-amber font-mono text-[11px] font-bold px-2 py-0.5">3 VIỆC GẤP</span>
+        {/* ================= STUDIO SIDEBAR ================= */}
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+            isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          }`}
+        >
+          {/* 1. Instructor Info Card */}
+          <div
+            onClick={() => {
+              setProfileModalTab('info');
+              setIsProfileModalOpen(true);
+            }}
+            className="p-3.5 border-b border-[#EAECF0] bg-white cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 shrink-0"
+            title="Mở Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs">
+                {instructorInitials}
               </div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#0E1424] tracking-tight mt-0.5">
-                Trang Chủ Giảng Viên • Tổng Quan Ưu Tiên
-              </h1>
-              <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
-                Theo dõi tiến độ khóa học, xử lý các phản hồi khẩn cấp và kiểm soát bản nháp song song v1.3.
-              </p>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#101828] truncate">{instructorName}</div>
+                <div className="text-xs text-[#667085] truncate">{instructorBio}</div>
+                <div className="text-[11px] text-[#98A2B3] font-mono truncate">{instructorCode} • {instructorEmail}</div>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button id="btnComposeCourse" onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('curriculum')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all">
-              <span className="material-symbols-outlined text-base">edit_note</span>
-              <span>Soạn Khóa Học</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsMobileSidebarOpen(false);
+              }}
+              className="lg:hidden p-1.5 text-[#98A2B3] hover:text-[#101828] rounded-lg cursor-pointer"
+              title="Đóng menu"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
             </button>
-            <button id="btnViewReports" onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('analytics')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 text-[#0E1424] border border-[#ECECF1] font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all">
-              <span className="material-symbols-outlined text-base">analytics</span>
-              <span>Xem Báo Cáo</span>
-            </button>
           </div>
-        </div>
 
-        {/* Dual High-Priority Cards Grid (Main Centerpiece) */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          {/* 2. Navigation Tabs */}
+          <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar" role="tablist">
+            
+            {/* Group 0: TỔNG QUAN STUDIO */}
+            <div>
+              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+                Tổng Quan Studio
+              </div>
+              <div className="space-y-1">
+                {/* Tab 0: Home */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'home'}
+                  onClick={() => handleNavTab('home')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'home'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'home' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      dashboard
+                    </span>
+                    <span className="truncate">Trang Chủ &amp; Ưu Tiên</span>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 font-mono shrink-0">
+                    3 GẤP
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Group 1: NỘI DUNG & TÀI NGUYÊN */}
+            <div>
+              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+                Nội Dung &amp; Tài Nguyên
+              </div>
+              <div className="space-y-1">
+                {/* Tab 1: Curriculum */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'curriculum'}
+                  onClick={() => handleNavTab('curriculum')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'curriculum'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'curriculum' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      account_tree
+                    </span>
+                    <span className="truncate">Đề Cương &amp; Bài Học</span>
+                  </div>
+                </button>
+
+                {/* Tab 2: Media */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'media'}
+                  onClick={() => handleNavTab('media')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'media'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'media' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      video_library
+                    </span>
+                    <span className="truncate">Video &amp; Tài Liệu</span>
+                  </div>
+                </button>
+
+                {/* Tab 3: Quiz Bank */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'quizbank'}
+                  onClick={() => handleNavTab('quizbank')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'quizbank'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'quizbank' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      quiz
+                    </span>
+                    <span className="truncate">Ngân Hàng Đề Thi</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Group 2: TƯƠNG TÁC & HỌC VIÊN */}
+            <div>
+              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+                Tương Tác &amp; Học Viên
+              </div>
+              <div className="space-y-1">
+                {/* Tab 4: Q&A */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'qa'}
+                  onClick={() => handleNavTab('qa')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'qa'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'qa' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      question_answer
+                    </span>
+                    <span className="truncate">Hỏi Đáp Học Viên</span>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#D92D20] text-white text-[10px] font-bold font-mono shrink-0">
+                    3
+                  </span>
+                </button>
+
+                {/* Tab 5: Announcements */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'announcements'}
+                  onClick={() => handleNavTab('announcements')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'announcements'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'announcements' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      campaign
+                    </span>
+                    <span className="truncate">Bản Tin Khóa Học</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Group 3: BÁO CÁO & HIỆU SUẤT */}
+            <div>
+              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
+                Báo Cáo &amp; Hiệu Suất
+              </div>
+              <div className="space-y-1">
+                {/* Tab 6: Analytics */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'analytics'}
+                  onClick={() => handleNavTab('analytics')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === 'analytics'
+                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
+                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'analytics' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                      analytics
+                    </span>
+                    <span className="truncate">Báo Cáo &amp; Thống Kê</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+          </nav>
+
+          {/* 3. Sidebar Footer */}
+          <div className="p-3 border-t border-[#EAECF0] bg-white flex items-center justify-between text-xs text-[#667085]">
+            <Link
+              to="/"
+              className="flex items-center gap-1.5 text-xs text-[#667085] hover:text-[#D92D20] transition-colors py-1 px-2 rounded-lg hover:bg-slate-50"
+              title="Trở về cổng chính"
+            >
+              <span className="material-symbols-outlined text-base">arrow_back</span>
+              <span className="font-medium">Về trang chủ</span>
+            </Link>
+            <span className="text-[10px] font-mono">v1.2 Studio</span>
+          </div>
+        </aside>
+
+        {/* Mobile Sidebar Backdrop */}
+        {isMobileSidebarOpen && (
+          <div
+            onClick={() => setIsMobileSidebarOpen(false)}
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs z-30 lg:hidden"
+          />
+        )}
+
+        {/* ================= RIGHT COLUMN: MAIN WORKSPACE ================= */}
+        <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           
-          {/* Card 1: Shadow Draft Publishing Control Hub (Center-Left / 7 cols) */}
-          <div id="draftPublishingCard" className="xl:col-span-7 rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50/90 via-white to-amber-50/30 p-5 sm:p-6 shadow-xs space-y-4 relative overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <span className="material-symbols-outlined text-2xl">layers</span>
+          {/* Dynamic Notice Banners */}
+          <div className="px-4 sm:px-6 lg:px-8 pt-4 w-full space-y-2.5">
+            {currentVersionMode === 'draft' && currentCourseStatus !== 'pending_review' && !hasRejectedFeedback && (
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start justify-between gap-3 text-xs sm:text-sm text-amber-900 shadow-2xs">
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-xl text-amber-700 shrink-0 mt-0.5">info</span>
+                  <div>
+                    <strong className="font-bold text-amber-950">Chế độ Bản Nháp Song Song (Shadow Draft v1.3)</strong>
+                    <p className="mt-0.5 text-amber-800 leading-relaxed text-xs">
+                      Mọi thao tác thêm mới bài giảng, sửa đề cương và đính kèm tài liệu ở chế độ này hoàn toàn độc lập và không gây gián đoạn đến 14,820 học viên đang học bản trực tiếp v1.2.
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => handleSetVersionMode('live')}
+                  className="text-xs sm:text-sm font-bold text-amber-900 hover:underline shrink-0 cursor-pointer"
+                >
+                  Xem Bản Trực Tiếp →
+                </button>
+              </div>
+            )}
+
+            {hasRejectedFeedback && (
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start justify-between gap-3 text-xs sm:text-sm text-rose-900 shadow-2xs">
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-xl text-rose-600 shrink-0 mt-0.5">report_problem</span>
+                  <div>
+                    <strong className="font-bold text-rose-950">Góp ý từ chối của Quản trị viên (Kiểm duyệt trước)</strong>
+                    <p className="mt-0.5 text-rose-800 leading-relaxed text-xs">
+                      "Vui lòng bổ sung đầy đủ video bài giảng cho bài 3.3 và cập nhật tài liệu mẫu docker-compose.yml trước khi nộp duyệt lại."
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHasRejectedFeedback(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white text-rose-700 border border-rose-200 hover:bg-rose-50 font-bold text-xs cursor-pointer shadow-2xs shrink-0"
+                >
+                  Đã hiểu, tiếp tục sửa
+                </button>
+              </div>
+            )}
+
+            {currentCourseStatus === 'pending_review' && (
+              <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center gap-3 text-xs sm:text-sm text-blue-900 shadow-2xs">
+                <span className="material-symbols-outlined text-xl text-blue-600 shrink-0">lock_clock</span>
                 <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="badge badge-amber font-mono text-[11px] font-bold px-2.5 py-0.5">TRỌNG TÂM QUẢN TRỊ</span>
-                    <span className="text-[11px] font-bold text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-full">Bản nháp v1.3</span>
-                  </div>
-                  <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] mt-1 tracking-tight">
-                    Kiểm Soát Phiên Bản Khóa Học &amp; Xuất Bản
-                  </h2>
+                  <strong className="font-bold text-blue-950">Khóa học đang trong hàng đợi kiểm duyệt: </strong>
+                  <span className="text-blue-800 text-xs">
+                    Toàn bộ thao tác chỉnh sửa đề cương và bài giảng tạm thời bị đóng băng để Quản trị viên thẩm định chất lượng.
+                  </span>
                 </div>
               </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setVersionMode('live')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-amber-900 hover:bg-amber-50 font-bold text-xs shrink-0 cursor-pointer shadow-2xs transition-all">
-                Xem Bản Live v1.2 →
-              </button>
-            </div>
-
-            <p className="text-xs text-amber-950/85 leading-relaxed">
-              Khóa học đang hoạt động ở chế độ <strong>Bản Nháp Song Song (Shadow Draft v1.3)</strong>. Toàn bộ nội dung cập nhật, chỉnh sửa chương mục và thêm mới video được cách ly độc lập, cam kết <strong>không gây gián đoạn đến 14,820 học viên</strong> đang theo học trên bản Live v1.2.
-            </p>
-
-            {/* Central High-Impact CTAs & Progress */}
-            <div className="pt-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-t border-amber-200/70">
-              <div className="flex flex-col items-start gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="text-2xl font-bold font-mono text-amber-800 leading-none">92%</div>
-                  <div className="text-xs text-amber-950">
-                    Tiến độ hoàn thiện bản nháp<br />
-                    <span className="text-emerald-700 font-bold">✓ Đã sẵn sàng gửi duyệt</span>
-                  </div>
-                </div>
-                <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-present.png" alt="" aria-hidden="true" className="relative top-5 sm:top-6 w-14 h-14 sm:w-16 sm:h-16 object-contain" />
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button onClick={(e) => { try { (new Function('event', 'e', "handleSubmitReviewClick()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-md flex items-center gap-1.5 cursor-pointer transition-all">
-                  <span className="material-symbols-outlined text-base">verified</span>
-                  <span>Gửi Duyệt Cập Nhật Ngay</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('curriculum')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 text-[#0E1424] border border-amber-200 font-bold text-xs cursor-pointer shadow-2xs transition-all">
-                  Soạn Bài Giảng
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* Card 2: Priority Instructor Actions (Center-Right / 5 cols) */}
-          <div className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-rose-50 text-[#E5382E] flex items-center justify-center shrink-0 border border-rose-100">
-                    <span className="material-symbols-outlined text-xl">priority_high</span>
-                  </div>
+          {/* ================= MAIN SCROLLABLE CONTENT ================= */}
+          <main ref={mainContentRef} className="flex-1 p-4 sm:p-6 lg:p-8 w-full max-w-[1720px] mx-auto overflow-y-auto custom-scrollbar h-full space-y-6">
+            
+            {/* ================= TAB 0: HOME & PRIORITY ================= */}
+            {activeTab === 'home' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Welcome Card */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
                   <div>
-                    <h3 className="text-base font-bold text-[#0E1424]">Cần Giảng Viên Xử Lý Gấp</h3>
-                    <span className="text-xs text-[#6E6E7A]">3 công việc ưu tiên cần phản hồi</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono">
+                        TRỰC TUYẾN
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/60 font-mono">
+                        3 VIỆC CẦN XỬ LÝ
+                      </span>
+                    </div>
+                    <h1 className="text-lg sm:text-xl font-bold text-[#101828] tracking-tight mt-1">
+                      Trang Chủ Giảng Viên - Tổng Quan Ưu Tiên
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Theo dõi tiến độ khóa học, xử lý các phản hồi khẩn cấp và kiểm soát bản nháp song song v1.3.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('curriculum')}
+                      className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <span className="material-symbols-outlined text-base">edit_note</span>
+                      <span>Soạn Khóa Học</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('analytics')}
+                      className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-base">analytics</span>
+                      <span>Xem Báo Cáo</span>
+                    </button>
                   </div>
                 </div>
-                <span className="w-2.5 h-2.5 rounded-full bg-[#E5382E] animate-ping"></span>
-              </div>
 
-              <div className="space-y-2.5 pt-2">
-                {/* Action 1 */}
-                <div onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-3 rounded-xl bg-white hover:bg-rose-50/60 border border-[#ECECF1] hover:border-rose-200 transition-all flex items-center justify-between cursor-pointer group">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-[#ECECF1] flex items-center justify-center text-[#E5382E] shrink-0 font-bold">
-                      <span className="material-symbols-outlined text-base">question_answer</span>
+                {/* Dual Priority Cards */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                  {/* Card 1: Publishing Control */}
+                  <div className="xl:col-span-7 rounded-2xl border border-[#EAECF0] bg-white p-6 shadow-xs space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/60 flex items-center justify-center shrink-0">
+                          <span className="material-symbols-outlined text-xl">layers</span>
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 font-mono">
+                              TRỌNG TÂM QUẢN TRỊ
+                            </span>
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-full font-mono">
+                              Bản nháp v1.3
+                            </span>
+                          </div>
+                          <h2 className="text-base sm:text-lg font-bold text-[#101828] mt-1 tracking-tight">
+                            Kiểm Soát Phiên Bản Khóa Học - Xuất Bản
+                          </h2>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSetVersionMode('live')}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50 font-semibold text-xs shrink-0 cursor-pointer shadow-2xs transition-all"
+                      >
+                        Xem Bản Live v1.2 →
+                      </button>
                     </div>
+
+                    <p className="text-xs text-[#475467] leading-relaxed">
+                      Khóa học đang hoạt động ở chế độ <strong>Bản Nháp Song Song (Shadow Draft v1.3)</strong>. Toàn bộ nội dung cập nhật, chỉnh sửa chương mục và thêm mới video được cách ly độc lập, cam kết <strong>không gây gián đoạn đến 14,820 học viên</strong> đang theo học trên bản Live v1.2.
+                    </p>
+
+                    <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#F2F4F7]">
+                      <div className="flex items-center gap-3">
+                        <div className="text-2xl font-bold font-mono text-[#101828]">92%</div>
+                        <div className="text-xs text-[#475467]">
+                          Tiến độ hoàn thiện bản nháp<br />
+                          <span className="text-emerald-700 font-bold">✓ Đã sẵn sàng gửi duyệt</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsSubmitReviewModalOpen(true)}
+                          className="px-3.5 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                        >
+                          <span className="material-symbols-outlined text-base">verified</span>
+                          <span>Gửi Duyệt Cập Nhật Ngay</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('curriculum')}
+                          className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-bold text-xs cursor-pointer shadow-2xs transition-all"
+                        >
+                          Soạn Bài Giảng
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 2: Priority Tasks */}
+                  <div className="xl:col-span-5 rounded-2xl border border-[#EAECF0] bg-white p-6 shadow-xs flex flex-col justify-between space-y-4">
                     <div>
-                      <div className="text-xs font-bold text-[#0E1424] group-hover:text-[#E5382E] transition-colors">3 thắc mắc mới từ học viên</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Bài 3.2: Kiến trúc Microservices phân tán</div>
+                      <div className="flex items-center justify-between pb-3 border-b border-[#F2F4F7]">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 border border-slate-200/60">
+                            <span className="material-symbols-outlined text-xl">priority_high</span>
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-bold text-[#101828]">Cần Giảng Viên Xử Lý Gấp</h3>
+                            <span className="text-xs text-[#667085]">3 công việc ưu tiên cần phản hồi</span>
+                          </div>
+                        </div>
+                        <span className="w-2 h-2 rounded-full bg-[#D92D20]"></span>
+                      </div>
+
+                      <div className="mt-3.5 space-y-2.5">
+                        <div className="p-3 rounded-xl bg-slate-50/70 hover:bg-slate-100/60 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs transition-colors">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="material-symbols-outlined text-base text-[#D92D20] shrink-0">question_answer</span>
+                            <span className="font-semibold text-[#101828] truncate">Câu hỏi #qa-3 từ Hoàng Quốc Việt</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('qa')}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs"
+                          >
+                            Trả Lời
+                          </button>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-50/70 hover:bg-slate-100/60 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs transition-colors">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="material-symbols-outlined text-base text-slate-600 shrink-0">videocam</span>
+                            <span className="font-semibold text-[#101828] truncate">Bổ sung Video bài 3.3 (Outbox Pattern)</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickManageMedia('les-3-3')}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs"
+                          >
+                            Tải Lên
+                          </button>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-50/70 hover:bg-slate-100/60 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs transition-colors">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="material-symbols-outlined text-base text-slate-600 shrink-0">quiz</span>
+                            <span className="font-semibold text-[#101828] truncate">Duyệt câu hỏi trong Ngân hàng đề thi</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('quizbank')}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs"
+                          >
+                            Kiểm Tra
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">24h</span>
                 </div>
 
-                {/* Action 2 */}
-                <div onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('quizbank')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-3 rounded-xl bg-white hover:bg-blue-50/60 border border-[#ECECF1] hover:border-blue-200 transition-all flex items-center justify-between cursor-pointer group">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-[#ECECF1] flex items-center justify-center text-blue-600 shrink-0 font-bold">
-                      <span className="material-symbols-outlined text-base">quiz</span>
+                {/* HUD Metric Cards (4 Cards) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Tổng Học Viên</span>
+                      <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-lg">group</span>
+                      </span>
                     </div>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">{currentCourse.students}</div>
+                    <div className="text-xs text-emerald-700 font-semibold mt-1">↑ +12.4% so với tháng trước</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Tỷ Lệ Hoàn Thành</span>
+                      <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-lg">donut_large</span>
+                      </span>
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">{currentCourse.completion}</div>
+                    <div className="text-xs text-[#667085] font-medium mt-1">Top 5% các khóa học LMS</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Lượt Nộp Bài Thi</span>
+                      <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-lg">assignment_turned_in</span>
+                      </span>
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">{currentCourse.quizAttempts}</div>
+                    <div className="text-xs text-[#667085] font-medium mt-1">Điểm trung bình 84.5 / 100</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Doanh Thu Ước Tính</span>
+                      <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-lg">payments</span>
+                      </span>
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">{currentCourse.revenue}</div>
+                    <div className="text-xs text-emerald-700 font-semibold mt-1">↑ +18.6% tháng này</div>
+                  </div>
+                </div>
+
+                {/* Quick Management Hub */}
+                <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
                     <div>
-                      <div className="text-xs font-bold text-[#0E1424] group-hover:text-blue-600 transition-colors">1 bài kiểm tra trắc nghiệm</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Học viên Lê Quốc Bảo phúc khảo câu 14</div>
+                      <h3 className="text-base font-bold text-[#101828]">Truy Cập Nhanh Nghiệp Vụ Studio</h3>
+                      <p className="text-xs text-[#667085] mt-0.5">Các thao tác thường dùng của Giảng viên</p>
                     </div>
+                    <span className="text-xs font-mono font-bold text-[#98A2B3]">4 CHỨC NĂNG</span>
                   </div>
-                  <span className="badge badge-blue font-mono text-[11px] font-bold px-2 py-0.5">Chấm bài</span>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <button
+                      type="button"
+                      onClick={handleOpenAddModule}
+                      className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">create_new_folder</span>
+                      <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Thêm Module Mới</div>
+                      <div className="text-[11px] text-[#667085] mt-0.5">Mở rộng đề cương khóa học</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('media')}
+                      className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">cloud_upload</span>
+                      <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Tải Video - Tài Liệu</div>
+                      <div className="text-[11px] text-[#667085] mt-0.5">Lưu trữ MinIO S3 - YouTube</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenAddQuestion}
+                      className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">post_add</span>
+                      <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Thêm Câu Hỏi Thi</div>
+                      <div className="text-[11px] text-[#667085] mt-0.5">Soạn thảo trắc nghiệm - tự luận</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateAnnouncement}
+                      className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">send</span>
+                      <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Phát Bản Tin Khóa Học</div>
+                      <div className="text-[11px] text-[#667085] mt-0.5">Gửi mail - in-app notification</div>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* ================= TAB 1: CURRICULUM ================= */}
+            {activeTab === 'curriculum' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">
+                      Cấu Trúc Đề Cương - Danh Sách Bài Học
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Đang quản trị {courseData.modules.length} modules • {courseData.modules.reduce((acc, m) => acc + m.lessons.length, 0)} bài giảng
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExpandAllModules(true)}
+                      className="px-3 py-2 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer"
+                    >
+                      Mở rộng tất cả
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExpandAllModules(false)}
+                      className="px-3 py-2 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer"
+                    >
+                      Thu gọn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenAddModule}
+                      className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <span className="material-symbols-outlined text-base">add</span>
+                      <span>Thêm Module</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Action 3 */}
-                <div onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('media')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-3 rounded-xl bg-white hover:bg-amber-50/60 border border-[#ECECF1] hover:border-amber-200 transition-all flex items-center justify-between cursor-pointer group">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-[#ECECF1] flex items-center justify-center text-amber-600 shrink-0 font-bold">
-                      <span className="material-symbols-outlined text-base">video_library</span>
+                {/* Module List */}
+                <div className="space-y-4">
+                  {courseData.modules.map((mod, modIdx) => {
+                    const isExpanded = Boolean(expandedModules[mod.id]);
+                    return (
+                      <div
+                        key={mod.id}
+                        className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden transition-all"
+                      >
+                        {/* Module Card Header */}
+                        <div className="p-4 sm:p-5 flex items-center justify-between gap-3 bg-slate-50/70 border-b border-[#EAECF0]">
+                          <div
+                            onClick={() => handleToggleModuleExpand(mod.id)}
+                            className="flex items-center gap-3 cursor-pointer flex-1 min-w-0"
+                          >
+                            <span className={`material-symbols-outlined text-xl text-[#667085] transition-transform ${isExpanded ? 'rotate-90 text-[#101828]' : ''}`}>
+                              chevron_right
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-mono font-bold text-[#D92D20]">
+                                  MODULE {modIdx + 1}
+                                </span>
+                                {mod.hasDraftEdits && (
+                                  <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                    Đã chỉnh sửa nháp
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="text-sm sm:text-base font-bold text-[#101828] truncate mt-0.5">
+                                {mod.title}
+                              </h3>
+                            </div>
+                          </div>
+
+                          {/* Module Actions */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={modIdx === 0}
+                              onClick={() => handleMoveModule(modIdx, -1)}
+                              className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                              title="Di chuyển lên trên"
+                            >
+                              <span className="material-symbols-outlined text-base">arrow_upward</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={modIdx === courseData.modules.length - 1}
+                              onClick={() => handleMoveModule(modIdx, 1)}
+                              className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                              title="Di chuyển xuống dưới"
+                            >
+                              <span className="material-symbols-outlined text-base">arrow_downward</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModule(modIdx)}
+                              className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] cursor-pointer shadow-2xs"
+                              title="Chỉnh sửa tên Module"
+                            >
+                              <span className="material-symbols-outlined text-base">edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddLesson(modIdx)}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-bold text-[#344054] flex items-center gap-1 cursor-pointer shadow-2xs"
+                            >
+                              <span className="material-symbols-outlined text-sm text-[#D92D20]">add</span>
+                              <span>Bài học</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteModule(modIdx)}
+                              className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                              title="Xóa Module"
+                            >
+                              <span className="material-symbols-outlined text-base">delete</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Module Content (Expanded) */}
+                        {isExpanded && (
+                          <div className="p-4 sm:p-5 space-y-3">
+                            {/* Lessons List */}
+                            {mod.lessons.length === 0 ? (
+                              <div className="py-8 text-center text-xs text-[#667085]">
+                                Chưa có bài học nào trong module này. Bấm "+ Bài học" để bắt đầu soạn.
+                              </div>
+                            ) : (
+                              <div className="space-y-2">
+                                {mod.lessons.map((les, lesIdx) => (
+                                  <div
+                                    key={les.id}
+                                    className="p-3.5 rounded-xl border border-[#EAECF0] bg-white hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <span className="material-symbols-outlined text-base text-[#98A2B3] shrink-0">drag_indicator</span>
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                                        <span className="material-symbols-outlined text-base text-[#344054]">
+                                          {les.type === 'video' ? 'play_circle' : 'article'}
+                                        </span>
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <span className="text-xs font-bold text-[#101828] truncate">{les.title}</span>
+                                          {les.freePreview && (
+                                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                              HỌC THỬ
+                                            </span>
+                                          )}
+                                          {les.isNewInDraft && (
+                                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                              NHÁP MỚI
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-[11px] text-[#667085] flex items-center gap-2 mt-0.5">
+                                          <span>{les.duration}</span>
+                                          <span>•</span>
+                                          <span>{les.attachments.length} tài liệu</span>
+                                          {les.type === 'video' && (
+                                            <>
+                                              <span>•</span>
+                                              <span className="text-emerald-700 font-semibold">1080p HLS Ready</span>
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Lesson Actions */}
+                                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                                      <label className="flex items-center gap-1.5 text-xs text-[#475467] cursor-pointer mr-2">
+                                        <input
+                                          type="checkbox"
+                                          checked={les.freePreview}
+                                          onChange={(e) => handleToggleLessonFreePreview(modIdx, lesIdx, e.target.checked)}
+                                          className="rounded text-[#D92D20] focus:ring-[#D92D20]"
+                                        />
+                                        <span>Xem thử</span>
+                                      </label>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickManageMedia(les.id)}
+                                        className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-[#EAECF0] text-xs font-bold text-[#344054] flex items-center gap-1 cursor-pointer shadow-2xs"
+                                        title="Quản lý video và tài liệu đính kèm"
+                                      >
+                                        <span className="material-symbols-outlined text-sm text-blue-600">video_library</span>
+                                        <span>Media</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditLesson(modIdx, lesIdx)}
+                                        className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] cursor-pointer shadow-2xs"
+                                        title="Sửa bài học"
+                                      >
+                                        <span className="material-symbols-outlined text-base">edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteLesson(modIdx, lesIdx)}
+                                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                                        title="Xóa bài học"
+                                      >
+                                        <span className="material-symbols-outlined text-base">delete</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Quiz Card for Module */}
+                            <div className="pt-2">
+                              {mod.quiz ? (
+                                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                      <span className="material-symbols-outlined text-xl">quiz</span>
+                                    </div>
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs font-bold text-blue-900 font-mono">BÀI KIỂM TRA ĐÁNH GIÁ</span>
+                                        <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-300">
+                                          {mod.quiz.questionCount} câu hỏi
+                                        </span>
+                                      </div>
+                                      <div className="text-sm font-bold text-[#101828] mt-0.5">{mod.quiz.title}</div>
+                                      <div className="text-xs text-[#475467] mt-0.5">
+                                        Thời lượng: {mod.quiz.duration} phút • Điểm đạt: {mod.quiz.passScore}%
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAssignQuizModuleIndex(modIdx);
+                                        setIsAssignQuestionsModalOpen(true);
+                                      }}
+                                      className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 hover:bg-blue-50 text-xs font-bold text-blue-800 cursor-pointer shadow-2xs"
+                                    >
+                                      Gán câu hỏi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedQuizDetail(mod.quiz);
+                                        setIsQuizScoreModalOpen(true);
+                                      }}
+                                      className="px-3 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-bold text-[#344054] cursor-pointer shadow-2xs"
+                                    >
+                                      Kết quả thi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCourseData((prev) => {
+                                          const next = [...prev.modules];
+                                          next[modIdx] = { ...next[modIdx], quiz: null, hasDraftEdits: true };
+                                          return { ...prev, modules: next };
+                                        });
+                                        addToast('Đã gỡ bài kiểm tra', `Đã gỡ quiz khỏi ${mod.title}`, 'info');
+                                      }}
+                                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                                      title="Gỡ quiz"
+                                    >
+                                      <span className="material-symbols-outlined text-base">close</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCourseData((prev) => {
+                                      const next = [...prev.modules];
+                                      next[modIdx] = {
+                                        ...next[modIdx],
+                                        quiz: {
+                                          id: `quiz-${modIdx + 1}`,
+                                          title: `Bài Kiểm Tra Đánh Giá: ${mod.title}`,
+                                          duration: 30,
+                                          passScore: 80,
+                                          questionCount: 5
+                                        },
+                                        hasDraftEdits: true
+                                      };
+                                      return { ...prev, modules: next };
+                                    });
+                                    addToast('Gắn bài kiểm tra', `Đã tạo quiz đánh giá cho ${mod.title}`, 'success');
+                                  }}
+                                  className="w-full py-3 rounded-xl border border-dashed border-[#EAECF0] hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/30 text-xs font-bold text-[#475467] hover:text-blue-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-base text-blue-600">add_task</span>
+                                  <span>+ Gắn bài kiểm tra đánh giá cho module này</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* ================= TAB 2: MEDIA ================= */}
+            {activeTab === 'media' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header & Target Lesson Selector */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">
+                      Quản Lý Video - Tài Liệu Đính Kèm
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Lưu trữ MinIO S3 nội bộ, mã hóa đa phân giải HLS và quản lý học liệu tải về
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-bold text-[#667085]">Chọn bài học:</span>
+                    <select
+                      value={activeMediaLessonId}
+                      onChange={(e) => setActiveMediaLessonId(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer max-w-[260px]"
+                    >
+                      {courseData.modules.flatMap((m) =>
+                        m.lessons.map((les) => (
+                          <option key={les.id} value={les.id}>
+                            {les.title} ({les.type})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Main Media Workspace */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Left Column: Video Uploader & Source Switcher (8 cols) */}
+                  <div className="lg:col-span-8 space-y-6">
+                    {/* Video Source Tabs Card */}
+                    <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-5">
+                      <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-xl text-[#D92D20]">videocam</span>
+                          <h3 className="text-base font-bold text-[#101828]">Nguồn Video Bài Giảng</h3>
+                        </div>
+                        <div className="flex items-center gap-1 bg-[#F2F4F7] p-1 rounded-xl text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setActiveVideoTab('minio')}
+                            className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                              activeVideoTab === 'minio'
+                                ? 'bg-white text-[#101828] shadow-2xs'
+                                : 'text-[#667085] hover:text-[#101828]'
+                            }`}
+                          >
+                            MinIO (Nội bộ)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveVideoTab('s3')}
+                            className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                              activeVideoTab === 's3'
+                                ? 'bg-white text-[#101828] shadow-2xs'
+                                : 'text-[#667085] hover:text-[#101828]'
+                            }`}
+                          >
+                            AWS S3
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveVideoTab('youtube')}
+                            className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                              activeVideoTab === 'youtube'
+                                ? 'bg-white text-[#101828] shadow-2xs'
+                                : 'text-[#667085] hover:text-[#101828]'
+                            }`}
+                          >
+                            YouTube
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Video Tab 1 & 2: MinIO / S3 Dropzone */}
+                      {(activeVideoTab === 'minio' || activeVideoTab === 's3') && (
+                        <div className="space-y-4">
+                          <div className="border-2 border-dashed border-[#EAECF0] hover:border-[#D92D20] bg-slate-50/50 hover:bg-red-50/10 rounded-2xl p-8 text-center transition-all">
+                            <span className="material-symbols-outlined text-4xl text-[#D92D20] mb-2">cloud_upload</span>
+                            <div className="text-sm font-bold text-[#101828]">Kéo và thả video bài giảng vào đây</div>
+                            <p className="text-xs text-[#667085] mt-1">Hỗ trợ định dạng .MP4, .MOV, .MKV (Dung lượng tối đa 2GB)</p>
+                            <div className="mt-4 flex items-center justify-center gap-3">
+                              <button
+                                type="button"
+                                disabled={isUploadingVideo}
+                                onClick={handleSimulateVideoUpload}
+                                className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50"
+                              >
+                                {isUploadingVideo ? 'Đang tải lên...' : 'Chọn file video từ máy'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Progress Bar when uploading */}
+                          {isUploadingVideo && (
+                            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-2">
+                              <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
+                                <span>Đang truyền phát trực tiếp đến cụm MinIO S3...</span>
+                                <span>{uploadProgress}%</span>
+                              </div>
+                              <div className="w-full h-2 rounded-full bg-blue-200 overflow-hidden">
+                                <div
+                                  className="h-full bg-blue-600 transition-all duration-300"
+                                  style={{ width: `${uploadProgress}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Transcode Status Card */}
+                          <div className="p-4 rounded-xl bg-slate-50 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs">
+                            <div className="flex items-center gap-3">
+                              <span className="material-symbols-outlined text-emerald-600 text-xl">check_circle</span>
+                              <div>
+                                <span className="font-bold text-[#101828]">Video hiện tại: 1080p HLS Adaptive Bitrate</span>
+                                <p className="text-[11px] text-[#667085] mt-0.5">Thời lượng 15:00 • 3 phiên bản mã hóa (1080p, 720p, 480p)</p>
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              SẴN SÀNG
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Video Tab 3: YouTube */}
+                      {activeVideoTab === 'youtube' && (
+                        <form onSubmit={handleSaveYoutubeUrl} className="space-y-4">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-[#344054]">Đường dẫn Video YouTube:</label>
+                            <div className="flex gap-2">
+                              <input
+                                type="url"
+                                value={youtubeInputUrl}
+                                onChange={(e) => setYoutubeInputUrl(e.target.value)}
+                                placeholder="https://www.youtube.com/watch?v=..."
+                                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                              />
+                              <button
+                                type="submit"
+                                className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer"
+                              >
+                                Lưu URL
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-xs text-[#667085]">
+                            Khuyến nghị sử dụng chế độ Unlisted (Không công khai) trên YouTube để bảo mật nội dung bài học.
+                          </p>
+                        </form>
+                      )}
                     </div>
+
+                    {/* Reading Lesson Content (If active lesson is type reading) */}
+                    {activeLesson?.type === 'reading' && (
+                      <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
+                        <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-xl text-blue-600">article</span>
+                            <h3 className="text-base font-bold text-[#101828]">Nội Dung Bài Đọc (Markdown / Giáo Trình)</h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleSaveReadingContent}
+                            className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                          >
+                            Lưu nội dung bài đọc
+                          </button>
+                        </div>
+                        <textarea
+                          rows={12}
+                          value={readingContentDraft}
+                          onChange={(e) => setReadingContentDraft(e.target.value)}
+                          placeholder="Soạn nội dung giáo trình bài đọc tại đây..."
+                          className="w-full p-4 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs leading-relaxed"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Column: Attachments Management (4 cols) */}
+                  <div className="lg:col-span-4 space-y-6">
+                    <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-xl text-[#D92D20]">attachment</span>
+                          <h3 className="text-base font-bold text-[#101828]">Tài Liệu Đính Kèm</h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddAttachmentDemo}
+                          className="px-2.5 py-1 rounded-lg bg-red-50 text-[#D92D20] hover:bg-red-100 text-xs font-bold cursor-pointer"
+                        >
+                          + Thêm file
+                        </button>
+                      </div>
+
+                      {activeLesson?.attachments.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-[#667085]">
+                          Chưa có tài liệu đính kèm cho bài này. Bấm "+ Thêm file" để bổ sung slide, code mẫu hoặc PDF.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {activeLesson?.attachments.map((att) => (
+                            <div
+                              key={att.id}
+                              className="p-3 rounded-xl border border-[#EAECF0] bg-slate-50/50 flex items-center justify-between gap-3 text-xs shadow-2xs"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="material-symbols-outlined text-lg text-[#667085] shrink-0">
+                                  description
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-[#101828] truncate">{att.name}</div>
+                                  <div className="text-[11px] text-[#667085]">{att.size}</div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAttachment(att.id)}
+                                className="p-1 rounded text-[#98A2B3] hover:text-rose-600 cursor-pointer shrink-0"
+                                title="Xóa tài liệu"
+                              >
+                                <span className="material-symbols-outlined text-base">delete</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* ================= TAB 3: QUIZ BANK ================= */}
+            {activeTab === 'quizbank' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header & Filter Bar */}
+                <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <div className="text-xs font-bold text-[#0E1424] group-hover:text-amber-700 transition-colors">Bài 3.3 thiếu file thực hành Lab</div>
-                      <div className="text-[11px] text-[#6E6E7A]">Bổ sung file lab-14-debezium.zip</div>
+                      <h2 className="text-xl font-bold text-[#101828] tracking-tight">Ngân Hàng Đề Thi - Câu Hỏi</h2>
+                      <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                        Kho lưu trữ {questionBank.length} câu hỏi trắc nghiệm chuyên sâu phục vụ sát hạch kiến thức
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setIsCsvUploadModalOpen(true)}
+                        className="px-4 py-2 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#344054] font-bold text-xs shadow-2xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                        title="Tạo nhanh câu hỏi hàng loạt bằng file CSV theo đúng bộ quy tắc của backend"
+                      >
+                        <span className="material-symbols-outlined text-base text-[#D92D20]">upload_file</span>
+                        <span>Upload File CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenAddQuestion}
+                        className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                      >
+                        <span className="material-symbols-outlined text-base">add</span>
+                        <span>Tạo Câu Hỏi Mới</span>
+                      </button>
                     </div>
                   </div>
-                  <span className="badge badge-amber font-mono text-[11px] font-bold px-2 py-0.5">Tải file</span>
-                </div>
-              </div>
-            </div>
 
-            <div className="pt-2.5 flex items-center justify-between text-xs text-[#6E6E7A] border-t border-[#ECECF1]">
-              <span>Dung lượng lưu trữ bài giảng:</span>
-              <strong className="font-mono text-[#0E1424] font-bold text-xs">16.8 GB / 50 GB</strong>
-            </div>
-          </div>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 border-t border-[#F2F4F7]">
+                    <div className="relative flex-1">
+                      <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[#667085] text-base">
+                        search
+                      </span>
+                      <input
+                        type="text"
+                        value={qBankSearch}
+                        onChange={(e) => setQBankSearch(e.target.value)}
+                        placeholder="Tìm kiếm nội dung câu hỏi, mã ID hoặc phương án..."
+                        className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                      />
+                    </div>
 
-        </div>
+                    <select
+                      value={qBankModuleFilter}
+                      onChange={(e) => setQBankModuleFilter(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
+                    >
+                      <option value="all">Tất cả Module</option>
+                      <option value="Module 1">Module 1: DDD</option>
+                      <option value="Module 3">Module 3: Saga</option>
+                    </select>
 
-        {/* 4 Core Live Metrics Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          
-          {/* Metric 1 */}
-          <div className="p-5 rounded-2xl bg-white border border-[#ECECF1] hover:border-slate-300 shadow-xs transition-all space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#6E6E7A]">Doanh thu tích lũy</span>
-              <span className="material-symbols-outlined text-xl text-emerald-600">payments</span>
-            </div>
-            <div className="text-xl font-bold text-[#0E1424] font-mono mt-1" id="metricRevenue">889.2M ₫</div>
-            <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold">
-              <span className="material-symbols-outlined text-xs">trending_up</span>
-              <span>+18.4% so với tháng trước</span>
-            </div>
-          </div>
-
-          {/* Metric 2 */}
-          <div className="p-5 rounded-2xl bg-white border border-[#ECECF1] hover:border-slate-300 shadow-xs transition-all space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#6E6E7A]">Học viên ghi danh</span>
-              <span className="material-symbols-outlined text-xl text-blue-600">group</span>
-            </div>
-            <div className="text-xl font-bold text-[#0E1424] font-mono mt-1" id="metricEnrolledCount">14,820</div>
-            <div className="flex items-center gap-1.5 text-[11px] text-blue-600 font-semibold">
-              <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-              <span>420 học viên đang học</span>
-            </div>
-          </div>
-
-          {/* Metric 3 */}
-          <div className="p-5 rounded-2xl bg-white border border-[#ECECF1] hover:border-slate-300 shadow-xs transition-all space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#6E6E7A]">Tỷ lệ hoàn thành</span>
-              <span className="material-symbols-outlined text-xl text-amber-600">school</span>
-            </div>
-            <div className="text-xl font-bold text-[#0E1424] font-mono mt-1" id="metricCompletionRate">86.5%</div>
-            <div className="text-[11px] text-[#6E6E7A]">Chuẩn hoàn thành xuất sắc (≥ 80%)</div>
-          </div>
-
-          {/* Metric 4 */}
-          <div className="p-5 rounded-2xl bg-white border border-[#ECECF1] hover:border-slate-300 shadow-xs transition-all space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#6E6E7A]">Đánh giá khóa học</span>
-              <span className="material-symbols-outlined text-xl text-purple-600">star</span>
-            </div>
-            <div className="text-xl font-bold text-[#0E1424] font-mono mt-1">4.9 / 5.0</div>
-            <div className="text-[11px] text-[#6E6E7A]">Từ 1,248 học viên đánh giá 5 sao</div>
-          </div>
-
-        </div>
-
-        {/* 2-Column Priority Grid: Timeline & Shortcuts */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          
-          {/* Column 1: Lịch Trình Ưu Tiên Trong Tuần (7 cols) */}
-          <div className="xl:col-span-7 rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#E5382E] text-xl">event_upcoming</span>
-                <h3 className="text-base font-bold text-[#0E1424]">Lịch Trình Ưu Tiên Trong Tuần</h3>
-              </div>
-              <span className="text-xs font-semibold text-[#6E6E7A]">Tuần 42 • Tháng 10</span>
-            </div>
-            <div className="space-y-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold shrink-0 font-mono text-xs shadow-2xs">
-                  15/10
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-amber-950 flex items-center justify-between">
-                    <span className="text-xs">Hạn chót gửi duyệt bản nháp v1.3</span>
-                    <span className="badge badge-amber text-[11px] font-bold px-2 py-0.5">Còn 2 ngày</span>
+                    <select
+                      value={qBankDiffFilter}
+                      onChange={(e) => setQBankDiffFilter(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
+                    >
+                      <option value="all">Mọi độ khó</option>
+                      <option value="easy">Dễ</option>
+                      <option value="medium">Trung bình</option>
+                      <option value="hard">Khó</option>
+                    </select>
                   </div>
-                  <p className="text-[#6E6E7A] text-[11px] mt-0.5">Hoàn thiện video bài giảng 3.3 và gửi Ban Quản trị phê duyệt trước khi lên lịch phát hành chính thức.</p>
                 </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white border border-[#ECECF1] flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold shrink-0 font-mono text-xs shadow-2xs">
-                  17/10
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[#0E1424] flex items-center justify-between">
-                    <span className="text-xs">Buổi Livestream Q&amp;A: Microservices Resiliency</span>
-                    <span className="badge badge-blue text-[11px] font-bold px-2 py-0.5">20:00 Tối</span>
-                  </div>
-                  <p className="text-[#6E6E7A] text-[11px] mt-0.5">142 học viên đã đăng ký tham gia đặt câu hỏi trực tiếp về Circuit Breaker và Kafka Outbox.</p>
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white border border-[#ECECF1] flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold shrink-0 font-mono text-xs shadow-2xs">
-                  19/10
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[#0E1424] flex items-center justify-between">
-                    <span className="text-xs">Đợt cấp chứng chỉ số đợt 4</span>
-                    <span className="badge badge-green text-[11px] font-bold px-2 py-0.5">Tự động</span>
-                  </div>
-                  <p className="text-[#6E6E7A] text-[11px] mt-0.5">85 học viên vượt qua bài thi trắc nghiệm cuối khóa sẽ được cấp chứng chỉ số định danh SHA-256.</p>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          {/* Column 2: Lối Tắt Thao Tác Nhanh (5 cols) */}
-          <div className="xl:col-span-5 rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 shadow-xs space-y-4 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#0E1424] text-xl">bolt</span>
-                  <h3 className="text-base font-bold text-[#0E1424]">Lối Tắt Thao Tác Nhanh</h3>
+                {/* Questions Table */}
+                <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/70 border-b border-[#EAECF0] text-[#667085] font-semibold">
+                        <tr>
+                          <th className="py-3 px-4">MÃ ID</th>
+                          <th className="py-3 px-4">MODULE</th>
+                          <th className="py-3 px-4">LOẠI CÂU HỎI</th>
+                          <th className="py-3 px-4">NỘI DUNG - ĐÁP ÁN</th>
+                          <th className="py-3 px-4">ĐỘ KHÓ</th>
+                          <th className="py-3 px-4 text-right">THAO TÁC</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F2F4F7]">
+                        {filteredQuestionBank.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-slate-400">
+                              Không tìm thấy câu hỏi nào phù hợp với bộ lọc tìm kiếm.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredQuestionBank.map((q) => (
+                            <tr key={q.id} className="hover:bg-slate-50/60 transition-colors">
+                              <td className="py-3.5 px-4 font-mono font-bold text-[#D92D20] whitespace-nowrap">
+                                #{q.id}
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-[#101828] whitespace-nowrap">
+                                {q.module}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-full font-bold text-[10px] bg-slate-100 text-[#344054] border border-slate-200">
+                                  {q.type === 'single' ? 'Một đáp án' : q.type === 'multiple' ? 'Nhiều đáp án' : 'Đúng / Sai'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 max-w-lg">
+                                <div className="font-bold text-[#101828] leading-relaxed">{q.content}</div>
+                                <div className="mt-2 space-y-1">
+                                  {q.options.map((opt, i) => (
+                                    <div
+                                      key={i}
+                                      className={`text-[11px] px-2 py-1 rounded-md flex items-center gap-1.5 ${
+                                        opt.isCorrect
+                                          ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200'
+                                          : 'text-[#475467]'
+                                      }`}
+                                    >
+                                      <span>{opt.isCorrect ? '✓' : '•'}</span>
+                                      <span>{opt.text}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                                {q.explanation && (
+                                  <div className="mt-1.5 text-[11px] text-[#667085] italic">
+                                    Giải thích: {q.explanation}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                    q.difficulty === 'easy'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : q.difficulty === 'medium'
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
+                                >
+                                  {q.difficulty === 'easy' ? 'DỄ' : q.difficulty === 'medium' ? 'TRUNG BÌNH' : 'KHÓ'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditQuestion(q)}
+                                    className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] cursor-pointer shadow-2xs"
+                                    title="Sửa câu hỏi"
+                                  >
+                                    <span className="material-symbols-outlined text-base">edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteQuestion(q.id)}
+                                    className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                                    title="Xóa câu hỏi"
+                                  >
+                                    <span className="material-symbols-outlined text-base">delete</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-                <span className="text-[11px] text-[#6E6E7A] font-mono">Shortcuts</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 pt-2.5 text-xs">
-                <button onClick={(e) => { try { (new Function('event', 'e', "openAddModuleModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full p-2.5 rounded-xl border border-[#ECECF1] hover:border-[#E5382E] hover:bg-[#FDECEB]/40 text-left font-bold text-[#0E1424] flex items-center gap-2.5 transition-all cursor-pointer">
-                  <div className="w-8 h-8 rounded-lg bg-rose-50 text-[#E5382E] flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-base">create_new_folder</span>
+              </section>
+            )}
+
+            {/* ================= TAB 4: Q&A ================= */}
+            {activeTab === 'qa' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header & Filter Pills */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Hỏi Đáp - Hỗ Trợ Học Viên</h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Giải đáp các thắc mắc kiến trúc kỹ thuật trực tiếp từ cộng đồng học viên
+                    </p>
                   </div>
-                  <span className="flex-1">Thêm chương mục đề cương</span>
-                  <span className="material-symbols-outlined text-sm text-[#6E6E7A]">chevron_right</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('media')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full p-2.5 rounded-xl border border-[#ECECF1] hover:border-blue-400 hover:bg-blue-50/40 text-left font-bold text-[#0E1424] flex items-center gap-2.5 transition-all cursor-pointer">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-base">cloud_upload</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setQaFilter('all')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        qaFilter === 'all'
+                          ? 'bg-[#101828] text-white shadow-2xs'
+                          : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
+                      }`}
+                    >
+                      Tất cả ({qaThreads.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQaFilter('unresolved')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        qaFilter === 'unresolved'
+                          ? 'bg-[#101828] text-white shadow-2xs'
+                          : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
+                      }`}
+                    >
+                      Chưa trả lời ({qaThreads.filter((t) => !t.isResolved).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQaFilter('pinned')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        qaFilter === 'pinned'
+                          ? 'bg-[#101828] text-white shadow-2xs'
+                          : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
+                      }`}
+                    >
+                      Đã ghim ({qaThreads.filter((t) => t.isPinned).length})
+                    </button>
                   </div>
-                  <span className="flex-1">Tải video bài giảng lên MinIO</span>
-                  <span className="material-symbols-outlined text-sm text-[#6E6E7A]">chevron_right</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "openAddQuestionModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full p-2.5 rounded-xl border border-[#ECECF1] hover:border-purple-400 hover:bg-purple-50/40 text-left font-bold text-[#0E1424] flex items-center gap-2.5 transition-all cursor-pointer">
-                  <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-base">add_circle</span>
+                </div>
+
+                {/* Q&A Thread List */}
+                <div className="space-y-4">
+                  {filteredQaThreads.map((thread) => (
+                    <div
+                      key={thread.id}
+                      className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4"
+                    >
+                      {/* Thread Header */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F2F4F7] pb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center font-bold text-xs text-[#344054] shrink-0">
+                            {thread.studentName.split(' ').slice(-1)[0][0]}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm text-[#101828]">{thread.studentName}</span>
+                              <span className="text-[11px] text-[#667085]">{thread.studentEmail}</span>
+                              {thread.isPinned && (
+                                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                  ĐÃ GHIM
+                                </span>
+                              )}
+                              {thread.isResolved ? (
+                                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  ĐÃ GIẢI QUYẾT
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                  CHỜ TRẢ LỜI
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-[#667085] mt-0.5">
+                              {thread.lessonContext} • {thread.time}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Thread Action Buttons */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePinQa(thread.id)}
+                            className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] cursor-pointer shadow-2xs"
+                          >
+                            {thread.isPinned ? 'Bỏ ghim' : 'Ghim câu hỏi'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleResolveQa(thread.id)}
+                            className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] cursor-pointer shadow-2xs"
+                          >
+                            {thread.isResolved ? 'Mở lại' : 'Đánh dấu xong'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Question Content */}
+                      <p className="text-sm text-[#101828] leading-relaxed font-medium">
+                        {thread.content}
+                      </p>
+
+                      {/* Instructor Replies List */}
+                      {thread.replies.length > 0 && (
+                        <div className="space-y-3 pt-2">
+                          {thread.replies.map((rep) => (
+                            <div
+                              key={rep.id}
+                              className="p-4 rounded-xl bg-slate-50 border border-[#EAECF0] space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-[#D92D20]">{rep.author}</span>
+                                <span className="text-[#667085]">{rep.time}</span>
+                              </div>
+                              <p className="text-xs text-[#344054] leading-relaxed">{rep.content}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Reply Form */}
+                      <div className="pt-2 flex flex-col sm:flex-row gap-2">
+                        <textarea
+                          rows={2}
+                          value={qaReplyInputs[thread.id] || ''}
+                          onChange={(e) =>
+                            setQaReplyInputs((prev) => ({ ...prev, [thread.id]: e.target.value }))
+                          }
+                          placeholder="Nhập câu trả lời chuyên sâu cho học viên..."
+                          className="flex-1 p-3 rounded-xl border border-[#EAECF0] text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSubmitQaReply(thread.id)}
+                          className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer shrink-0 self-end sm:self-center"
+                        >
+                          Gửi Phản Hồi
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* ================= TAB 5: ANNOUNCEMENTS ================= */}
+            {activeTab === 'announcements' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Bản Tin - Thông Báo Khóa Học</h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Gửi thông báo cập nhật, tài liệu bổ sung và lịch Office Hour trực tuyến đến 14,820 học viên
+                    </p>
                   </div>
-                  <span className="flex-1">Tạo câu hỏi trắc nghiệm mới</span>
-                  <span className="material-symbols-outlined text-sm text-[#6E6E7A]">chevron_right</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "openNewAnnouncementModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full p-2.5 rounded-xl border border-[#ECECF1] hover:border-emerald-400 hover:bg-emerald-50/40 text-left font-bold text-[#0E1424] flex items-center gap-2.5 transition-all cursor-pointer">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateAnnouncement}
+                    className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                  >
                     <span className="material-symbols-outlined text-base">campaign</span>
-                  </div>
-                  <span className="flex-1">Đăng bản tin gửi 14,820 học viên</span>
-                  <span className="material-symbols-outlined text-sm text-[#6E6E7A]">chevron_right</span>
-                </button>
-              </div>
-            </div>
-            <div className="pt-3 border-t border-[#ECECF1] flex items-center justify-between text-xs text-[#6E6E7A]">
-              <span>Khóa học đang biên soạn:</span>
-              <span className="font-mono font-bold text-[#0E1424]">#CRS-8821</span>
-            </div>
-          </div>
+                    <span>Tạo Bản Tin Mới</span>
+                  </button>
+                </div>
 
-        </div>
+                {/* Announcements List */}
+                <div className="space-y-4">
+                  {announcements.map((anc, idx) => (
+                    <div
+                      key={anc.id}
+                      className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#F2F4F7] pb-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-bold text-[#101828]">{anc.title}</h3>
+                          {anc.isEdited && (
+                            <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-slate-100 text-[#475467] border border-slate-200">
+                              ĐÃ CHỈNH SỬA
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-[#667085]">
+                          <span>{anc.time}</span>
+                          <span>•</span>
+                          <span className="text-emerald-700 font-semibold">{anc.inAppSent} thông báo app</span>
+                          <span>•</span>
+                          <span>{anc.emailSent} email</span>
+                        </div>
+                      </div>
 
-        {/* Recent Priority Inquiries & Reviews Feed */}
-        <div className="rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-2.5 border-b border-[#ECECF1]">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[#E5382E] text-xl">reviews</span>
-              <h3 className="text-base font-bold text-[#0E1424]">Hỏi Đáp &amp; Đánh Giá Mới Nhất Cần Quan Tâm</h3>
-            </div>
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-[#E5382E] hover:underline cursor-pointer flex items-center gap-1">
-              <span>Xem tất cả câu hỏi</span> →
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="p-4 rounded-xl bg-white border border-rose-100 hover:border-rose-300 transition-all space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs">
-                    LB
-                  </div>
+                      <p className="text-xs text-[#475467] leading-relaxed">{anc.content}</p>
+
+                      <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#F2F4F7]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditAnnouncement(idx)}
+                          className="px-3 py-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#344054] cursor-pointer shadow-2xs"
+                        >
+                          Chỉnh sửa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAnnouncement(idx)}
+                          className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 cursor-pointer shadow-2xs"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* ================= TAB 6: ANALYTICS ================= */}
+            {activeTab === 'analytics' && (
+              <section className="space-y-6 animate-pop-in">
+                {/* Header & Range Selector */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
                   <div>
-                    <div className="font-bold text-[#0E1424]">Lê Quốc Bảo • <span className="text-[#6E6E7A] font-normal">Bài 3.2</span></div>
-                    <div className="text-[11px] text-[#A6A6B0] font-mono">15 phút trước • Chưa trả lời</div>
+                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Báo Cáo Hiệu Năng - Thống Kê</h2>
+                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                      Chỉ số hoàn thành, tỷ lệ vượt qua bài thi và điểm rơi rớt qua các module
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select
+                      value={analyticsRange}
+                      onChange={(e) => {
+                        setAnalyticsRange(e.target.value);
+                        addToast('Cập nhật khung thời gian', `Đang phân tích số liệu: ${e.target.value}`, 'info');
+                      }}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
+                    >
+                      <option value="7d">7 ngày qua</option>
+                      <option value="30d">30 ngày qua (Mặc định)</option>
+                      <option value="90d">Quý này (90 ngày)</option>
+                      <option value="all">Toàn thời gian</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => addToast('Xuất báo cáo CSV', 'File báo cáo hiệu năng học viên đang được tải về máy.', 'success')}
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-xs font-bold text-[#344054] shadow-2xs cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-base text-[#D92D20]">download</span>
+                      <span>Xuất CSV</span>
+                    </button>
                   </div>
                 </div>
-                <span className="badge badge-red font-mono text-[11px] font-bold px-2 py-0.5">Ưu tiên cao</span>
+
+                {/* 5 High-Impact Metric Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <span className="text-xs font-bold text-[#667085] uppercase">Tỷ Lệ Hoàn Thành</span>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">78.4%</div>
+                    <div className="text-xs text-emerald-700 font-semibold mt-1">↑ +2.1% chu kỳ này</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <span className="text-xs font-bold text-[#667085] uppercase">Học Viên Tích Cực</span>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">3,840</div>
+                    <div className="text-xs text-[#667085] mt-1">Học ít nhất 3 bài/tuần</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <span className="text-xs font-bold text-[#667085] uppercase">Tỷ Lệ Rời Rạc (Drop-off)</span>
+                    <div className="text-2xl font-bold font-mono text-rose-600 mt-2">12.2%</div>
+                    <div className="text-xs text-[#667085] mt-1">Tập trung ở Module 3</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <span className="text-xs font-bold text-[#667085] uppercase">Điểm Quiz TB</span>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">84.5</div>
+                    <div className="text-xs text-emerald-700 font-semibold mt-1">Tỷ lệ đỗ 89.2%</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
+                    <span className="text-xs font-bold text-[#667085] uppercase">Đánh Giá TB</span>
+                    <div className="text-2xl font-bold font-mono text-[#101828] mt-2">4.8 / 5.0</div>
+                    <div className="text-xs text-amber-600 font-semibold mt-1">★ ★ ★ ★ ★ (1,420 vote)</div>
+                  </div>
+                </div>
+
+                {/* Biểu Đồ Hiệu Năng & Xu Hướng Hoàn Thành */}
+                <InstructorPerformanceChart range={analyticsRange} />
+
+                {/* Drop-off by Module Visual Progress */}
+                <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
+                  <div className="border-b border-[#F2F4F7] pb-3">
+                    <h3 className="text-base font-bold text-[#101828]">Phân Tích Tỷ Lệ Hoàn Thành Qua Từng Module</h3>
+                    <p className="text-xs text-[#667085] mt-0.5">Xác định các điểm nghẽn khiến học viên chững lại</p>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                        <span>Module 1: Nền Tảng Domain-Driven Design (DDD)</span>
+                        <span className="font-mono text-emerald-700 font-bold">94% Hoàn thành</span>
+                      </div>
+                      <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full bg-emerald-500 rounded-full" style={{ width: '94%' }} />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                        <span>Module 2: Event-Driven Architecture - Message Broker</span>
+                        <span className="font-mono text-emerald-700 font-bold">82% Hoàn thành</span>
+                      </div>
+                      <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full bg-emerald-500 rounded-full" style={{ width: '82%' }} />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                        <span>Module 3: Distributed Transactions - Saga Pattern</span>
+                        <span className="font-mono text-amber-700 font-bold">71% Hoàn thành (Cần bổ sung video bài 3.3)</span>
+                      </div>
+                      <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full bg-amber-500 rounded-full" style={{ width: '71%' }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+          </main>
+        </div>
+      </div>
+
+      {/* ================= MODALS & DIALOGS (100% PURE REACT) ================= */}
+
+      {/* 1. All Courses Modal */}
+      {isAllCoursesModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="p-6 border-b border-[#EAECF0] flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-[#101828]">Danh Sách Khóa Học Của Giảng Viên</h3>
+                <p className="text-xs text-[#667085] mt-0.5">Quản lý và chuyển đổi nhanh giữa các giáo trình bạn phụ trách</p>
               </div>
-              <p className="text-[#0E1424] font-medium leading-relaxed">
-                "Thầy ơi cho em hỏi nếu Saga Choreography bị lỗi ở bước thanh toán thì sự kiện bù trừ (Compensating Transaction) phát sinh như thế nào ạ?"
+              <button
+                type="button"
+                onClick={() => setIsAllCoursesModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-[#F2F4F7] flex flex-col sm:flex-row gap-3">
+              <input
+                type="text"
+                value={allCoursesSearch}
+                onChange={(e) => setAllCoursesSearch(e.target.value)}
+                placeholder="Tìm mã hoặc tên khóa học..."
+                className="flex-1 px-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white focus:outline-none focus:border-[#D92D20]"
+              />
+              <div className="flex items-center gap-1.5">
+                {['all', 'live', 'draft', 'review'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setAllCoursesFilterStatus(st)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      allCoursesFilterStatus === st
+                        ? 'bg-[#101828] text-white shadow-2xs'
+                        : 'bg-white border border-[#EAECF0] text-[#475467] hover:bg-slate-50'
+                    }`}
+                  >
+                    {st === 'all' ? 'Tất cả' : st === 'live' ? 'Đã xuất bản' : st === 'draft' ? 'Bản nháp' : 'Chờ duyệt'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto custom-scrollbar flex-1 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {instructorCourses
+                .filter((c) => {
+                  const matchSt = allCoursesFilterStatus === 'all' || c.status === allCoursesFilterStatus;
+                  const matchQ =
+                    !allCoursesSearch ||
+                    c.id.toLowerCase().includes(allCoursesSearch.toLowerCase()) ||
+                    c.title.toLowerCase().includes(allCoursesSearch.toLowerCase());
+                  return matchSt && matchQ;
+                })
+                .map((c) => {
+                  const isActive = c.id === currentSelectedCourseId;
+                  return (
+                    <div
+                      key={c.id}
+                      className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
+                        isActive
+                          ? 'border-[#D92D20] bg-red-50/30 shadow-xs'
+                          : 'border-[#EAECF0] bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-mono font-bold text-[#667085]">#{c.id}</span>
+                          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${c.badgeClass}`}>
+                            {c.statusText}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#101828] mt-1.5 leading-snug">{c.title}</h4>
+                        <div className="text-xs text-[#667085] mt-1">
+                          {c.modules} modules • {c.videos} videos • {c.students} học viên
+                        </div>
+                      </div>
+                      <div className="pt-2 border-t border-[#F2F4F7] flex items-center justify-between">
+                        <span className="text-xs font-bold font-mono text-[#D92D20]">{c.revenue}</span>
+                        <button
+                          type="button"
+                          disabled={isActive}
+                          onClick={() => handleSelectCourse(c.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                            isActive
+                              ? 'bg-red-100 text-[#D92D20] cursor-default'
+                              : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
+                          }`}
+                        >
+                          {isActive ? 'Đang mở' : 'Chọn quản trị'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. New Course Modal */}
+      {isNewCourseModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto custom-scrollbar p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#101828]">Khởi Tạo Khóa Học Mới</h3>
+                <p className="text-xs text-[#667085] mt-0.5">Điền thông tin ban đầu để mở không gian thiết kế Studio</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNewCourseModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCourseSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Tên khóa học *</label>
+                <input
+                  type="text"
+                  required
+                  value={newCourseForm.title}
+                  onChange={(e) => setNewCourseForm({ ...newCourseForm, title: e.target.value })}
+                  placeholder="Ví dụ: Thiết Kế Hệ Thống Event Streaming Với Kafka"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#344054]">Mã khóa học</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={newCourseForm.code}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-slate-50 font-mono text-[#667085]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#344054]">Học phí dự kiến</label>
+                  <input
+                    type="text"
+                    value={newCourseForm.price}
+                    onChange={(e) => setNewCourseForm({ ...newCourseForm, price: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Mô tả ngắn khóa học</label>
+                <textarea
+                  rows={3}
+                  value={newCourseForm.description}
+                  onChange={(e) => setNewCourseForm({ ...newCourseForm, description: e.target.value })}
+                  placeholder="Mô tả mục tiêu và đối tượng học viên..."
+                  className="w-full p-3.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-[#EAECF0] flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsNewCourseModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Bắt đầu thiết kế
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Add/Edit Module Modal */}
+      {isAddModuleModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">
+                {editingModuleIndex !== null ? 'Chỉnh Sửa Module' : 'Thêm Module Mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddModuleModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveModule} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Tên Module đề cương *</label>
+                <input
+                  type="text"
+                  required
+                  value={moduleTitleInput}
+                  onChange={(e) => setModuleTitleInput(e.target.value)}
+                  placeholder="Ví dụ: Module 4: Bảo Mật & Phân Quyền Microservices"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModuleModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Lưu Module
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Add/Edit Lesson Modal */}
+      {isAddLessonModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">
+                {editingLessonIndex !== null ? 'Chỉnh Sửa Bài Học' : 'Thêm Bài Học Mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddLessonModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveLesson} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Tiêu đề bài học *</label>
+                <input
+                  type="text"
+                  required
+                  value={lessonForm.title}
+                  onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })}
+                  placeholder="Ví dụ: 3.4 Idempotency Key & Safe Retries"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#344054]">Loại bài giảng</label>
+                  <select
+                    value={lessonForm.type}
+                    onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#344054]"
+                  >
+                    <option value="video">Video bài giảng</option>
+                    <option value="reading">Bài đọc / Giáo trình</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#344054]">Thời lượng dự kiến</label>
+                  <input
+                    type="text"
+                    value={lessonForm.duration}
+                    onChange={(e) => setLessonForm({ ...lessonForm, duration: e.target.value })}
+                    placeholder="15:00"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#344054] cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={lessonForm.freePreview}
+                  onChange={(e) => setLessonForm({ ...lessonForm, freePreview: e.target.checked })}
+                  className="rounded text-[#D92D20] focus:ring-[#D92D20]"
+                />
+                <span>Cho phép học thử miễn phí (Free Preview)</span>
+              </label>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddLessonModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Lưu Bài Học
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5. Add/Edit Question Modal */}
+      {isQuestionModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">
+                {editingQuestionId ? `Chỉnh Sửa Câu Hỏi #${editingQuestionId}` : 'Tạo Câu Hỏi Mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsQuestionModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            {!editingQuestionId && (
+              <div className="bg-slate-50 border border-dashed border-[#EAECF0] rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-rose-50 flex items-center justify-center text-[#D92D20] shrink-0">
+                    <span className="material-symbols-outlined text-base">upload_file</span>
+                  </div>
+                  <div className="text-xs text-[#475467] leading-tight">
+                    <div className="font-semibold text-[#101828]">Nhập hàng loạt bằng file CSV</div>
+                    <div>Tạo nhanh nhiều câu hỏi theo đúng bộ quy tắc của backend</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuestionModalOpen(false);
+                    setIsCsvUploadModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-100 text-[#D92D20] font-bold text-xs shrink-0 cursor-pointer shadow-2xs transition-colors self-start sm:self-auto"
+                >
+                  Tải Lên CSV
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveQuestion} className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#344054]">Loại câu hỏi</label>
+                  <select
+                    value={questionForm.type}
+                    onChange={(e) => setQuestionForm({ ...questionForm, type: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#344054]"
+                  >
+                    <option value="single">Một đáp án</option>
+                    <option value="multiple">Nhiều đáp án</option>
+                    <option value="boolean">Đúng / Sai</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#344054]">Độ khó</label>
+                  <select
+                    value={questionForm.difficulty}
+                    onChange={(e) => setQuestionForm({ ...questionForm, difficulty: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#344054]"
+                  >
+                    <option value="easy">Dễ</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="hard">Khó</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#344054]">Thuộc Module</label>
+                  <select
+                    value={questionForm.module}
+                    onChange={(e) => setQuestionForm({ ...questionForm, module: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#344054]"
+                  >
+                    <option value="Module 1">Module 1</option>
+                    <option value="Module 2">Module 2</option>
+                    <option value="Module 3">Module 3</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Nội dung câu hỏi *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={questionForm.content}
+                  onChange={(e) => setQuestionForm({ ...questionForm, content: e.target.value })}
+                  placeholder="Nhập nội dung câu hỏi trắc nghiệm..."
+                  className="w-full p-3 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                />
+              </div>
+
+              {/* Options */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#344054]">Các phương án (Tích chọn đáp án đúng):</label>
+                  {questionForm.type !== 'boolean' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuestionForm({
+                          ...questionForm,
+                          options: [...questionForm.options, { text: '', isCorrect: false }]
+                        })
+                      }
+                      className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer"
+                    >
+                      + Thêm phương án
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {questionForm.options.map((opt, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <input
+                        type={questionForm.type === 'multiple' ? 'checkbox' : 'radio'}
+                        name="correctOption"
+                        checked={opt.isCorrect}
+                        onChange={() => {
+                          const nextOptions = questionForm.options.map((o, idx) => ({
+                            ...o,
+                            isCorrect: questionForm.type === 'multiple' ? (idx === i ? !o.isCorrect : o.isCorrect) : idx === i
+                          }));
+                          setQuestionForm({ ...questionForm, options: nextOptions });
+                        }}
+                        className="rounded text-[#D92D20] focus:ring-[#D92D20] cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={opt.text}
+                        onChange={(e) => {
+                          const nextOptions = [...questionForm.options];
+                          nextOptions[i] = { ...nextOptions[i], text: e.target.value };
+                          setQuestionForm({ ...questionForm, options: nextOptions });
+                        }}
+                        placeholder={`Phương án ${i + 1}`}
+                        className="flex-1 px-3 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                      />
+                      {questionForm.options.length > 2 && questionForm.type !== 'boolean' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuestionForm({
+                              ...questionForm,
+                              options: questionForm.options.filter((_, idx) => idx !== i)
+                            });
+                          }}
+                          className="p-1 text-[#98A2B3] hover:text-rose-600 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-base">delete</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Giải thích chi tiết (Hiển thị sau khi thi)</label>
+                <textarea
+                  rows={2}
+                  value={questionForm.explanation}
+                  onChange={(e) => setQuestionForm({ ...questionForm, explanation: e.target.value })}
+                  placeholder="Giải thích vì sao phương án được chọn là chính xác..."
+                  className="w-full p-3 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#EAECF0]">
+                <button
+                  type="button"
+                  onClick={() => setIsQuestionModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Lưu Câu Hỏi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 6. Assign Questions to Quiz Modal */}
+      {isAssignQuestionsModalOpen && assignQuizModuleIndex !== null && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#101828]">Gán Câu Hỏi Vào Đề Thi</h3>
+                <p className="text-xs text-[#667085] mt-0.5">
+                  Chọn câu hỏi từ Ngân hàng đề thi cho {courseData.modules[assignQuizModuleIndex]?.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAssignQuestionsModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {questionBank.map((q) => {
+                const isSelected = selectedQuestionIdsForQuiz.includes(q.id);
+                return (
+                  <label
+                    key={q.id}
+                    className={`p-3 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
+                      isSelected
+                        ? 'border-blue-300 bg-blue-50/50'
+                        : 'border-[#EAECF0] bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedQuestionIdsForQuiz((prev) => [...prev, q.id]);
+                        } else {
+                          setSelectedQuestionIdsForQuiz((prev) => prev.filter((id) => id !== q.id));
+                        }
+                      }}
+                      className="mt-1 rounded text-blue-600 focus:ring-blue-600"
+                    />
+                    <div className="flex-1 min-w-0 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-blue-700">#{q.id}</span>
+                        <span className="text-[#667085]">{q.module}</span>
+                      </div>
+                      <div className="font-bold text-[#101828] mt-0.5">{q.content}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-[#EAECF0] flex items-center justify-between">
+              <span className="text-xs text-[#475467] font-semibold">
+                Đã chọn {selectedQuestionIdsForQuiz.length} câu hỏi
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAssignQuestionsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourseData((prev) => {
+                      const next = [...prev.modules];
+                      if (next[assignQuizModuleIndex]?.quiz) {
+                        next[assignQuizModuleIndex].quiz = {
+                          ...next[assignQuizModuleIndex].quiz,
+                          questionCount: selectedQuestionIdsForQuiz.length
+                        };
+                      }
+                      return { ...prev, modules: next };
+                    });
+                    setIsAssignQuestionsModalOpen(false);
+                    addToast('Gán câu hỏi thành công', `Đã cập nhật ${selectedQuestionIdsForQuiz.length} câu hỏi cho bài thi.`, 'success');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Lưu Gán Câu Hỏi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. Quiz Score Detail Modal */}
+      {isQuizScoreModalOpen && selectedQuizDetail && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#101828]">Chi Tiết Kết Quả Thi Của Học Viên</h3>
+                <p className="text-xs text-[#667085] mt-0.5">{selectedQuizDetail.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuizScoreModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                <div className="text-lg font-bold font-mono text-[#101828]">87.0</div>
+                <div className="text-[11px] text-[#667085]">Điểm trung bình</div>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div className="text-lg font-bold font-mono text-emerald-800">80.0%</div>
+                <div className="text-[11px] text-emerald-700">Tỷ lệ đạt chuẩn</div>
+              </div>
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                <div className="text-lg font-bold font-mono text-blue-800">5</div>
+                <div className="text-[11px] text-blue-700">Lượt thi gần nhất</div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#344054]">Danh sách bài thi vừa nộp:</div>
+              <div className="space-y-2">
+                {MOCK_STUDENT_ATTEMPTS.map((att, i) => (
+                  <div
+                    key={i}
+                    className="p-3 rounded-xl border border-[#EAECF0] flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-[#101828]">{att.student}</div>
+                      <div className="text-[11px] text-[#667085]">{att.email} • {att.time}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className={`font-mono font-bold text-sm ${att.pass ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {att.score} / 100
+                      </div>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full border ${
+                        att.pass ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
+                      }`}>
+                        {att.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. Announcement Create/Edit Modal */}
+      {isAnnouncementModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">
+                {editingAnnouncementIndex !== null ? 'Chỉnh Sửa Bản Tin' : 'Phát Bản Tin Cho Học Viên'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAnnouncementModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAnnouncement} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Tiêu đề bản tin *</label>
+                <input
+                  type="text"
+                  required
+                  value={announcementForm.title}
+                  onChange={(e) => setAnnouncementForm({ ...announcementForm, title: e.target.value })}
+                  placeholder="Ví dụ: Lịch Office Hour trực tuyến tháng này..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#344054]">Nội dung chi tiết *</label>
+                <textarea
+                  rows={5}
+                  required
+                  value={announcementForm.content}
+                  onChange={(e) => setAnnouncementForm({ ...announcementForm, content: e.target.value })}
+                  placeholder="Soạn nội dung thông báo cho học viên..."
+                  className="w-full p-3.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAnnouncementModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Phát Bản Tin
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 9. Submit for Review Checklist Modal */}
+      {isSubmitReviewModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">Nộp Duyệt Bản Cập Nhật v1.3</h3>
+              <button
+                type="button"
+                onClick={() => setIsSubmitReviewModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-[#344054]">
+              <p className="leading-relaxed">
+                Trước khi gửi duyệt, vui lòng đối soát danh mục tiêu chuẩn chất lượng sau:
               </p>
-              <div className="pt-1 flex items-center justify-end gap-2">
-                <button onClick={(e) => { try { (new Function('event', 'e', "switchStudioTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-1.5 rounded-lg bg-[#E5382E] text-white font-bold text-xs hover:bg-[#CC2E25] cursor-pointer shadow-2xs">
-                  Trả lời ngay →
-                </button>
-              </div>
-            </div>
-            <div className="p-4 rounded-xl bg-white border border-slate-200 hover:border-slate-300 transition-all space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs">
-                    HT
-                  </div>
-                  <div>
-                    <div className="font-bold text-[#0E1424]">Hoàng Tuấn • <span className="text-[#6E6E7A] font-normal">Đánh giá 5 sao</span></div>
-                    <div className="text-[11px] text-[#A6A6B0] font-mono">1 giờ trước</div>
-                  </div>
+              <div className="space-y-2 p-3.5 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                <div className="flex items-center gap-2 text-emerald-800 font-semibold">
+                  <span>✓</span>
+                  <span>Toàn bộ 8 bài giảng đều có video hoặc bài đọc hoàn chỉnh</span>
                 </div>
-                <div className="flex items-center text-amber-500 text-sm">
-                  ★★★★★
+                <div className="flex items-center gap-2 text-emerald-800 font-semibold">
+                  <span>✓</span>
+                  <span>Đã đính kèm file docker-compose.yml cho bài 3.3</span>
+                </div>
+                <div className="flex items-center gap-2 text-emerald-800 font-semibold">
+                  <span>✓</span>
+                  <span>Đã kiểm tra cấu hình Quiz đạt chuẩn tối thiểu 80%</span>
                 </div>
               </div>
-              <p className="text-[#0E1424] font-medium leading-relaxed">
-                "Bài giảng về Outbox Pattern và Debezium CDC của thầy Nam rất thực chiến, giải quyết triệt để vấn đề Dual-write trong dự án của công ty em!"
-              </p>
-              <div className="pt-1 flex items-center justify-between text-[#6E6E7A] text-[11px]">
-                <span>Khóa học: Kiến trúc Microservices</span>
-                <span className="text-emerald-600 font-bold">✓ Đã duyệt hiển thị</span>
-              </div>
             </div>
-          </div>
-        </div>
 
-      </section>
-
-{/* =========================================================================
-           TAB 1: CURRICULUM & SYLLABUS BUILDER (UC-INS-02 & UC-INS-11)
-           ========================================================================= */}
-      <section id="paneCurriculum" className="hidden space-y-6 mt-0" hidden="">
-        
-        {/* Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-2.5">
-              <span>Cây Đề Cương Phân Cấp</span>
-              <span id="curriculumVersionBadge" className="badge badge-amber text-[11px] font-mono font-bold px-2.5 py-0.5">BẢN NHÁP v1.3</span>
-            </h2>
-            <p className="text-xs text-[#6E6E7A] mt-0.5">
-              Quản trị chương mục, bài giảng video, bài đọc lý thuyết và cấu hình học thử Free Preview.
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button onClick={(e) => { try { (new Function('event', 'e', "openNewCourseModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl border border-[#E5382E] bg-white hover:bg-[#FDECEB] text-[#E5382E] text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all">
-              <span className="material-symbols-outlined text-base">add_circle</span>
-              <span>Tạo Khóa Học Mới</span>
-            </button>
-            <button onClick={(e) => { try { (new Function('event', 'e', "openAddModuleModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all">
-              <span className="material-symbols-outlined text-base">create_new_folder</span>
-              <span>Thêm Chương Mục</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Curriculum Stats Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 text-xs">
-          <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-              <span className="material-symbols-outlined text-xl">folder</span>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Tổng chương mục</div>
-              <div className="font-bold text-[#0E1424] text-base font-mono mt-0.5" id="statModuleCount">3 Chương</div>
-            </div>
-          </div>
-          <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-              <span className="material-symbols-outlined text-xl">movie</span>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Bài giảng Video</div>
-              <div className="font-bold text-[#0E1424] text-base font-mono mt-0.5" id="statVideoCount">6 Video (HLS 1080p)</div>
-            </div>
-          </div>
-          <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
-              <span className="material-symbols-outlined text-xl">menu_book</span>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Bài đọc tài liệu</div>
-              <div className="font-bold text-[#0E1424] text-base font-mono mt-0.5" id="statReadingCount">2 Bài đọc</div>
-            </div>
-          </div>
-          <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
-              <span className="material-symbols-outlined text-xl">quiz</span>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Bài thi trắc nghiệm</div>
-              <div className="font-bold text-[#0E1424] text-base font-mono mt-0.5" id="statQuizCount">2 Bài Quiz</div>
-            </div>
-          </div>
-        </div>
-
-      {/* Curriculum Tree Container (Rendered dynamically) */}
-      <div id="curriculumModulesList" className="space-y-4"></div>
-
-    </section>
-
-    {/* =========================================================================
-         TAB 2: VIDEO & ATTACHMENTS MANAGER (UC-INS-03 & UC-INS-04)
-         ========================================================================= */}
-    <section id="paneMedia" className="hidden space-y-6 mt-0" hidden="">
-      
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
-            <span>Quản Lý Video Bài Giảng &amp; Tài Liệu Đính Kèm</span>
-          </h2>
-          <p className="text-xs text-[#6E6E7A] mt-0.5">
-            Tải video bài giảng lên máy chủ MinIO, chuyển mã HLS, dán link YouTube và đính kèm tài liệu học tập.
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5 text-xs">
-          <label className="font-bold text-[#6E6E7A]">Đang chọn bài học:</label>
-          <select id="mediaTargetLessonSelect" onChange={(e) => { try { (new Function('event', 'e', "handleMediaTargetChange(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-semibold rounded-xl border border-[#ECECF1] bg-[#F8FAFC] px-3 py-1.5 focus:border-[#E5382E] shadow-2xs">
-            <option value="les-1-1">1.1 Strategic Design: Bounded Contexts</option>
-            <option value="les-1-2">1.2 Aggregate Roots &amp; Consistency</option>
-            <option value="les-3-2">3.2 Saga Choreography vs Orchestration</option>
-            <option value="les-3-3">3.3 Transactional Outbox Pattern với Debezium</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Part A: Video Source Management (MinIO vs YouTube) */}
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-            <div className="flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-xl text-[#E5382E]">video_settings</span>
-              <h3 className="font-bold text-base text-[#0E1424]">Nguồn Video Bài Giảng</h3>
-            </div>
-            <span id="currentVideoStatusTag" className="badge badge-green font-mono text-[11px] font-bold px-2.5 py-1">SẴN SÀNG PHÁT</span>
-          </div>
-
-          {/* Free Preview Switch (UC-INS-03) */}
-          <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex items-center justify-between">
-            <div>
-              <div className="font-bold text-sm text-[#0E1424] flex items-center gap-2">
-                <span className="material-symbols-outlined text-base text-emerald-600">visibility</span>
-                <span>Cho phép xem thử miễn phí (Free Preview)</span>
-              </div>
-              <p className="text-xs text-[#6E6E7A] mt-0.5">Khách vãng lai và học viên chưa ghi danh có thể xem video này để trải nghiệm thử.</p>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" id="chkFreePreview" onChange={(e) => { try { (new Function('event', 'e', "toggleLessonFreePreview(this.checked)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} checked="" className="sr-only peer" />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#E5382E]"></div>
-            </label>
-          </div>
-
-          {/* Source Selection Tabs: MinIO Upload vs YouTube */}
-          <div className="flex border-b border-[#ECECF1] text-xs">
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchVideoSourceTab('minio')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnSourceTabMinio" className="flex-1 py-2.5 font-bold border-b-2 border-[#E5382E] text-[#E5382E] flex items-center justify-center gap-2 cursor-pointer">
-              <span className="material-symbols-outlined text-base">cloud_upload</span>
-              <span>Tải file lên MinIO</span>
-            </button>
-            <button onClick={(e) => { try { (new Function('event', 'e', "switchVideoSourceTab('youtube')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnSourceTabYoutube" className="flex-1 py-2.5 font-semibold text-[#6E6E7A] hover:text-[#17171C] flex items-center justify-center gap-2 cursor-pointer">
-              <span className="material-symbols-outlined text-base">smart_display</span>
-              <span>Gắn liên kết YouTube</span>
-            </button>
-          </div>
-
-          {/* Tab Pane: MinIO Upload */}
-          <div id="videoSourcePaneMinio" className="space-y-4">
-            <div id="videoDropzone" onClick={(e) => { try { (new Function('event', 'e', "simulateVideoUpload()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-8 rounded-2xl border border-dashed border-[#ECECF1] hover:border-[#E5382E] transition-all text-center space-y-3 cursor-pointer bg-[#F8FAFC]">
-              <div className="w-12 h-12 rounded-full bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto">
-                <span className="material-symbols-outlined text-2xl">upload_file</span>
-              </div>
-              <div className="font-bold text-sm text-[#0E1424]">Kéo thả file video bài giảng (.mp4, .mov) vào đây</div>
-              <div className="text-xs text-[#6E6E7A]">Dung lượng tối đa 4GB • Chuẩn tỷ lệ 16:9 • Tối thiểu 1080p</div>
-              <button type="button" className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs">
-                Chọn File Video Từ Máy
+            <div className="pt-2 flex items-center justify-between border-t border-[#EAECF0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSubmitReviewModalOpen(false);
+                  setIsChangeLogModalOpen(true);
+                }}
+                className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer"
+              >
+                Xem chi tiết ChangeLog →
               </button>
-            </div>
-
-            {/* Upload Progress Bar Container */}
-            <div id="videoUploadProgressBox" className="hidden p-4 bg-white rounded-2xl border border-[#ECECF1] space-y-2 text-xs">
-              <div className="flex items-center justify-between font-bold">
-                <span id="uploadStatusLabel" className="text-[#0E1424]">Đang tải lên MinIO...</span>
-                <span id="uploadPercentLabel" className="font-mono text-[#E5382E]">0%</span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-                <div id="uploadProgressBar" className="h-2.5 bg-[#E5382E] rounded-full transition-all duration-300 w-0"></div>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#6E6E7A]">
-                <span id="uploadSpeedLabel">Tốc độ: 18.5 MB/s • Còn lại: 45s</span>
-                <button type="button" onClick={(e) => { try { (new Function('event', 'e', "cancelOrRetryUpload()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnUploadAction" className="text-rose-600 hover:underline font-semibold">Hủy</button>
-              </div>
-            </div>
-
-            {/* Video Player Preview Container */}
-            <div id="videoPlayerPreviewCard" className="p-4 bg-slate-900 rounded-2xl text-white space-y-3 text-xs">
-              <div className="flex items-center justify-between text-xs text-slate-300 font-mono">
-                <span className="flex items-center gap-1.5 text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>Pre-signed URL sẵn sàng (HLS .m3u8)</span>
-                </span>
-                <span>Thời lượng: 15:00</span>
-              </div>
-              <div className="relative aspect-video bg-black/60 rounded-xl flex items-center justify-center overflow-hidden group">
-                <img src="https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=600&auto=format&fit=crop&q=80" alt="Video preview" className="w-full h-full object-cover opacity-60" />
-                <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Xem trước video', 'Đang phát thử bài giảng qua luồng HLS bảo mật...', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="absolute w-12 h-12 rounded-full bg-[#E5382E]/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-all cursor-pointer">
-                  <span className="material-symbols-outlined text-2xl">play_arrow</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSubmitReviewModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitForReview}
+                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  Xác nhận nộp duyệt
                 </button>
               </div>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Tab Pane: YouTube Link */}
-          <div id="videoSourcePaneYoutube" className="hidden space-y-4 text-xs">
-            <div>
-              <label className="block font-bold text-[#17171C] mb-1.5">Đường dẫn video YouTube</label>
-              <div className="flex gap-2">
-                <input type="url" id="youtubeUrlInput" placeholder="https://www.youtube.com/watch?v=xyz123" className="flex-1 px-3 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs focus:border-[#E5382E]" />
-                <button onClick={(e) => { try { (new Function('event', 'e', "handleSaveYoutubeLink()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer shadow-xs">
-                  Gắn Link
-                </button>
+      {/* 10. Change Log Diffs Modal */}
+      {isChangeLogModalOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
+              <h3 className="text-base font-bold text-[#101828]">Bản Ghi Thay Đổi (ChangeLog v1.3 vs v1.2)</h3>
+              <button
+                type="button"
+                onClick={() => setIsChangeLogModalOpen(false)}
+                className="p-1 rounded text-[#98A2B3] hover:text-[#101828] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
+                <div className="font-bold">+ Bổ sung bài giảng 3.3: Transactional Outbox Pattern</div>
+                <div className="text-[11px] text-emerald-800">Thời lượng 32:10 • Nguồn MinIO S3 1080p</div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
+                <div className="font-bold">+ Bổ sung tài liệu đính kèm docker-compose-debezium-postgres.yml</div>
+                <div className="text-[11px] text-emerald-800">Kích thước 15.4 KB</div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 space-y-1">
+                <div className="font-bold">~ Tối ưu cấu hình bài thi Quiz Module 3</div>
+                <div className="text-[11px] text-blue-800">Cập nhật 10 câu hỏi trắc nghiệm chuyên sâu</div>
               </div>
             </div>
-            <div id="youtubePreviewCard" className="p-4 bg-white rounded-2xl border border-[#ECECF1] text-xs text-[#6E6E7A] space-y-1">
-              <div className="font-bold text-[#0E1424]">Quy chuẩn nguồn YouTube:</div>
-              <div>• Hệ thống tự động trích xuất Video ID và kiểm tra định dạng URL.</div>
-              <div>• Video phải ở chế độ Công khai (Public) hoặc Không công khai (Unlisted).</div>
-            </div>
-          </div>
-        </div>
 
-        {/* Part B: Attachment Manager (UC-INS-04) */}
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-            <div className="flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-xl text-[#E5382E]">attach_file</span>
-              <h3 className="font-bold text-base text-[#0E1424]">Tài Liệu Học Tập Đính Kèm</h3>
-            </div>
-            <button onClick={(e) => { try { (new Function('event', 'e', "triggerAddAttachment()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-xl bg-[#FDECEB] text-[#E5382E] font-bold text-xs border border-[#FBD8D6] flex items-center gap-1.5 cursor-pointer">
-              <span className="material-symbols-outlined text-base">add</span>
-              <span>Thêm Tài Liệu</span>
-            </button>
-          </div>
-
-          {/* Upload New Attachment Form */}
-          <div id="addAttachmentBox" className="p-4 bg-white rounded-2xl border border-[#ECECF1] space-y-3 text-xs">
-            <div className="font-bold text-[#0E1424]">Tải lên tài liệu mới cho bài học</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input type="text" id="attDisplayName" placeholder="Tên hiển thị tài liệu (vd: Slide Bài Giảng)" className="px-3 py-2 rounded-xl border border-[#ECECF1] bg-white text-xs" />
-              <input type="file" id="attFileInput" accept=".pdf,.pptx,.zip,.docx,.png,.jpg" className="text-xs file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#E5382E] file:text-white" />
-            </div>
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-xs text-[#6E6E7A]">Hỗ trợ PDF, PPTX, ZIP, DOCX, PNG (Tối đa 50MB)</span>
-              <button onClick={(e) => { try { (new Function('event', 'e', "handleSaveAttachment()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer shadow-xs">
-                Lưu Đính Kèm
+            <div className="pt-2 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setIsChangeLogModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#101828] text-white text-xs font-bold cursor-pointer"
+              >
+                Đóng
               </button>
             </div>
           </div>
-
-          {/* Existing Attachments List */}
-          <div className="space-y-3" id="attachmentsListContainer">
-            {/* Dynamic items rendered by JS */}
-          </div>
         </div>
+      )}
 
-      </div>
-
-      {/* Part C: Reading Lesson Editor (FR-COURSE-14) */}
-      <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-xl text-[#E5382E]">article</span>
-            <h3 className="font-bold text-base text-[#0E1424]">Biên Soạn Bài Học Dạng Bài Đọc (Reading Content)</h3>
-          </div>
-          <span className="text-xs text-[#6E6E7A] font-mono">Định dạng Markdown / Code Highlight</span>
-        </div>
-        <div className="space-y-3 text-xs">
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1">Tiêu Đề Bài Đọc</label>
-            <input type="text" id="readingLessonTitleInput" value="Hướng dẫn cấu hình Docker Compose cụm Kafka 3 Nodes & Schema Registry" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] font-semibold" />
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1">Nội Dung Bài Đọc Chi Tiết</label>
-            <textarea id="readingContentTextarea" rows="6" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] font-mono text-xs">## Kiến Trúc Cụm Kafka Phân Tán
-
-Trong bài học này, chúng ta sẽ thiết lập cụm Apache Kafka phân tán gồm 3 Brokers với Zookeeper:
-
-```yaml
-version: '3.8'
-services:
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.3.0
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-  kafka-1:
-    image: confluentinc/cp-kafka:7.3.0
-    depends_on: [zookeeper]
-    ports: ["9092:9092"]
-```
-
-### Các bước thực nghiệm:
-1. Chạy lệnh `docker compose up -d`
-2. Kiểm tra trạng thái cụm bằng `kcat -b localhost:9092 -L`
-3. Quan sát cơ chế In-Sync Replicas (ISR)</textarea>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Xem trước bài đọc', 'Đã mở chế độ xem trước bài đọc của học viên.', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-              Xem Trước
-            </button>
-            <button onClick={(e) => { try { (new Function('event', 'e', "saveReadingLessonContent()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs cursor-pointer">
-              Lưu Nội Dung Bài Đọc
-            </button>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-    {/* =========================================================================
-         TAB 3: QUESTION BANK & EXAM SETUP (UC-INS-05 & UC-INS-06)
-         ========================================================================= */}
-    <section id="paneQuizbank" className="hidden space-y-6 mt-0" hidden="">
-      
-      {/* Question Bank Header & Filters */}
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
-              <span>Ngân Hàng Câu Hỏi &amp; Thiết Lập Bài Thi Quiz</span>
-            </h2>
-            <p className="text-xs text-[#6E6E7A] mt-0.5">
-              Quản lý ngân hàng câu hỏi trắc nghiệm đa dạng (1 đáp án, nhiều đáp án, đúng/sai) và cấu hình bài kiểm tra qua môn.
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <button onClick={(e) => { try { (new Function('event', 'e', "openQuestionModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer">
-              <span className="material-symbols-outlined text-base">add</span>
-              <span>Tạo Câu Hỏi Mới</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Filter & Search Toolbar (UC-INS-05 TH1) */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-4 border-t border-[#ECECF1]">
-          <div>
-            <label className="block font-bold text-[#6E6E7A] mb-1.5">Tìm kiếm nội dung</label>
-            <div className="relative">
-              <input type="text" id="qSearchInput" onInput={(e) => { try { (new Function('event', 'e', "filterQuestionBank()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Nhập từ khóa câu hỏi..." className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs focus:border-[#E5382E]" />
-              <span className="material-symbols-outlined text-base text-[#A6A6B0] absolute left-3 top-2">search</span>
+      {/* 11. Generic Reusable Confirm Modal */}
+      {confirmModal.isOpen && (
+        <div className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-sm p-6 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <span className="material-symbols-outlined text-2xl">warning</span>
             </div>
-          </div>
-          <div>
-            <label className="block font-bold text-[#6E6E7A] mb-1.5">Chương mục liên kết</label>
-            <select id="qModuleFilter" onChange={(e) => { try { (new Function('event', 'e', "filterQuestionBank()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full px-3 py-1.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs focus:border-[#E5382E]">
-              <option value="all">Tất cả chương mục</option>
-              <option value="Module 1">Module 1: Nền tảng DDD</option>
-              <option value="Module 2">Module 2: Event-Driven</option>
-              <option value="Module 3">Module 3: Saga &amp; Transactions</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#6E6E7A] mb-1.5">Dạng câu hỏi</label>
-            <select id="qTypeFilter" onChange={(e) => { try { (new Function('event', 'e', "filterQuestionBank()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full px-3 py-1.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs focus:border-[#E5382E]">
-              <option value="all">Tất cả định dạng</option>
-              <option value="single">Một đáp án đúng (Single)</option>
-              <option value="multiple">Nhiều đáp án đúng (Multiple)</option>
-              <option value="boolean">Đúng / Sai (True / False)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#6E6E7A] mb-1.5">Mức độ khó</label>
-            <select id="qDiffFilter" onChange={(e) => { try { (new Function('event', 'e', "filterQuestionBank()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full px-3 py-1.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs focus:border-[#E5382E]">
-              <option value="all">Tất cả độ khó</option>
-              <option value="easy">Dễ (Cơ bản)</option>
-              <option value="medium">Trung bình</option>
-              <option value="hard">Khó (Chuyên sâu)</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Question Bank Cards Container */}
-      <div id="questionBankCardsContainer" className="space-y-4">
-        {/* Rendered dynamically by JS */}
-      </div>
-
-      {/* Exam Configuration Section (UC-INS-06) */}
-      <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#ECECF1] pb-4">
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424] flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-xl text-[#E5382E]">settings_suggest</span>
-              <span>Cấu Hình Bài Kiểm Tra Khảo Thí (Quiz Cuối Khóa)</span>
-            </h3>
-            <p className="text-xs text-[#6E6E7A] mt-0.5">Tiêu chuẩn qua môn, thời gian làm bài và số câu hỏi trắc nghiệm ngẫu nhiên.</p>
-          </div>
-          <button onClick={(e) => { try { (new Function('event', 'e', "saveQuizConfig()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs cursor-pointer">
-            Lưu Cấu Hình Bài Thi
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-mono">
-          <div>
-            <label className="block font-bold text-[#17171C] font-sans mb-1.5">THỜI GIAN LÀM BÀI (PHÚT)</label>
-            <input type="number" id="quizDurationInput" value="45" min="1" max="180" className="w-full px-3 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs" />
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] font-sans mb-1.5">ĐIỂM ĐẠT TỐI THIỂU (PASS SCORE %)</label>
-            <input type="number" id="quizPassScoreInput" value="80" min="1" max="100" className="w-full px-3 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-xs" />
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] font-sans mb-1.5">SỐ LẦN THI LẠI TỐI ĐA</label>
-            <select id="quizMaxRetakesSelect" className="w-full px-3 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] font-sans text-xs font-semibold">
-              <option value="unlimited">Không giới hạn</option>
-              <option value="3">Tối đa 3 lần</option>
-              <option value="1">Chỉ 1 lần duy nhất</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Shuffling & Anti-cheat Options */}
-        <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="material-symbols-outlined text-[#E5382E] text-xl">shuffle</span>
             <div>
-              <span className="font-bold text-[#0E1424]">Xáo trộn ngẫu nhiên câu hỏi và phương án</span>
-              <div className="text-xs text-[#6E6E7A] mt-0.5">Mỗi học viên khi bắt đầu bài thi sẽ nhận được thứ tự câu hỏi và thứ tự đáp án khác nhau.</div>
+              <h4 className="text-base font-bold text-[#101828]">{confirmModal.title}</h4>
+              <p className="text-xs text-[#667085] mt-1 leading-relaxed">{confirmModal.message}</p>
             </div>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer shrink-0">
-            <input type="checkbox" id="chkShuffleQuiz" checked="" className="sr-only peer" />
-            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#E5382E]"></div>
-          </label>
-        </div>
-
-        {/* Assigned Questions Counter */}
-        <div className="p-4 rounded-2xl border border-emerald-300 bg-emerald-50/60 flex items-center justify-between text-xs text-emerald-950">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-emerald-600 text-lg">task_alt</span>
-            <span>Đã gán <strong className="font-mono text-emerald-800" id="assignedQuestionCountDisplay">20 / 20 câu hỏi</strong> từ ngân hàng vào bài thi.</span>
-          </div>
-          <button onClick={(e) => { try { (new Function('event', 'e', "openAssignQuestionsModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer">
-            Chọn Lại Danh Sách →
-          </button>
-        </div>
-      </div>
-
-    </section>
-
-    {/* =========================================================================
-         TAB 4: INSTRUCTOR Q&A MODERATION (UC-INS-08)
-         ========================================================================= */}
-    <section id="paneQa" className="hidden space-y-6 mt-0" hidden="">
-      
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
-            <span>Điều Phối Thảo Luận &amp; Hỏi Đáp Học Viên</span>
-          </h2>
-          <p className="text-xs text-[#6E6E7A] mt-0.5">
-            Giải đáp thắc mắc chuyên môn, ghim câu hỏi quan trọng và đánh dấu trạng thái đã xử lý.
-          </p>
-        </div>
-        
-        {/* Filter Tabs for Q&A */}
-        <div className="flex items-center gap-1.5 overflow-x-auto text-xs" id="qaFilterGroup">
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterQaList('all')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="qaFilterBtn-all" className="px-3.5 py-1.5 rounded-xl bg-[#E5382E] text-white font-bold cursor-pointer transition-colors shadow-2xs">Tất Cả</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterQaList('unanswered')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="qaFilterBtn-unanswered" className="px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-[#6E6E7A] hover:text-[#17171C] font-semibold cursor-pointer transition-colors">Chưa Trả Lời</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterQaList('pinned')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="qaFilterBtn-pinned" className="px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-[#6E6E7A] hover:text-[#17171C] font-semibold cursor-pointer transition-colors">Đã Ghim</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterQaList('resolved')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="qaFilterBtn-resolved" className="px-3.5 py-1.5 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-[#6E6E7A] hover:text-[#17171C] font-semibold cursor-pointer transition-colors">Đã Xử Lý</button>
-        </div>
-      </div>
-
-      {/* Q&A Threads Container */}
-      <div id="qaThreadsContainer" className="space-y-4">
-        {/* Rendered dynamically by JS */}
-      </div>
-
-    </section>
-
-    {/* =========================================================================
-         TAB 5: COURSE ANNOUNCEMENTS (UC-INS-09)
-         ========================================================================= */}
-    <section id="paneAnnouncements" className="hidden space-y-6 mt-0" hidden="">
-      
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
-            <span>Bản Tin &amp; Thông Báo Khóa Học</span>
-          </h2>
-          <p className="text-xs text-[#6E6E7A] mt-0.5">
-            Soạn thảo và gửi thông báo mới tới toàn bộ học viên ghi danh qua ứng dụng và email giao dịch.
-          </p>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "openCreateAnnouncementModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-[#E5382E] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer">
-          <span className="material-symbols-outlined text-base">campaign</span>
-          <span>Đăng Bản Tin Mới</span>
-        </button>
-      </div>
-
-      {/* Announcements List Container */}
-      <div id="announcementsListContainer" className="space-y-4">
-        {/* Rendered dynamically by JS */}
-      </div>
-
-    </section>
-
-    {/* =========================================================================
-         TAB 6: ANALYTICS & REPORTING DASHBOARD (UC-INS-10)
-         ========================================================================= */}
-    <section id="paneAnalytics" className="hidden space-y-6 mt-0" hidden="">
-      
-      {/* Analytics Header & Filter Bar */}
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#ECECF1] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#0E1424] flex items-center gap-3">
-            <span>Báo Cáo Phổ Điểm &amp; Thống Kê Học Tập</span>
-          </h2>
-          <p className="text-xs text-[#6E6E7A] mt-0.5">
-            Theo dõi tỷ lệ hoàn thành, phổ điểm bài kiểm tra Quiz, phân tích tỷ lệ đúng/sai từng câu hỏi và xuất dữ liệu.
-          </p>
-        </div>
-        
-        {/* Filter Controls: Date Range & Export */}
-        <div className="flex items-center gap-3 flex-wrap text-xs">
-          <select id="analyticsDateRangeSelect" onChange={(e) => { try { (new Function('event', 'e', "handleAnalyticsDateChange(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] font-semibold text-xs text-[#0E1424] shadow-2xs">
-            <option value="7d">7 ngày qua</option>
-            <option value="30d" selected="">30 ngày qua</option>
-            <option value="quarter">Quý hiện tại</option>
-            <option value="custom">Tùy chọn khoảng ngày...</option>
-          </select>
-
-          {/* Custom Date Inputs (hidden by default) */}
-          <div id="customDateRangeBox" className="hidden items-center gap-2 text-xs">
-            <input type="date" id="dateRangeStart" value="2026-08-01" className="px-3 py-1.5 rounded-xl border border-[#ECECF1] text-xs" />
-            <span className="font-bold text-[#6E6E7A]">đến</span>
-            <input type="date" id="dateRangeEnd" value="2026-08-31" className="px-3 py-1.5 rounded-xl border border-[#ECECF1] text-xs" />
-            <button onClick={(e) => { try { (new Function('event', 'e', "applyCustomDateRange()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 rounded-xl font-bold text-xs">Áp dụng</button>
-          </div>
-
-          <button onClick={(e) => { try { (new Function('event', 'e', "exportAnalyticsReport()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-xs cursor-pointer">
-            <span className="material-symbols-outlined text-base">download</span>
-            <span>Xuất Báo Cáo (CSV/Excel)</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Metric Cards (4 Core Stats) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-5 shadow-xs">
-          <div className="text-[11px] font-semibold text-[#6E6E7A] font-sans uppercase tracking-wider">TỔNG HỌC VIÊN GHI DANH</div>
-          <div className="text-xl font-bold font-mono text-[#0E1424] mt-1" id="metricEnrolledCount">14,820</div>
-          <div className="text-[11px] text-emerald-600 font-sans mt-1.5 flex items-center gap-1 font-semibold">
-            <span className="material-symbols-outlined text-sm">trending_up</span>
-            <span>+12.4% so với tháng trước</span>
-          </div>
-        </div>
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-5 shadow-xs">
-          <div className="text-[11px] font-semibold text-[#6E6E7A] font-sans uppercase tracking-wider">TỶ LỆ HOÀN THÀNH KHÓA HỌC</div>
-          <div className="text-xl font-bold font-mono text-[#0E1424] mt-1" id="metricCompletionRate">78.4%</div>
-          <div className="text-[11px] text-emerald-600 font-sans mt-1.5 font-semibold">Cao hơn trung bình sàn 14%</div>
-        </div>
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-5 shadow-xs">
-          <div className="text-[11px] font-semibold text-[#6E6E7A] font-sans uppercase tracking-wider">BÀI THI QUIZ ĐÃ NỘP</div>
-          <div className="text-xl font-bold font-mono text-blue-600 mt-1" id="metricQuizAttempts">4,210</div>
-          <div className="text-[11px] text-[#6E6E7A] font-sans mt-1.5 font-medium">Điểm trung bình: 84.6 / 100</div>
-        </div>
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-5 shadow-xs">
-          <div className="text-[11px] font-semibold text-[#6E6E7A] font-sans uppercase tracking-wider">DOANH THU THỰC NHẬN (80%)</div>
-          <div className="text-xl font-bold font-mono text-[#E5382E] mt-1" id="metricRevenue">148,200,000 đ</div>
-          <div className="text-[11px] text-emerald-600 font-sans mt-1.5 font-semibold">Số dư khả dụng: 84,500,000 đ</div>
-        </div>
-      </div>
-
-      {/* Charts & Visual Reports Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Chart 1: Enrollment Growth Visualization */}
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-            <div className="font-bold text-sm sm:text-base text-[#0E1424] flex items-center gap-2">
-              <span className="material-symbols-outlined text-xl text-[#E5382E]">insights</span>
-              <span>Tăng Trưởng Ghi Danh Theo Thời Gian</span>
-            </div>
-            <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">Đơn vị: Học viên</span>
-          </div>
-
-          <div className="w-full overflow-hidden">
-            <svg viewBox="0 0 640 240" className="block w-full h-auto" role="img" aria-label="Biểu đồ đường tăng trưởng ghi danh: tuần 1 là 180, tuần 2 là 245, tuần 3 là 310, tuần 4 là 420 học viên">
-              <g stroke="#E5E7EB" strokeWidth="1">
-                <line x1="58" y1="30" x2="620" y2="30"></line>
-                <line x1="58" y1="60" x2="620" y2="60"></line>
-                <line x1="58" y1="90" x2="620" y2="90"></line>
-                <line x1="58" y1="120" x2="620" y2="120"></line>
-                <line x1="58" y1="150" x2="620" y2="150"></line>
-                <line x1="58" y1="180" x2="620" y2="180"></line>
-              </g>
-              <g fill="#6E6E7A" fontSize="11" fontFamily="inherit" textAnchor="end">
-                <text x="48" y="34">500</text>
-                <text x="48" y="64">400</text>
-                <text x="48" y="94">300</text>
-                <text x="48" y="124">200</text>
-                <text x="48" y="154">100</text>
-                <text x="48" y="184">0</text>
-              </g>
-              <polyline points="110,126 270,106.5 430,87 590,54" fill="none" stroke="#E5382E" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"></polyline>
-              <g fill="#FFFFFF" stroke="#E5382E" strokeWidth="3">
-                <circle cx="110" cy="126" r="6"></circle>
-                <circle cx="270" cy="106.5" r="6"></circle>
-                <circle cx="430" cy="87" r="6"></circle>
-              </g>
-              <circle cx="590" cy="54" r="7" fill="#E5382E" stroke="#FFFFFF" strokeWidth="3"></circle>
-              <g fill="#0E1424" fontSize="12" fontWeight="700" fontFamily="inherit" textAnchor="middle">
-                <text x="110" y="112">180</text>
-                <text x="270" y="93">245</text>
-                <text x="430" y="73">310</text>
-                <text x="590" y="40">420</text>
-              </g>
-              <g fill="#6E6E7A" fontSize="11" fontFamily="inherit" textAnchor="middle">
-                <text x="110" y="215">Tuần 1</text>
-                <text x="270" y="215">Tuần 2</text>
-                <text x="430" y="215">Tuần 3</text>
-                <text x="590" y="215">Tuần 4</text>
-              </g>
-            </svg>
-          </div>
-        </div>
-
-        {/* Chart 2: Student Progress Breakdown */}
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-            <div className="font-bold text-sm sm:text-base text-[#0E1424] flex items-center gap-2">
-              <span className="material-symbols-outlined text-xl text-emerald-600">pie_chart</span>
-              <span>Phân Bổ Tiến Độ Học Tập Toàn Khóa</span>
-            </div>
-            <span className="text-[11px] font-mono font-bold text-[#6E6E7A]">14,820 Học viên</span>
-          </div>
-
-          <div className="space-y-4 pt-2 text-xs">
-            <div>
-              <div className="flex items-center justify-between mb-1.5 font-bold">
-                <span className="text-emerald-700">Đã Hoàn Thành (100% + Đạt Quiz)</span>
-                <span className="font-mono font-bold text-xs text-emerald-800">78.4% (11,618 bạn)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-3 bg-emerald-500 rounded-full" style={{"width":"78.4%"}}></div>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5 font-bold">
-                <span className="text-blue-700">Đang Học Tiến Độ (1% - 99%)</span>
-                <span className="font-mono font-bold text-xs text-blue-800">18.2% (2,697 bạn)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-3 bg-blue-500 rounded-full" style={{"width":"18.2%"}}></div>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5 font-bold">
-                <span className="text-slate-600">Chưa Bắt Đầu Học (0%)</span>
-                <span className="font-mono font-bold text-xs text-slate-800">3.4% (505 bạn)</span>
-              </div>
-              <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-3 bg-slate-400 rounded-full" style={{"width":"3.4%"}}></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* Detailed Exam Score Distribution Table (UC-INS-10) */}
-      <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-xl text-[#E5382E]">bar_chart</span>
-            <h3 className="font-bold text-base text-[#0E1424]">Bảng Phổ Điểm Bài Kiểm Tra Trắc Nghiệm</h3>
-          </div>
-          <span className="text-xs text-[#6E6E7A] font-medium">Bấm vào bài kiểm tra để xem chi tiết biểu đồ phổ điểm</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-white border-b border-[#ECECF1] text-[#6E6E7A] uppercase font-mono text-[11px]">
-              <tr>
-                <th className="py-3 px-3.5 font-bold">Bài Kiểm Tra Quiz</th>
-                <th className="py-3 px-3.5 font-bold">Lượt Nộp Bài</th>
-                <th className="py-3 px-3.5 font-bold">Điểm Trung Bình</th>
-                <th className="py-3 px-3.5 font-bold">Tỷ Lệ Đạt (Pass)</th>
-                <th className="py-3 px-3.5 font-bold">Số Lần Làm Lại TB</th>
-                <th className="py-3 px-3.5 text-right font-bold">Chi Tiết</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y-2 divide-[#ECECF1]">
-              <tr className="hover:bg-[#F8FAFC] cursor-pointer" onClick={(e) => { try { (new Function('event', 'e', "openQuizScoreDetailModal('quiz-1')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                <td className="py-3.5 px-3.5 font-bold text-[#0E1424]">
-                  Bài Kiểm Tra Khảo Sát Nền Tảng Domain-Driven Design
-                  <div className="text-[11px] font-normal text-[#6E6E7A] mt-0.5">Module 1 • 20 Câu hỏi trắc nghiệm</div>
-                </td>
-                <td className="py-3.5 px-3.5 font-mono font-semibold">2,840 lượt</td>
-                <td className="py-3.5 px-3.5 font-mono font-bold text-emerald-600 text-xs">86.2 / 100</td>
-                <td className="py-3.5 px-3.5"><span className="badge badge-green font-mono font-bold text-[11px] px-2.5 py-0.5">92.4% ĐẠT</span></td>
-                <td className="py-3.5 px-3.5 font-mono">1.3 lần</td>
-                <td className="py-3.5 px-3.5 text-right">
-                  <button className="text-[#E5382E] font-bold hover:underline">Xem phổ điểm →</button>
-                </td>
-              </tr>
-              <tr className="hover:bg-[#F8FAFC] cursor-pointer" onClick={(e) => { try { (new Function('event', 'e', "openQuizScoreDetailModal('quiz-3')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-                <td className="py-3.5 px-3.5 font-bold text-[#0E1424]">
-                  Bài Kiểm Tra Chuyên Sâu: Saga &amp; Distributed Transactions
-                  <div className="text-[11px] font-normal text-[#6E6E7A] mt-0.5">Module 3 • 20 Câu hỏi trắc nghiệm</div>
-                </td>
-                <td className="py-3.5 px-3.5 font-mono font-semibold">1,370 lượt</td>
-                <td className="py-3.5 px-3.5 font-mono font-bold text-amber-600 text-xs">79.5 / 100</td>
-                <td className="py-3.5 px-3.5"><span className="badge badge-amber font-mono font-bold text-[11px] px-2.5 py-0.5">81.0% ĐẠT</span></td>
-                <td className="py-3.5 px-3.5 font-mono">2.1 lần</td>
-                <td className="py-3.5 px-3.5 text-right">
-                  <button className="text-[#E5382E] font-bold hover:underline">Xem phổ điểm →</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Question Item Analysis (Phân tích tỷ lệ đúng/sai câu hỏi - UC-INS-10) */}
-      <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-xl text-amber-600">psychology_alt</span>
-            <h3 className="font-bold text-base text-[#0E1424]">Phân Tích Tỷ Lệ Chọn Đúng / Sai Từng Câu Hỏi</h3>
-          </div>
-          <span className="text-xs text-amber-900 font-bold bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-            Tự động cảnh báo câu hỏi có tỷ lệ sai cao (&gt; 60%)
-          </span>
-        </div>
-
-        <div className="space-y-4 text-xs">
-          {/* Item 1 */}
-          <div className="p-5 rounded-2xl border border-rose-200 bg-rose-50/40 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="badge badge-red font-mono text-[11px] font-bold px-2.5 py-0.5">TỶ LỆ SAI CAO: 64.2%</span>
-                <h4 className="font-bold text-[#0E1424] mt-1 text-xs sm:text-sm">
-                  Khi dùng Saga Orchestration, nếu Orchestrator bị crash giữa chừng thì cơ chế nào đảm bảo tính toàn vẹn trạng thái?
-                </h4>
-                <p className="text-[11px] text-[#6E6E7A] mt-0.5 font-mono">Thuộc bài thi: Saga &amp; Distributed Transactions • Mã: #Q-SAGA-02</p>
-              </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "editQuestionById('Q-SAGA-02')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs font-bold text-[#E5382E] hover:underline shrink-0 cursor-pointer">
-                Sửa câu hỏi trong ngân hàng →
+            <div className="pt-2 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+                className="px-4 py-2 rounded-xl border border-[#EAECF0] text-xs font-bold text-[#344054] hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={confirmModal.onConfirm}
+                className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer shadow-xs ${confirmModal.confirmClass}`}
+              >
+                {confirmModal.confirmText}
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 font-mono text-xs">
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">A. State Machine Log: <strong>35.8% (Đúng)</strong></div>
-              <div className="p-2.5 rounded-xl bg-white border border-rose-300 text-rose-700 font-bold">B. 2-Phase Commit: <strong>48.6% (Hay nhầm)</strong></div>
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">C. Rollback tự động DB: 12.1%</div>
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">D. Thử lại vô hạn: 3.5%</div>
-            </div>
-            <div className="text-xs text-[#6E6E7A] italic">
-              * Khuyến nghị: Bổ sung thêm 5 phút phân tích sự khác nhau giữa 2PC và Saga State Machine trong bài giảng 3.2.
-            </div>
-          </div>
-
-          {/* Item 2 */}
-          <div className="p-5 rounded-2xl border border-[#ECECF1] bg-white space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="badge badge-green font-mono text-[11px] font-bold px-2.5 py-0.5">TỶ LỆ ĐÚNG CAO: 89.4%</span>
-                <h4 className="font-bold text-[#0E1424] mt-1 text-xs sm:text-sm">
-                  Aggregate Root trong Domain-Driven Design có vai trò chính là gì?
-                </h4>
-                <p className="text-[11px] text-[#6E6E7A] mt-0.5 font-mono">Thuộc bài thi: Nền tảng DDD • Mã: #Q-DDD-01</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 font-mono text-xs">
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">A. Ranh giới bất biến: 89.4% (Đúng)</div>
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">B. Kết nối CSDL: 4.2%</div>
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">C. Bộ phát sự kiện: 3.8%</div>
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200">D. Xác thực người dùng: 2.6%</div>
-            </div>
           </div>
         </div>
-      </div>
+      )}
 
-    </section>
+      {/* 12. Bulk Question CSV Upload Modal */}
+      <QuestionCsvUploadModal
+        isOpen={isCsvUploadModalOpen}
+        onClose={() => setIsCsvUploadModalOpen(false)}
+        onImportQuestions={handleImportCsvQuestions}
+        currentCourseModules={courseData.modules.map((m) => m.title)}
+      />
 
-  </main>
-
-    </div> {/* End Right Column: Main Workspace */}
-  </div>
- 
-{/* End Workspace Wrapper (Sidebar + Main) */}
-
-
-  
-{/* =========================================================================
-       MODALS & DIALOGS (100% OPERATIONAL INTERFACES)
-       ========================================================================= */}
-
-
-  
-{/* ALL COURSES BROWSER MODAL (UC-INS-00 / Xem Thêm) */}
-
-  
-<div id="allCoursesModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in">
-      {/* Modal Header */}
-      <div className="p-5 sm:p-6 border-b border-[#ECECF1] flex items-center justify-between gap-4 bg-white">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center font-bold shrink-0">
-            <span className="material-symbols-outlined text-2xl">auto_stories</span>
-          </div>
-          <div>
-            <h3 className="font-extrabold text-base sm:text-lg text-[#0E1424]">Tất Cả Khóa Học Đang Thiết Kế &amp; Giảng Dạy</h3>
-            <p className="text-xs text-[#6E6E7A] mt-0.5">Danh sách toàn bộ 12 khóa học của bạn trong hệ thống Studio LMS</p>
-          </div>
+      {/* Floating Demo Scenarios Bar */}
+      <aside
+        aria-label="Khung thử nghiệm kịch bản Studio"
+        className="shrink-0 bg-white border-t border-[#EAECF0] px-4 py-2.5 flex items-center justify-between gap-4 text-xs z-30 shadow-2xs"
+      >
+        <div className="flex items-center gap-2 text-[#667085]">
+          <span className="material-symbols-outlined text-base text-[#D92D20]">science</span>
+          <span className="font-semibold hidden sm:inline">Chuyển kịch bản kiểm thử:</span>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "openNewCourseModal(); closeModal('allCoursesModal');")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-bold shadow-xs cursor-pointer transition-all">
-            <span className="material-symbols-outlined text-base">add_circle</span>
-            <span>Tạo Khóa Mới</span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => handleTestScenario('draft_edits')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              currentVersionMode === 'draft' && currentCourseStatus === 'published' && !hasRejectedFeedback
+                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                : 'bg-slate-50 border border-[#EAECF0] text-[#344054] hover:bg-slate-100'
+            }`}
+          >
+            1. Bản nháp v1.3
           </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('allCoursesModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-2 text-[#6E6E7A] hover:text-[#17171C] rounded-xl hover:bg-slate-100 cursor-pointer">
-            <span className="material-symbols-outlined text-xl">close</span>
+          <button
+            type="button"
+            onClick={() => handleTestScenario('rejected_feedback')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              hasRejectedFeedback
+                ? 'bg-rose-100 text-rose-900 border border-rose-300'
+                : 'bg-slate-50 border border-[#EAECF0] text-[#344054] hover:bg-slate-100'
+            }`}
+          >
+            2. Bị từ chối
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTestScenario('frozen_review')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              currentCourseStatus === 'pending_review'
+                ? 'bg-blue-100 text-blue-900 border border-blue-300'
+                : 'bg-slate-50 border border-[#EAECF0] text-[#344054] hover:bg-slate-100'
+            }`}
+          >
+            3. Chờ duyệt
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTestScenario('live_only')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              currentVersionMode === 'live'
+                ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                : 'bg-slate-50 border border-[#EAECF0] text-[#344054] hover:bg-slate-100'
+            }`}
+          >
+            4. Bản trực tiếp Live
           </button>
         </div>
-      </div>
-
-      {/* Filter & Search Toolbar */}
-      <div className="p-4 sm:px-6 bg-white border-b border-[#ECECF1] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="allCoursesStatusFilters">
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAllCoursesStatus('all', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#E5382E] text-white cursor-pointer transition-all">Tất cả (12)</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAllCoursesStatus('live', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#ECECF1] text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer transition-all">Đang chạy (5)</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAllCoursesStatus('draft', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#ECECF1] text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer transition-all">Bản nháp (4)</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "filterAllCoursesStatus('review', this)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#ECECF1] text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer transition-all">Chờ duyệt (3)</button>
-        </div>
-
-        <div className="relative sm:w-72">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-base text-[#6E6E7A]">search</span>
-          <input type="text" id="allCoursesSearchInput" onInput={(e) => { try { (new Function('event', 'e', "filterAllCoursesGrid()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm theo mã, tên khóa học..." className="w-full pl-10 pr-3 py-2.5 text-xs rounded-xl border border-[#ECECF1] bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-      </div>
-
-      {/* Courses Grid Container (Scrollable) */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4" id="allCoursesGrid">
-          {/* Dynamic courses injected by renderAllCoursesModalGrid() */}
-        </div>
-      </div>
-
-      {/* Modal Footer */}
-      <div className="p-4 sm:px-6 bg-[#F8FAFC] border-t border-[#ECECF1] flex items-center justify-between">
-        <span className="text-xs text-[#6E6E7A]" id="allCoursesCountDisplay">Hiển thị 12 khóa học</span>
-        <div className="flex items-center gap-2">
-          <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('allCoursesModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-xl border border-[#ECECF1] bg-white text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Đóng
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* 1. CREATE NEW COURSE MODAL (UC-INS-01) */}
-
-  
-<div id="newCourseModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 sm:p-6 lg:p-8">
-    <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl lg:max-w-5xl max-h-[92vh] overflow-y-auto custom-scrollbar p-6 sm:p-8 lg:p-10 space-y-6 animate-pop-in">
-      
-      {/* Modal Header */}
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center shadow-2xs shrink-0">
-            <span className="material-symbols-outlined text-2xl">add_box</span>
-          </div>
-          <div>
-            <h3 className="font-extrabold text-lg sm:text-xl text-[#0E1424]">Khởi Tạo Khóa Học Mới</h3>
-            <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Khóa học sẽ được tạo ở trạng thái Bản nháp để bạn tiếp tục xây dựng đề cương.</p>
-          </div>
-        </div>
-        <button type="button" onClick={(e) => { try { (new Function('event', 'e', "cancelCreateCourse()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-2 text-[#6E6E7A] hover:text-[#17171C] rounded-xl hover:bg-slate-100 transition-colors cursor-pointer" title="Đóng">
-          <span className="material-symbols-outlined text-xl">close</span>
-        </button>
-      </div>
-
-      {/* Form Error Box (TH1) */}
-      <div id="newCourseErrorBox" className="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700"></div>
-
-      <form id="newCourseForm" onSubmit={(e) => { try { (new Function('event', 'e', "handleCreateCourseSubmit(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-6 text-xs sm:text-sm">
-        
-        {/* Metadata 1: Title, Category & Level */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
-          <div className="md:col-span-12">
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Tiêu Đề Khóa Học <span className="text-rose-500">*</span></label>
-            <input type="text" id="newCourseTitle" required="" placeholder="Ví dụ: Thiết Kế High-Throughput Event Streaming với Apache Kafka" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all" />
-          </div>
-
-          <div className="md:col-span-8">
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Cây Danh Mục Đào Tạo <span className="text-rose-500">*</span></label>
-            <select id="newCourseCategory" required="" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all cursor-pointer">
-              <option value="">-- Chọn danh mục phù hợp --</option>
-              <option value="microservices">Kiến Trúc Phần Mềm • Microservices Architecture</option>
-              <option value="cloud_devops">Hạ Tầng • Cloud Computing &amp; DevOps</option>
-              <option value="event_streaming">Dữ Liệu Lớn • Event Streaming &amp; Kafka</option>
-              <option value="backend">Lập Trình • Backend Engineering Chuyên Sâu</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-4">
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Cấp Độ Khóa Học <span className="text-rose-500">*</span></label>
-            <select id="newCourseLevel" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all cursor-pointer">
-              <option value="beginner">Cơ bản (Beginner)</option>
-              <option value="intermediate" selected="">Trung cấp (Intermediate)</option>
-              <option value="advanced">Nâng cao (Advanced)</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Metadata 2: Learning Mode, Duration, Language & Price */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Chế Độ Học</label>
-            <select id="newCourseMode" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all cursor-pointer">
-              <option value="free">Tự do khám phá</option>
-              <option value="sequential" selected="">Học tuần tự</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Thời Gian Ước Tính</label>
-            <input type="text" id="newCourseDuration" value="36 Giờ" placeholder="36 Giờ" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm font-mono font-bold transition-all" />
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Ngôn Ngữ</label>
-            <select id="newCourseLang" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all cursor-pointer">
-              <option value="vi" selected="">Tiếng Việt</option>
-              <option value="en">Tiếng Anh</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Học Phí (VNĐ)</label>
-            <input type="number" id="newCoursePrice" required="" value="2490000" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm font-mono font-bold transition-all" />
-          </div>
-        </div>
-
-        {/* Thumbnail Upload & Preview */}
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Ảnh Bìa Khóa Học (Thumbnail) <span className="text-rose-500">*</span></label>
-          <div className="p-4 sm:p-5 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <div className="w-40 sm:w-48 h-24 sm:h-28 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
-              <img id="newCourseThumbPreview" src="https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=300&auto=format&fit=crop&q=80" alt="Thumbnail" className="w-full h-full object-cover" />
-            </div>
-            <div className="flex-1 space-y-2">
-              <input type="file" id="newCourseThumbFile" accept="image/jpeg,image/png,image/webp" onChange={(e) => { try { (new Function('event', 'e', "previewCourseThumbnail(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs sm:text-sm file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#FDECEB] file:text-[#E5382E] hover:file:bg-[#FBD8D6] cursor-pointer transition-all" />
-              <div className="text-[11px] sm:text-xs text-[#6E6E7A]">Định dạng JPG, PNG, WEBP • Tỷ lệ khuyến nghị 16:9 • Dung lượng tối đa 5MB</div>
-            </div>
-          </div>
-        </div>
-
-        {/* General Description */}
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">Mô Tả Tổng Quan Khóa Học</label>
-          <textarea id="newCourseDescription" rows="3" className="w-full px-4 py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm leading-relaxed transition-all" placeholder="Giới thiệu mục tiêu, đối tượng học viên và phương pháp đào tạo của khóa học..."></textarea>
-        </div>
-
-        {/* 3 Required Distinct Sections (UC-INS-01 & REQ-001) */}
-        <div className="p-5 sm:p-7 bg-[#F8FAFC] rounded-3xl border border-[#ECECF1] space-y-5">
-          <div className="font-bold text-sm sm:text-base text-[#0E1424] flex items-center gap-2 pb-3 border-b border-[#ECECF1]">
-            <span className="material-symbols-outlined text-base sm:text-lg text-[#E5382E]">checklist</span>
-            <span>Ba Trường Thông Tin Đặc Tả Bắt Buộc</span>
-          </div>
-
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">1. Bạn Sẽ Học Được Gì? (Mục tiêu kiến thức)</label>
-            <textarea id="newCourseWhatLearn" rows="3" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm leading-relaxed transition-all" placeholder="Ví dụ: Hiểu rõ chiến lược phân rã Bounded Context trong Domain-Driven Design..."></textarea>
-          </div>
-
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">2. Kỹ Năng Đạt Được (Năng lực thực chiến)</label>
-            <textarea id="newCourseSkills" rows="3" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm leading-relaxed transition-all" placeholder="Ví dụ: Thiết kế Saga Orchestrator, kiểm soát Distributed Transaction, xử lý Race Condition..."></textarea>
-          </div>
-
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1.5 text-xs sm:text-sm">3. Công Cụ Sẽ Sử Dụng (Hệ sinh thái thực hành)</label>
-            <input type="text" id="newCourseTools" className="w-full px-4 py-2.5 sm:py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#E5382E] text-xs sm:text-sm font-medium transition-all" placeholder="Ví dụ: Apache Kafka, Debezium, Docker Compose, Redis Cluster, Postman" />
-          </div>
-        </div>
-
-        {/* Form Buttons */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "cancelCreateCourse()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-5 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-bold text-[#6E6E7A] hover:bg-slate-100 hover:text-[#0E1424] cursor-pointer transition-all">
-            Hủy Bỏ
-          </button>
-          <div className="flex items-center gap-3">
-            <button type="submit" className="tactile-btn px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-extrabold text-xs sm:text-sm shadow-md cursor-pointer transition-all flex items-center gap-2">
-              <span className="material-symbols-outlined text-base sm:text-lg">save</span>
-              <span>Lưu Bản Nháp &amp; Xây Dựng Đề Cương</span>
-            </button>
-          </div>
-        </div>
-
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 2. SUBMIT PUBLICATION REVIEW MODAL (UC-INS-07) */}
-
-  
-<div id="submitReviewModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#FDECEB] text-[#E5382E] flex items-center justify-center">
-            <span className="material-symbols-outlined text-lg">fact_check</span>
-          </div>
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424]">Nộp Duyệt Xuất Bản Khóa Học</h3>
-            <p className="text-[11px] text-[#6E6E7A]">Kiểm tra điều kiện xuất bản và gửi hồ sơ đến Quản trị viên thẩm định.</p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('submitReviewModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      {/* Checklist Verification */}
-      <div className="space-y-2.5 text-xs" id="submitChecklistContainer">
-        <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center gap-2.5 text-emerald-950">
-          <span className="material-symbols-outlined text-emerald-600 text-base">check_circle</span>
-          <span>Đã có 3 Chương mục phân cấp đầy đủ.</span>
-        </div>
-        <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center gap-2.5 text-emerald-950">
-          <span className="material-symbols-outlined text-emerald-600 text-base">check_circle</span>
-          <span>Đã tải lên ít nhất 01 video bài giảng hợp lệ (HLS 1080p).</span>
-        </div>
-        <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center gap-2.5 text-emerald-950">
-          <span className="material-symbols-outlined text-emerald-600 text-base">check_circle</span>
-          <span>Đầy đủ ảnh bìa thumbnail, mô tả tổng quan và 3 trường kiến thức.</span>
-        </div>
-      </div>
-
-      <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1">
-        <div className="font-bold flex items-center gap-1 text-amber-950">
-          <span className="material-symbols-outlined text-sm">lock</span>
-          <span>Lưu ý về quy tắc đóng băng chỉnh sửa:</span>
-        </div>
-        <p className="leading-relaxed">
-          Sau khi nộp duyệt, trạng thái khóa học sẽ chuyển sang <strong>Chờ kiểm duyệt</strong>. Toàn bộ thao tác sửa đổi đề cương và video sẽ tạm thời khóa cho đến khi Quản trị viên phản hồi.
-        </p>
-      </div>
-
-      <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('submitReviewModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-          Hủy Bỏ
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "confirmSubmitForReview()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-          Xác Nhận Nộp Duyệt
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* 3. SUBMIT UPDATE REVIEW / CHANGE LOG MODAL (UC-INS-11) */}
-
-  
-<div id="changeLogModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-            <span className="material-symbols-outlined text-lg">history_edu</span>
-          </div>
-          <div>
-            <h3 className="font-bold text-base text-[#0E1424]">Gửi Duyệt Bản Nháp Cập Nhật</h3>
-            <p className="text-[11px] text-[#6E6E7A]">Nhập tóm tắt các thay đổi để Quản trị viên kiểm tra và phê duyệt bản song song.</p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('changeLogModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div id="changeLogErrorBox" className="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
-
-      <form onSubmit={(e) => { try { (new Function('event', 'e', "handleConfirmChangeLog(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-3 text-xs">
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Tóm Tắt Nội Dung Thay Đổi (Change Log) <span className="text-rose-500">*</span></label>
-          <textarea id="changeLogInput" rows="4" required="" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" placeholder="Ví dụ: - Bổ sung bài học 3.3 Transactional Outbox Pattern với Debezium.
-- Đính kèm tài liệu thực hành lab-14-debezium.zip.
-- Thêm 2 câu hỏi mới vào ngân hàng câu hỏi."></textarea>
-        </div>
-
-        <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1] text-[11px] text-[#6E6E7A] space-y-1">
-          <div>• Bản trực tiếp v1.2 tiếp tục phục vụ 14,820 học viên mà không bị gián đoạn.</div>
-          <div>• Khi được Quản trị viên duyệt, các cập nhật này sẽ được chuyển thành bản trực tiếp v1.3.</div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "closeModal('changeLogModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="submit" className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Xác Nhận Gửi Duyệt
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 4. ADD / EDIT MODULE MODAL (UC-INS-02) */}
-
-  
-<div id="addModuleModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <h3 className="font-bold text-base text-[#0E1424]" id="moduleModalTitle">Thêm Chương Mục Mới</h3>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('addModuleModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div id="moduleModalErrorBox" className="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
-
-      <form onSubmit={(e) => { try { (new Function('event', 'e', "handleSaveModule(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-3 text-xs">
-        <input type="hidden" id="editModuleIndex" value="-1" />
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Tên Chương Mục (Tiêu đề module)</label>
-          <input type="text" id="moduleTitleInput" required="" placeholder="Ví dụ: Module 4: Distributed Caching với Redis Cluster" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "closeModal('addModuleModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="submit" className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Lưu Chương Mục
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 5. ADD / EDIT LESSON MODAL (UC-INS-02) */}
-
-  
-<div id="addLessonModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <h3 className="font-bold text-base text-[#0E1424]">Thêm Bài Học Mới</h3>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('addLessonModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div id="lessonModalErrorBox" className="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
-
-      <form onSubmit={(e) => { try { (new Function('event', 'e', "handleSaveLesson(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-3.5 text-xs">
-        <input type="hidden" id="targetModuleIndexForLesson" value="0" />
-        
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Tiêu Đề Bài Học <span className="text-rose-500">*</span></label>
-          <input type="text" id="newLessonTitleInput" required="" placeholder="Ví dụ: Cấu hình Transactional Outbox Pattern" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Định Dạng Nội Dung Bài Học</label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex items-center gap-2 p-2.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] cursor-pointer hover:border-[#E5382E]">
-              <input type="radio" name="lessonTypeRadio" value="video" checked="" className="text-[#E5382E] focus:ring-[#E5382E]" />
-              <div>
-                <div className="font-bold text-[#0E1424]">Video Bài Giảng</div>
-                <div className="text-[11px] text-[#6E6E7A]">HLS MinIO / YouTube</div>
-              </div>
-            </label>
-            <label className="flex items-center gap-2 p-2.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] cursor-pointer hover:border-[#E5382E]">
-              <input type="radio" name="lessonTypeRadio" value="reading" className="text-[#E5382E] focus:ring-[#E5382E]" />
-              <div>
-                <div className="font-bold text-[#0E1424]">Bài Đọc Lý Thuyết</div>
-                <div className="text-[11px] text-[#6E6E7A]">Văn bản &amp; Mã nguồn</div>
-              </div>
-            </label>
-          </div>
-        </div>
-
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Thời Lượng Ước Tính</label>
-          <input type="text" id="newLessonDurationInput" value="20:00" placeholder="20:00" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] font-mono" />
-        </div>
-
-        <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#F8FAFC] border border-[#ECECF1]">
-          <span className="font-bold text-[#0E1424]">Bật chế độ xem thử (Free Preview)</span>
-          <input type="checkbox" id="newLessonFreePreview" className="rounded text-[#E5382E] focus:ring-[#E5382E]" />
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "closeModal('addLessonModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="submit" className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Tạo Bài Học
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 6. CREATE / EDIT QUESTION MODAL (UC-INS-05) */}
-
-  
-<div id="questionModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <h3 className="font-bold text-base text-[#0E1424]" id="questionModalTitle">Biên Soạn Câu Hỏi Trắc Nghiệm</h3>
-        <button onClick={(e) => { try { (new Function('event', 'e', "cancelQuestionModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div id="questionModalErrorBox" className="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
-
-      <form onSubmit={(e) => { try { (new Function('event', 'e', "handleSaveQuestionSubmit(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-3.5 text-xs">
-        <input type="hidden" id="editQuestionId" value="" />
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1">Dạng Câu Hỏi</label>
-            <select id="modalQuestionType" onChange={(e) => { try { (new Function('event', 'e', "handleQuestionTypeChange(this.value)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC]">
-              <option value="single">1 Đáp án đúng</option>
-              <option value="multiple">Nhiều đáp án đúng</option>
-              <option value="boolean">Đúng / Sai</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1">Mức Độ Khó</label>
-            <select id="modalQuestionDifficulty" className="w-full px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC]">
-              <option value="easy">Dễ (Cơ bản)</option>
-              <option value="medium" selected="">Trung bình</option>
-              <option value="hard">Khó (Chuyên sâu)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#17171C] mb-1">Chương Mục</label>
-            <select id="modalQuestionModule" className="w-full px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC]">
-              <option value="Module 1">Module 1: DDD</option>
-              <option value="Module 2">Module 2: Event-Driven</option>
-              <option value="Module 3" selected="">Module 3: Saga</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Nội Dung Câu Hỏi <span className="text-rose-500">*</span></label>
-          <textarea id="modalQuestionContent" rows="3" required="" placeholder="Nhập nội dung câu hỏi trắc nghiệm..." className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"></textarea>
-        </div>
-
-        {/* Options Manager */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="font-bold text-[#17171C]">Các Phương Án Trả Lời &amp; Tích Chọn Đáp Án Đúng <span className="text-rose-500">*</span></label>
-            <button type="button" onClick={(e) => { try { (new Function('event', 'e', "addOptionField()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#E5382E] font-bold text-[11px] hover:underline cursor-pointer">
-              + Thêm Phương Án
-            </button>
-          </div>
-          <div id="optionsContainer" className="space-y-2"></div>
-        </div>
-
-        {/* Detailed Explanation (Mandatory/Highly Recommended) */}
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Lời Giải Thích Đáp Án Chi Tiết <span className="text-rose-500">*</span></label>
-          <textarea id="modalQuestionExplanation" rows="2" required="" placeholder="Giải thích vì sao phương án được chọn là đúng để học viên ôn tập..." className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC]"></textarea>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "cancelQuestionModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="submit" className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Lưu Câu Hỏi
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 7. ASSIGN QUESTIONS TO QUIZ MODAL (UC-INS-06) */}
-
-  
-<div id="assignQuestionsModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <div>
-          <h3 className="font-bold text-base text-[#0E1424]">Chọn Câu Hỏi Từ Ngân Hàng Cho Bài Thi</h3>
-          <p className="text-[11px] text-[#6E6E7A]">Tích chọn các câu hỏi trắc nghiệm để gán vào đề thi chính thức.</p>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('assignQuestionsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="flex items-center justify-between text-xs bg-[#F8FAFC] p-2.5 rounded-xl border border-[#ECECF1]">
-        <label className="flex items-center gap-2 font-bold text-[#0E1424] cursor-pointer">
-          <input type="checkbox" id="chkSelectAllQuestions" onChange={(e) => { try { (new Function('event', 'e', "toggleSelectAllQuizQuestions(this.checked)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} checked="" className="rounded text-[#E5382E] focus:ring-[#E5382E]" />
-          <span>Chọn tất cả câu hỏi trong ngân hàng</span>
-        </label>
-        <span className="font-mono text-[#6E6E7A]" id="assignCountSelectedDisplay">Đang chọn: 5 câu hỏi</span>
-      </div>
-
-      <div id="assignQuestionsList" className="space-y-2.5 max-h-72 overflow-y-auto custom-scrollbar pr-1"></div>
-
-      <div className="flex items-center justify-between pt-2 border-t border-[#ECECF1]">
-        <button type="button" onClick={(e) => { try { (new Function('event', 'e', "openQuestionModal(); closeModal('assignQuestionsModal');")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#E5382E] font-bold text-xs hover:underline cursor-pointer">
-          + Tạo nhanh câu hỏi mới
-        </button>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "closeModal('assignQuestionsModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "saveAssignedQuestionsToQuiz()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Gán Vào Bài Kiểm Tra
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* 8. QUIZ SCORE DETAIL MODAL (UC-INS-10 TH3) */}
-
-  
-<div id="quizScoreDetailModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <div>
-          <h3 className="font-bold text-base text-[#0E1424]" id="scoreDetailQuizTitle">Phổ Điểm Chi Tiết Bài Thi</h3>
-          <p className="text-[11px] text-[#6E6E7A]">Phân bố điểm số của học viên và thời gian làm bài trung bình.</p>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('quizScoreDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-3 gap-3 text-center text-xs font-mono">
-        <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans">ĐIỂM TRUNG BÌNH</div>
-          <div className="text-xl font-bold text-emerald-600 mt-1">86.2 / 100</div>
-        </div>
-        <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans">THỜI GIAN TB</div>
-          <div className="text-xl font-bold text-blue-600 mt-1">28:15 phút</div>
-        </div>
-        <div className="p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans">TỔNG LƯỢT THI</div>
-          <div className="text-xl font-bold text-[#0E1424] mt-1">2,840 lượt</div>
-        </div>
-      </div>
-
-      {/* Histogram bars */}
-      <div className="p-4 bg-[#F8FAFC] rounded-xl border border-[#ECECF1] space-y-2 text-xs">
-        <div className="font-bold text-[#0E1424]">Phân bố dải điểm số:</div>
-        <div className="space-y-2 font-mono text-[11px]">
-          <div>
-            <div className="flex justify-between mb-0.5"><span>90 - 100 điểm (Xuất sắc)</span><strong>48% (1,363 bạn)</strong></div>
-            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-2 bg-emerald-500 rounded-full" style={{"width":"48%"}}></div></div>
-          </div>
-          <div>
-            <div className="flex justify-between mb-0.5"><span>80 - 89 điểm (Giỏi / Đạt)</span><strong>34% (965 bạn)</strong></div>
-            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-2 bg-emerald-400 rounded-full" style={{"width":"34%"}}></div></div>
-          </div>
-          <div>
-            <div className="flex justify-between mb-0.5"><span>70 - 79 điểm (Khá)</span><strong>10.4% (295 bạn)</strong></div>
-            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-2 bg-amber-400 rounded-full" style={{"width":"10.4%"}}></div></div>
-          </div>
-          <div>
-            <div className="flex justify-between mb-0.5"><span>Dưới 70 điểm (Chưa đạt)</span><strong>7.6% (217 bạn)</strong></div>
-            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-2 bg-rose-400 rounded-full" style={{"width":"7.6%"}}></div></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex justify-end pt-2 border-t border-[#ECECF1]">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('quizScoreDetailModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-lg bg-[#0E1424] text-white font-bold text-xs cursor-pointer">
-          Đóng
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* 9. CREATE ANNOUNCEMENT MODAL (UC-INS-09) */}
-
-  
-<div id="createAnnouncementModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-6 space-y-4 animate-pop-in">
-      <div className="flex items-center justify-between border-b border-[#ECECF1] pb-3">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#E5382E]">campaign</span>
-          <h3 className="font-bold text-base text-[#0E1424]">Đăng Bản Tin Khóa Học Mới</h3>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('createAnnouncementModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#6E6E7A] hover:text-[#17171C] cursor-pointer">
-          <span className="material-symbols-outlined text-lg">close</span>
-        </button>
-      </div>
-
-      <div id="announcementErrorBox" className="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
-
-      <form onSubmit={(e) => { try { (new Function('event', 'e', "handlePublishAnnouncement(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-3.5 text-xs">
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Tiêu Đề Thông Báo <span className="text-rose-500">*</span></label>
-          <input type="text" id="announcementTitleInput" required="" placeholder="Ví dụ: Cập nhật tài liệu thực hành và bài giảng mới Chương 3" className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-        </div>
-
-        <div>
-          <label className="block font-bold text-[#17171C] mb-1">Nội Dung Bản Tin <span className="text-rose-500">*</span></label>
-          <textarea id="announcementContentInput" rows="4" required="" placeholder="Nhập chi tiết nội dung thông báo gửi đến học viên..." className="w-full px-3 py-2 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] focus:bg-white focus:outline-none focus:border-[#E5382E]"></textarea>
-        </div>
-
-        <div className="space-y-2 p-3 bg-[#F8FAFC] rounded-xl border border-[#ECECF1]">
-          <label className="flex items-center gap-2 cursor-pointer font-medium">
-            <input type="checkbox" id="chkSendInApp" checked="" className="rounded text-[#E5382E] focus:ring-[#E5382E]" />
-            <span>Phát thông báo trong ứng dụng cho toàn bộ 14,820 học viên</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer font-medium">
-            <input type="checkbox" id="chkSendEmail" checked="" className="rounded text-[#E5382E] focus:ring-[#E5382E]" />
-            <span>Gửi email tổng hợp tới học viên bật tùy chọn nhận tin</span>
-          </label>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECF1]">
-          <button type="button" onClick={(e) => { try { (new Function('event', 'e', "closeModal('createAnnouncementModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-            Hủy
-          </button>
-          <button type="submit" className="tactile-btn px-4 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-            Phát Đi Thông Báo
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-  
-{/* 10. REUSABLE CONFIRMATION MODAL */}
-
-  
-<div id="generalConfirmModal" className="lms-modal hidden fixed inset-0 z-[110] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl border border-[#ECECF1] shadow-2xl w-full max-w-sm p-6 space-y-4 animate-pop-in text-center">
-      <div className="w-12 h-12 rounded-full bg-rose-50 text-[#E5382E] flex items-center justify-center mx-auto" id="confirmModalIcon">
-        <span className="material-symbols-outlined text-2xl">warning</span>
-      </div>
-      <div className="space-y-1">
-        <h3 className="text-base font-bold text-[#0E1424]" id="confirmModalTitle">Xác Nhận Thao Tác</h3>
-        <p className="text-xs text-[#6E6E7A] leading-relaxed" id="confirmModalMessage">
-          Bạn có chắc chắn muốn thực hiện thao tác này không?
-        </p>
-      </div>
-      <div className="flex items-center justify-center gap-2 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('generalConfirmModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-2 rounded-lg border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-          Hủy Bỏ
-        </button>
-        <button id="btnConfirmModalAction" onClick={(e) => { try { (new Function('event', 'e', "executePendingConfirmAction()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-2 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
-          Đồng Ý
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= FLOATING QUICK TEST BAR (ALL USE CASE BRANCHES) ================= */}
-
-  
-<aside aria-label="Khay kiểm thử nhanh" className="fixed bottom-4 left-4 z-40 bg-white/95 backdrop-blur-md border border-[#ECECF1] rounded-2xl shadow-xl p-2.5 max-w-sm w-full hidden sm:block text-xs">
-    <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 mb-1.5">
-      <span className="font-bold text-[#0E1424] flex items-center gap-1.5 text-[11px]">
-        <span className="material-symbols-outlined text-sm text-[#E5382E]">science</span>
-        <span>Khay Kiểm Thử Nghiệp Vụ Giảng Viên:</span>
-      </span>
-      <button onClick={(e) => { try { (new Function('event', 'e', "this.closest('aside').style.display = 'none'")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-slate-400 hover:text-slate-700" aria-label="Đóng khay kiểm thử">
-        <span className="material-symbols-outlined text-sm">close</span>
-      </button>
-    </div>
-    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-      <button onClick={(e) => { try { (new Function('event', 'e', "testScenario('emptyCourse')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-left font-medium">
-        • Khóa mới chưa có số liệu
-      </button>
-      <button onClick={(e) => { try { (new Function('event', 'e', "testScenario('rejectedDraft')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-left font-medium">
-        • Nháp bị từ chối duyệt
-      </button>
-      <button onClick={(e) => { try { (new Function('event', 'e', "testScenario('missingPrereq')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-left font-medium">
-        • Nộp duyệt thiếu điều kiện
-      </button>
-      <button onClick={(e) => { try { (new Function('event', 'e', "testScenario('networkRollback')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-left font-medium">
-        • Mô phỏng lỗi mạng khi xếp
-      </button>
-    </div>
-  </aside>
-
-
-  
-{/* Shared Global Modals & JS Components */}
-
-  
-
-
-
-  
-{/* ================= INSTRUCTOR STUDIO APPLICATION LOGIC ================= */}
-
-  
-
-
-  
-
-
-
-
-
+      </aside>
     </div>
   );
 }

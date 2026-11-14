@@ -40,8 +40,8 @@
           breadcrumb: 'Danh mục & Chủ đề'
         },
         users: {
-          title: 'Quản Trị Người Dùng & Phân Quyền',
-          desc: 'Tra cứu danh sách tài khoản toàn sàn, chuyển đổi vai trò hệ thống và thực thi khóa/mở khóa người dùng.',
+          title: 'Người dùng & phân quyền',
+          desc: 'Quản lý tài khoản, phân quyền và kiểm soát truy cập toàn sàn.',
           breadcrumb: 'Người dùng & Phân quyền'
         },
         audit: {
@@ -93,6 +93,15 @@
         if (titleEl) titleEl.innerText = meta.title;
         if (descEl) descEl.innerText = meta.desc;
         if (breadcrumbEl) breadcrumbEl.innerText = meta.breadcrumb;
+      }
+
+      const contextBar = document.getElementById('pageContextBar');
+      if (contextBar) {
+        if (tabId === 'users') {
+          contextBar.classList.add('hidden');
+        } else {
+          contextBar.classList.remove('hidden');
+        }
       }
 
       // Render active pane data & charts when tab is switched
