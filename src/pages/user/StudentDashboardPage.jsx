@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/student-dashboard.css';
 import { useAuth, useEnrollment } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
+import { resolveAvatarUrl } from '../../api/auth-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -170,7 +171,13 @@ export default function StudentDashboardPage() {
               className="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-2 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 cursor-pointer"
               title="Mở hồ sơ cá nhân & cài đặt bảo mật"
             >
-              <div className="w-8 h-8 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs">{initials}</div>
+              <div className="w-8 h-8 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
+                {user?.avatarUrl ? (
+                  <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  initials
+                )}
+              </div>
               <span className="hidden sm:inline text-base font-bold text-[#17171C]">{displayName}</span>
             </button>
           </div>
@@ -194,10 +201,24 @@ export default function StudentDashboardPage() {
         {/* ================= SIDEBAR (Cố định cứng 100% vị trí, không di chuyển khi cuộn) ================= */}
         <aside id="sidebar" className="bg-white border-r border-[#F1DAD8] flex flex-col h-full overflow-y-auto custom-scrollbar select-none z-30 shrink-0">
           {/* 1. Mô tả đối tượng */}
-          <div className="p-3 flex items-center gap-2.5 border-b border-[#F1DAD8]">
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-[#0E1424] truncate">{displayName}</div>
-              <div className="text-[12px] text-[#6E6E7A] truncate">{userBio}</div>
+          <div
+            onClick={() => {
+              setProfileModalTab('info');
+              setIsProfileModalOpen(true);
+            }}
+            className="p-3.5 flex items-center gap-3 border-b border-[#F1DAD8] cursor-pointer hover:bg-slate-50 transition-colors shrink-0"
+            title="Mở hồ sơ cá nhân & cài đặt bảo mật"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#E5382E] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden shrink-0">
+              {user?.avatarUrl ? (
+                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                initials
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-[#0E1424] truncate leading-tight">{displayName}</div>
+              <div className="text-xs text-[#6E6E7A] truncate mt-0.5">{userBio}</div>
               <div className="text-[11px] text-[#A6A6B0] font-mono truncate">{userCode} {userEmail ? `• ${userEmail}` : ''}</div>
             </div>
           </div>

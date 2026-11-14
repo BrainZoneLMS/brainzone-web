@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks';
-import { userController, authController } from '../../api/auth-service';
+import { userController, authController, resolveAvatarUrl } from '../../api/auth-service';
 
 export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
   const navigate = useNavigate();
@@ -20,6 +20,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
   const [bio, setBio] = useState('');
   const [jobTitle, setJobTitle] = useState('Học viên chuyên sâu');
   const [avatarPreview, setAvatarPreview] = useState('');
+  const [avatarFile, setAvatarFile] = useState(null);
 
   // Đổi mật khẩu
   const [currentPassword, setCurrentPassword] = useState('');
@@ -39,14 +40,19 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
+    setAvatarFile(null);
 
     // Điền dữ liệu từ user hiện tại trước
     if (user) {
       setFullName(user.fullName || '');
-      setPhone(user.phone || '');
+      setPhone(user.phoneNumber || user.phone || '');
       setEmail(user.email || '');
       setBio(user.bio || '');
-      if (user.avatarUrl) setAvatarPreview(user.avatarUrl);
+      if (user.avatarUrl) {
+        setAvatarPreview(resolveAvatarUrl(user.avatarUrl));
+      } else {
+        setAvatarPreview('');
+      }
     }
 
     // Nếu là tài khoản thực (không phải Demo), gọi GET /api/v1/user/me để lấy dữ liệu mới nhất
@@ -58,10 +64,12 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
           const data = res?.data || res;
           if (data) {
             if (data.fullName !== undefined) setFullName(data.fullName || '');
-            if (data.phone !== undefined) setPhone(data.phone || '');
+            if (data.phoneNumber !== undefined || data.phone !== undefined) {
+              setPhone(data.phoneNumber || data.phone || '');
+            }
             if (data.email !== undefined) setEmail(data.email || '');
             if (data.bio !== undefined) setBio(data.bio || '');
-            if (data.avatarUrl) setAvatarPreview(data.avatarUrl);
+            if (data.avatarUrl) setAvatarPreview(resolveAvatarUrl(data.avatarUrl));
           }
         })
         .catch((err) => {
@@ -83,7 +91,7 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
     .join('')
     .toUpperCase();
 
-  // Xử lý lưu thông tin cá nhân (PATCH /api/v1/user/me)
+  // Xử lý lưu thông tin cá nhân (PATCH /api/v1/user/me & POST /api/v1/user/me/avatar)
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setInfoError('');
@@ -93,23 +101,30 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
       return;
     }
 
+    const cleanPhone = phone.trim();
+    if (cleanPhone && cleanPhone.length > 20) {
+      setInfoError('Số điện thoại không được vượt quá 20 ký tự.');
+      return;
+    }
+
     try {
       setSaving(true);
-      if (user?.isDemo) {
-        await updateProfile({ fullName: fullName.trim(), bio: bio.trim(), phone: phone.trim() });
-        if (window.showToast) {
-          window.showToast('Cập nhật thành công', 'Thông tin cá nhân tài khoản Demo đã được lưu.', 'success');
-        }
-      } else {
-        // Gọi PATCH /api/v1/user/me
-        await updateProfile({
-          fullName: fullName.trim(),
-          bio: bio.trim(),
-          phone: phone.trim()
-        });
-        if (window.showToast) {
-          window.showToast('Cập nhật thành công', 'Hồ sơ của bạn đã được cập nhật qua API GET/PATCH /api/v1/user/me.', 'success');
-        }
+      await updateProfile({
+        fullName: fullName.trim(),
+        bio: bio.trim(),
+        phone: cleanPhone,
+        phoneNumber: cleanPhone,
+        avatarFile: avatarFile || null
+      });
+
+      if (window.showToast) {
+        window.showToast(
+          'Cập nhật thành công',
+          user?.isDemo
+            ? 'Thông tin cá nhân tài khoản Demo đã được cập nhật.'
+            : 'Hồ sơ cá nhân và ảnh đại diện đã được lưu vào cơ sở dữ liệu Auth Service.',
+          'success'
+        );
       }
       onClose();
     } catch (err) {
@@ -172,18 +187,31 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
     }
   };
 
-  // Xử lý chọn ảnh đại diện xem trước
+  // Xử lý chọn ảnh đại diện xem trước và lưu file upload
   const handleAvatarChange = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        setAvatarPreview(ev.target?.result);
-        if (window.showToast) {
-          window.showToast('Ảnh đại diện', 'Ảnh đại diện mới đã được chọn. Nhấn "Lưu Thay Đổi" để áp dụng.', 'info');
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    // Giới hạn 5MB và định dạng theo quy chuẩn AvatarStorageService của Auth Service
+    const maxBytes = 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setInfoError('Kích thước ảnh đại diện không được vượt quá 5MB.');
+      return;
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (!allowedTypes.includes(file.type.toLowerCase())) {
+      setInfoError('Định dạng ảnh không hợp lệ. Chỉ chấp nhận JPG, PNG, GIF, WEBP.');
+      return;
+    }
+
+    setInfoError('');
+    setAvatarFile(file);
+    const previewUrl = URL.createObjectURL(file);
+    setAvatarPreview(previewUrl);
+
+    if (window.showToast) {
+      window.showToast('Ảnh đại diện', `Đã chọn "${file.name}". Nhấn "Lưu Thay Đổi" để tải lên máy chủ.`, 'info');
     }
   };
 
@@ -282,9 +310,14 @@ export default function ProfileModal({ isOpen, onClose, initialTab = 'info' }) {
                   <label className="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs font-semibold text-[#17171C] cursor-pointer">
                     <span className="material-symbols-outlined text-sm text-[#E5382E]">photo_camera</span>
                     <span>Tải ảnh đại diện</span>
-                    <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/gif,image/webp"
+                      onChange={handleAvatarChange}
+                      className="hidden"
+                    />
                   </label>
-                  <div className="text-[10px] text-[#6E6E7A]">Hỗ trợ JPG, PNG (tối đa 2MB)</div>
+                  <div className="text-[10px] text-[#6E6E7A]">Hỗ trợ JPG, PNG, GIF, WEBP (tối đa 5MB)</div>
                 </div>
               </div>
 

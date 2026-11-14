@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import authService, { authController, userController } from '../api/auth-service';
+import authService, { authController, userController, resolveAvatarUrl } from '../api/auth-service';
 import { tokenStorage } from '../api/axiosClientApi';
 import {
   extractRolesFromToken,
@@ -51,7 +51,14 @@ export function AuthProvider({ children }) {
       const res = await userController.getMe();
       const userData = res?.data || res;
       if (userData) {
-        const baseUser = { ...storedUser, ...userData, isDemo: false };
+        const cleanPhone = userData.phoneNumber || userData.phone || storedUser?.phoneNumber || storedUser?.phone || '';
+        const baseUser = {
+          ...storedUser,
+          ...userData,
+          phone: cleanPhone,
+          phoneNumber: cleanPhone,
+          isDemo: false
+        };
         const tokenRoles = extractRolesFromToken(tokenStorage.getAccessToken() || token, baseUser);
         const mergedUser = { ...baseUser, roles: tokenRoles };
         setUser(mergedUser);
@@ -271,24 +278,77 @@ export function AuthProvider({ children }) {
   };
 
   /**
-   * Cập nhật hồ sơ cá nhân
-   * PATCH /api/v1/user/me
+   * Cập nhật hồ sơ cá nhân và ảnh đại diện
+   * Tương tác trực tiếp với API Backend Auth Service:
+   * - POST /api/v1/user/me/avatar: tải file ảnh avatar và lưu vào server storage
+   * - PATCH /api/v1/user/me: lưu họ tên, số điện thoại (phoneNumber), tiểu sử (bio) vào PostgreSQL
+   * @param {{ fullName?: string, bio?: string, avatarObjectKey?: string, phone?: string, phoneNumber?: string, avatarFile?: File }} data
    */
-  const updateProfile = async ({ fullName, bio, avatarObjectKey, phone }) => {
+  const updateProfile = async ({ fullName, bio, avatarObjectKey, phone, phoneNumber, avatarFile } = {}) => {
     setLoading(true);
     try {
+      const cleanPhone = (phoneNumber !== undefined ? phoneNumber : (phone !== undefined ? phone : '')).trim();
+
+      // Trường hợp tài khoản Demo
       if (user?.isDemo) {
-        const updated = { ...user, fullName: fullName || user.fullName, bio: bio || user.bio, phone: phone || user.phone };
+        let nextAvatarUrl = user?.avatarUrl;
+        if (avatarFile) {
+          nextAvatarUrl = URL.createObjectURL(avatarFile);
+        }
+        const updated = {
+          ...user,
+          fullName: fullName !== undefined ? fullName : user.fullName,
+          bio: bio !== undefined ? bio : user.bio,
+          phone: cleanPhone || user.phone,
+          phoneNumber: cleanPhone || user.phoneNumber,
+          avatarUrl: nextAvatarUrl || user.avatarUrl
+        };
         setUser(updated);
         tokenStorage.setCurrentUser(updated);
+        window.dispatchEvent(new CustomEvent('auth:profile-updated', { detail: updated }));
         return updated;
       }
-      const res = await userController.updateMe({ fullName, bio, avatarObjectKey });
-      const updated = res?.data || res;
-      const merged = { ...user, ...updated };
-      setUser(merged);
-      tokenStorage.setCurrentUser(merged);
-      return merged;
+
+      // Tài khoản thật: Gọi các API backend thực tế
+      let latestUserResponse = null;
+
+      // 1. Tải lên file ảnh avatar mới nếu có
+      if (avatarFile) {
+        const avatarRes = await userController.uploadAvatar(avatarFile);
+        latestUserResponse = avatarRes?.data || avatarRes;
+      }
+
+      // 2. Gửi PATCH /api/v1/user/me để cập nhật họ tên, số điện thoại, tiểu sử
+      const patchData = {};
+      if (fullName !== undefined) patchData.fullName = fullName.trim();
+      if (bio !== undefined) patchData.bio = bio.trim();
+      if (cleanPhone !== undefined && cleanPhone !== '') patchData.phoneNumber = cleanPhone;
+      if (avatarObjectKey !== undefined) patchData.avatarObjectKey = avatarObjectKey;
+
+      if (Object.keys(patchData).length > 0) {
+        const profileRes = await userController.updateMe(patchData);
+        latestUserResponse = profileRes?.data || profileRes;
+      }
+
+      // 3. Hợp nhất dữ liệu mới nhất vào state user và tokenStorage
+      if (latestUserResponse) {
+        const tokenRoles = extractRolesFromToken(tokenStorage.getAccessToken(), latestUserResponse);
+        const resolvedPhone = latestUserResponse.phoneNumber || latestUserResponse.phone || cleanPhone || user?.phone || '';
+        const merged = {
+          ...user,
+          ...latestUserResponse,
+          phone: resolvedPhone,
+          phoneNumber: resolvedPhone,
+          roles: tokenRoles.length > 0 ? tokenRoles : user?.roles,
+          isDemo: false
+        };
+        setUser(merged);
+        tokenStorage.setCurrentUser(merged);
+        window.dispatchEvent(new CustomEvent('auth:profile-updated', { detail: merged }));
+        return merged;
+      }
+
+      return user;
     } finally {
       setLoading(false);
     }
@@ -329,6 +389,8 @@ export function AuthProvider({ children }) {
         logout,
         fetchMe,
         updateProfile,
+        uploadAvatar: userController.uploadAvatar,
+        resolveAvatarUrl,
         getRoleRedirectPath,
         hasRole
       }}

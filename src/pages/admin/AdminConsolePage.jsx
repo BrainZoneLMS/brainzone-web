@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/admin-console.css';
 import { useAuth, useAdminUsers, useAuditLogs, useInternalMetrics } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
+import { resolveAvatarUrl } from '../../api/auth-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -127,7 +128,7 @@ export default function AdminConsolePage() {
   }, [activeTab]);
 
   // Hook thông tin Quản trị viên
-  const { user, fetchMe, logout } = useAuth();
+  const { user, fetchMe, logout, updateProfile } = useAuth();
   const currentToken = tokenStorage.getAccessToken();
   const isDemo = Boolean(user?.isDemo) && (!currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026');
 
@@ -1024,9 +1025,30 @@ export default function AdminConsolePage() {
     }
   }, [logout, navigate]);
 
-  const handleSaveAdminProfile = useCallback((updatedProfile) => {
-    addToast('Hồ sơ quản trị viên', `Đã lưu thông tin cho "${updatedProfile.fullName || 'Quản trị viên'}" thành công.`, 'success');
-  }, [addToast]);
+  const handleSaveAdminProfile = useCallback(
+    async (updatedProfile) => {
+      try {
+        await updateProfile({
+          fullName: updatedProfile.fullName,
+          phone: updatedProfile.phone,
+          phoneNumber: updatedProfile.phoneNumber || updatedProfile.phone,
+          avatarFile: updatedProfile.avatarFile || null
+        });
+        addToast(
+          'Hồ sơ quản trị viên',
+          `Đã lưu thông tin cho "${updatedProfile.fullName || 'Quản trị viên'}" vào hệ thống thành công.`,
+          'success'
+        );
+      } catch (err) {
+        addToast(
+          'Lỗi cập nhật',
+          err?.response?.data?.message || err?.message || 'Không thể lưu hồ sơ quản trị viên.',
+          'error'
+        );
+      }
+    },
+    [updateProfile, addToast]
+  );
 
   // Global Search
   const globalSearchResults = useMemo(() => {
@@ -1227,8 +1249,12 @@ export default function AdminConsolePage() {
           onClick={() => setIsAdminProfileOpen(true)}
           className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase">
-            {user?.fullName?.charAt(0) || 'A'}
+          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase overflow-hidden shrink-0">
+            {user?.avatarUrl ? (
+              <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+            ) : (
+              user?.fullName?.charAt(0) || 'A'
+            )}
           </div>
           <div className="hidden xl:block text-left">
             <div className="text-xs font-semibold text-[#101828] leading-tight">
@@ -1254,8 +1280,12 @@ export default function AdminConsolePage() {
           title="Mở Thông Tin Cá Nhân Quản Trị Viên"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs">
-              {adminInitials}
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden">
+              {user?.avatarUrl ? (
+                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                adminInitials
+              )}
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-[#101828] truncate">{adminName}</div>

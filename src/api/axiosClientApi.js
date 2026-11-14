@@ -93,6 +93,10 @@ axiosClientApi.interceptors.request.use(
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    // Khi gửi FormData (upload file/avatar), xoá Content-Type để Axios và browser tự sinh boundary multipart/form-data
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
     return config;
   },
   (error) => Promise.reject(error)

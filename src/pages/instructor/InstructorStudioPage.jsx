@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/instructor-studio.css';
 import { useAuth, useCourses } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
+import { resolveAvatarUrl } from '../../api/auth-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -1145,8 +1146,12 @@ export default function InstructorStudioPage() {
             className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
             title="Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
           >
-            <div className="w-8 h-8 rounded-full bg-[#101828] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
-              {instructorInitials}
+            <div className="w-8 h-8 rounded-full bg-[#101828] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0 overflow-hidden">
+              {user?.avatarUrl ? (
+                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                instructorInitials
+              )}
             </div>
             <div className="hidden sm:flex flex-col text-left min-w-0">
               <span className="text-sm font-bold text-[#101828] truncate leading-tight">{instructorName}</span>
@@ -1175,8 +1180,12 @@ export default function InstructorStudioPage() {
             title="Mở Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs">
-                {instructorInitials}
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden">
+                {user?.avatarUrl ? (
+                  <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  instructorInitials
+                )}
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold text-[#101828] truncate">{instructorName}</div>

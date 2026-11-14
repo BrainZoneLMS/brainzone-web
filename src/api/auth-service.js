@@ -1,4 +1,30 @@
-import axiosClientApi, { tokenStorage } from './axiosClientApi';
+import axiosClientApi, { tokenStorage, AUTH_SERVICE_BASE_URL } from './axiosClientApi';
+
+/**
+ * Chuyển đổi tên file hoặc avatarObjectKey thành URL hiển thị ảnh đại diện đầy đủ.
+ * Phục vụ hiển thị trực tiếp trên thẻ <img> mà không yêu cầu Authorization header
+ * (Backend GET /api/v1/user/avatar/{filename} là public permitAll).
+ * @param {string} avatar
+ * @returns {string}
+ */
+export const resolveAvatarUrl = (avatar) => {
+  if (!avatar || typeof avatar !== 'string') return '';
+  const trimmed = avatar.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://')
+  ) {
+    return trimmed;
+  }
+  const cleanBase = (AUTH_SERVICE_BASE_URL || 'http://localhost:8081').replace(/\/+$/, '');
+  if (trimmed.startsWith('/')) {
+    return `${cleanBase}${trimmed}`;
+  }
+  return `${cleanBase}/api/v1/user/avatar/${trimmed}`;
+};
 
 /**
  * =========================================================================
@@ -134,13 +160,43 @@ export const userController = {
   },
 
   /**
-   * Cập nhật hồ sơ cá nhân của người dùng hiện tại (họ tên, tiểu sử, avatarObjectKey)
-   * @param {{ fullName?: string, bio?: string, avatarObjectKey?: string }} data
+   * Cập nhật hồ sơ cá nhân của người dùng hiện tại (họ tên, số điện thoại, tiểu sử, avatarObjectKey)
+   * Gửi PATCH /api/v1/user/me lưu trực tiếp vào cơ sở dữ liệu Auth Service
+   * @param {{ fullName?: string, userName?: string, bio?: string, phoneNumber?: string, phone?: string, avatarObjectKey?: string }} data
    * @returns {Promise<any>} ApiResponse<UserResponse>
    */
-  updateMe: (data) => {
-    return axiosClientApi.patch('/api/v1/user/me', data);
-  }
+  updateMe: (data = {}) => {
+    const payload = {};
+    if (data.fullName !== undefined) payload.fullName = data.fullName;
+    if (data.userName !== undefined) payload.userName = data.userName;
+    if (data.bio !== undefined) payload.bio = data.bio;
+    if (data.phoneNumber !== undefined || data.phone !== undefined) {
+      payload.phoneNumber = (data.phoneNumber !== undefined ? data.phoneNumber : data.phone) || '';
+    }
+    if (data.avatarObjectKey !== undefined) payload.avatarObjectKey = data.avatarObjectKey;
+    return axiosClientApi.patch('/api/v1/user/me', payload);
+  },
+
+  /**
+   * Tải file ảnh đại diện mới từ thiết bị lên Auth Service
+   * Gửi POST /api/v1/user/me/avatar (consumes multipart/form-data)
+   * Lưu ảnh vào file storage và cập nhật avatarUrl trong database
+   * @param {File | Blob} file
+   * @returns {Promise<any>} ApiResponse<UserResponse>
+   */
+  uploadAvatar: (file) => {
+    if (!file) {
+      return Promise.reject(new Error('Vui lòng chọn file ảnh để tải lên'));
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    return axiosClientApi.post('/api/v1/user/me/avatar', formData);
+  },
+
+  /**
+   * Helper phân giải đường dẫn ảnh avatar
+   */
+  resolveAvatarUrl
 };
 
 /**
@@ -276,6 +332,8 @@ const authService = {
   register: authController.register,
   getMe: userController.getMe,
   updateMe: userController.updateMe,
+  uploadAvatar: userController.uploadAvatar,
+  resolveAvatarUrl,
   forgotPassword: authController.forgotPassword,
   verifyOtp: authController.verifyOtp,
   resetPassword: authController.resetPassword,
