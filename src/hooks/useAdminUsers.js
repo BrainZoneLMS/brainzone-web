@@ -298,6 +298,26 @@ export function useAdminUsers() {
     }
   };
 
+  /**
+   * Truy vấn thông tin chi tiết một người dùng theo userId
+   * GET /api/v1/admin/users/{userId}
+   */
+  const getUserById = useCallback(async (userId) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await adminController.getUserById(userId);
+      const data = res?.data ?? res?.result ?? res;
+      return normalizeUserItem(data);
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể tải chi tiết người dùng';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   return {
     users,
     pageInfo,
@@ -307,7 +327,8 @@ export function useAdminUsers() {
     createUser,
     updateUserRoles,
     updateUserStatus,
-    deleteUser
+    deleteUser,
+    getUserById
   };
 }
 

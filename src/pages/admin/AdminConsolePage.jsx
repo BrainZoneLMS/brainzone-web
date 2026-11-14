@@ -28,6 +28,7 @@ import ServiceDetailModal from '../../components/admin/modals/ServiceDetailModal
 import CourseAnalyticsModal from '../../components/admin/modals/CourseAnalyticsModal';
 import CommandPaletteModal from '../../components/admin/modals/CommandPaletteModal';
 import AdminProfileModal from '../../components/admin/modals/AdminProfileModal';
+import UserDetailModal from '../../components/admin/modals/UserDetailModal';
 
 import {
   extractRolesFromToken,
@@ -142,7 +143,8 @@ export default function AdminConsolePage() {
     createUser,
     updateUserRoles,
     updateUserStatus,
-    deleteUser
+    deleteUser,
+    getUserById
   } = useAdminUsers();
 
   // Hook Quản trị Nhật ký Kiểm toán (AuditLogController: GET /api/v1/admin/audit-logs)
@@ -324,6 +326,56 @@ export default function AdminConsolePage() {
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState('info');
+
+  // State & Handler xem chi tiết hồ sơ người dùng qua API (theo User ID)
+  const [isUserDetailModalOpen, setIsUserDetailModalOpen] = useState(false);
+  const [selectedUserDetail, setSelectedUserDetail] = useState(null);
+  const [userDetailLoading, setUserDetailLoading] = useState(false);
+  const [userDetailError, setUserDetailError] = useState('');
+
+  const handleViewUserDetail = useCallback(
+    async (userId, fallbackUser = null) => {
+      if (!userId) return;
+      setIsUserDetailModalOpen(true);
+      setSelectedUserDetail(fallbackUser);
+      setUserDetailLoading(true);
+      setUserDetailError('');
+
+      try {
+        if (isDemo) {
+          await new Promise((r) => setTimeout(r, 150));
+          const demoDetail = {
+            ...(fallbackUser || {}),
+            userId,
+            id: userId,
+            fullName: fallbackUser?.fullName || 'Người dùng Demo',
+            email: fallbackUser?.email || 'user@brainzone.vn',
+            phoneNumber: fallbackUser?.phoneNumber || fallbackUser?.phone || '0912 345 678',
+            bio: fallbackUser?.bio || 'Học viên chuyên sâu • Tham gia nền tảng đào tạo công nghệ cao BrainZone.',
+            roles: fallbackUser?.roles || ['ROLE_STUDENT'],
+            status: fallbackUser?.status || 'ACTIVE',
+            createdAt: fallbackUser?.createdAt || '2026-10-15T08:30:00Z',
+            lastLoginAt: fallbackUser?.lastLoginAt || '2026-11-14T20:15:00Z',
+            updatedAt: fallbackUser?.updatedAt || '2026-11-14T22:00:00Z'
+          };
+          setSelectedUserDetail(demoDetail);
+        } else {
+          // Gọi API thật GET /api/v1/admin/users/{userId}
+          const data = await getUserById(userId);
+          setSelectedUserDetail(data);
+        }
+      } catch (err) {
+        const msg = err?.response?.data?.message || err?.message || 'Không thể tải chi tiết người dùng từ API Auth Service.';
+        setUserDetailError(msg);
+        if (fallbackUser) {
+          setSelectedUserDetail(fallbackUser);
+        }
+      } finally {
+        setUserDetailLoading(false);
+      }
+    },
+    [isDemo, getUserById]
+  );
 
   const handleOpenCreateUserModal = useCallback(() => {
     setCreateUserForm({
@@ -1631,6 +1683,7 @@ export default function AdminConsolePage() {
                 handleToggleUserStatus={handleToggleUserStatus}
                 handleRequestDeleteUser={handleRequestDeleteUser}
                 handleRefreshUsers={handleRefreshUsers}
+                handleViewUserDetail={handleViewUserDetail}
                 totalUserPages={totalUserPages}
                 safeUserPage={safeUserPage}
                 displayedUserRows={displayedUserRows}
@@ -1825,6 +1878,31 @@ export default function AdminConsolePage() {
         usersLoading={usersLoading}
         busyUserId={busyUserId}
         handleConfirmDeleteUser={handleConfirmDeleteUser}
+      />
+
+      {/* ================= USER DETAIL PROFILE MODAL (API GET /api/v1/admin/users/{userId}) ================= */}
+      <UserDetailModal
+        isOpen={isUserDetailModalOpen}
+        onClose={() => {
+          setIsUserDetailModalOpen(false);
+          setSelectedUserDetail(null);
+          setUserDetailError('');
+        }}
+        user={selectedUserDetail}
+        loading={userDetailLoading}
+        error={userDetailError}
+        onRefresh={() => {
+          if (selectedUserDetail) {
+            handleViewUserDetail(getUserId(selectedUserDetail), selectedUserDetail);
+          }
+        }}
+        onOpenRoleModal={(targetUser) => {
+          setIsUserDetailModalOpen(false);
+          handleOpenRoleModal(targetUser);
+        }}
+        onToggleStatus={(targetUser) => {
+          handleToggleUserStatus(getUserId(targetUser));
+        }}
       />
 
 

@@ -20,6 +20,7 @@ export default function AdminUsersTab({
   handleToggleUserStatus,
   handleRequestDeleteUser,
   handleRefreshUsers,
+  handleViewUserDetail,
   totalUserPages,
   safeUserPage,
   displayedUserRows,
@@ -282,8 +283,20 @@ export default function AdminUsersTab({
                         >
                           {/* 1. Họ tên & email */}
                           <td className="py-4 px-4">
-                            <div className="font-bold text-sm text-[#101828] user-name">{uName}</div>
-                            <div className="text-xs text-[#475467] mt-0.5 font-normal user-email">{uEmail}</div>
+                            <button
+                              type="button"
+                              onClick={() => handleViewUserDetail && handleViewUserDetail(uId, u)}
+                              className="text-left group cursor-pointer block"
+                              title="Nhấn để xem chi tiết hồ sơ người dùng theo User ID"
+                            >
+                              <div className="font-bold text-sm text-[#101828] group-hover:text-[#D92D20] transition-colors flex items-center gap-1.5 user-name">
+                                <span>{uName}</span>
+                                <span className="material-symbols-outlined text-xs text-[#98A2B3] group-hover:text-[#D92D20] opacity-0 group-hover:opacity-100 transition-opacity">
+                                  visibility
+                                </span>
+                              </div>
+                              <div className="text-xs text-[#475467] mt-0.5 font-normal user-email">{uEmail}</div>
+                            </button>
                           </td>
 
                           {/* 2. Vai trò hệ thống */}

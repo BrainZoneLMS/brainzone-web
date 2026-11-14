@@ -184,13 +184,21 @@ export const userController = {
    * @param {File | Blob} file
    * @returns {Promise<any>} ApiResponse<UserResponse>
    */
-  uploadAvatar: (file) => {
+  uploadAvatar: async (file) => {
     if (!file) {
       return Promise.reject(new Error('Vui lòng chọn file ảnh để tải lên'));
     }
     const formData = new FormData();
     formData.append('file', file);
-    return axiosClientApi.post('/api/v1/user/me/avatar', formData);
+    try {
+      return await axiosClientApi.post('/api/v1/user/me/avatar', formData);
+    } catch (err) {
+      // Tự động thử fallback sang /api/v1/users/me/avatar nếu backend chỉ map prefix /users
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.post('/api/v1/users/me/avatar', formData);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -247,6 +255,31 @@ export const adminController = {
    */
   deleteUser: (userId) => {
     return axiosClientApi.delete(`/api/v1/admin/delete/${userId}`);
+  },
+
+  /**
+   * Truy vấn thông tin chi tiết một người dùng theo userId dành cho Quản trị viên
+   * GET /api/v1/admin/users/{userId}
+   * Tự động fallback sang /api/v1/auth/users/{userId} hoặc /api/v1/users/{userId} nếu endpoint admin chưa mở
+   * @param {string} userId
+   * @returns {Promise<any>} ApiResponse<UserResponse>
+   */
+  getUserById: async (userId) => {
+    if (!userId) {
+      return Promise.reject(new Error('userId không được để trống'));
+    }
+    try {
+      return await axiosClientApi.get(`/api/v1/admin/users/${userId}`);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        try {
+          return await axiosClientApi.get(`/api/v1/auth/users/${userId}`);
+        } catch {
+          return await axiosClientApi.get(`/api/v1/users/${userId}`);
+        }
+      }
+      throw err;
+    }
   }
 };
 
