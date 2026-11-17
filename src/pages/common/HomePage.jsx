@@ -44,24 +44,39 @@ function AnimatedTitle({ lines = [], sparkles = 'none', className = '' }) {
   }, [parsedLines]);
 
   useEffect(() => {
-    if (typeof IntersectionObserver !== 'undefined' && ref.current) {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            // Khi lướt đến thì true (hiện ra), khi lướt đi thì false (chạy ngược lại rồi từ từ mất dần)
-            setIsVisible(entry.isIntersecting);
-          });
-        },
-        {
-          threshold: 0.15,
-          rootMargin: '0px 0px -30px 0px',
-        }
-      );
-      observer.observe(ref.current);
-      return () => observer.disconnect();
-    } else {
-      setIsVisible(true);
-    }
+    let ticking = false;
+
+    const checkVisibility = () => {
+      if (!ref.current) return;
+      const rect = ref.current.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+
+      // Vùng hiển thị kích hoạt (Active Viewing Zone):
+      // - Đã cuộn vào trong màn hình từ dưới: mép trên tiêu đề cách đáy ít nhất 70px
+      // - Chưa bị cuộn khuất lên sát mép trên/header (header cao 80px, mép dưới tiêu đề cách mép trên ít nhất 120px)
+      // Khi vượt ra ngoài vùng này (lướt qua mục đó theo cả 2 chiều), inView sẽ thành false để chạy hiệu ứng ngược
+      const inView = rect.bottom > 120 && rect.top < vh - 70;
+      setIsVisible(inView);
+      ticking = false;
+    };
+
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(checkVisibility);
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
+
+    // Kiểm tra ngay khi mount
+    checkVisibility();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, []);
 
   return (
