@@ -546,3 +546,77 @@
     padding: 0.85rem 1.25rem;
   }
 }
+
+/* ================= OTP VERIFICATION STYLES ================= */
+.page_login .auth-otp-input {
+  font-family: 'JetBrains Mono', 'SF Mono', Consolas, monospace !important;
+  font-size: 2rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.35em !important;
+  text-align: center !important;
+  padding-left: 0.35em !important;
+  height: 64px !important;
+  border-radius: 14px !important;
+  border: 2px solid #E2E8F0 !important;
+  color: #0E1424 !important;
+  background-color: #FFFFFF !important;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.page_login .auth-otp-input:focus {
+  border-color: #E5382E !important;
+  box-shadow: 0 0 0 4px rgba(229, 56, 46, 0.12) !important;
+  outline: none !important;
+}
+
+.page_login .auth-mfa-email-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  color: #0E1424;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 10px 0 16px;
+  word-break: break-all;
+}
+
+.page_login .auth-resend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 18px;
+}
+
+.page_login .btn-resend-otp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #E5382E;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 8px 12px;
+  border-radius: 8px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  min-height: 44px;
+}
+
+.page_login .btn-resend-otp:hover:not(:disabled) {
+  background: #FDECEB;
+  color: #CC2E25;
+}
+
+.page_login .btn-resend-otp:disabled {
+  color: #94A3B8;
+  cursor: not-allowed;
+  background: transparent;
+}

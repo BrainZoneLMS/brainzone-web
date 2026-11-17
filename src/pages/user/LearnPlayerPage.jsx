@@ -38,9 +38,9 @@ export default function LearnPlayerPage() {
       
       {/* Back to Course / Dashboard */}
       <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-        <a href="course-detail.html" className="tactile-btn w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0" title="Trở lại trang khóa học">
+        <Link to="/course-detail" className="tactile-btn w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0" title="Trở lại trang khóa học">
           <span className="material-symbols-outlined text-2xl text-[#17171C]">arrow_back</span>
-        </a>
+        </Link>
         <div className="min-w-0">
           <div className="text-xs sm:text-sm text-[#6E6E7A] uppercase font-mono font-medium tracking-wider truncate">
             Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
@@ -521,9 +521,9 @@ export default function LearnPlayerPage() {
             </div>
             <div className="font-extrabold text-base sm:text-lg text-[#0E1424]">Bài Thi Trắc Nghiệm Cuối Khóa</div>
             <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">Đạt 80% để nhận Chứng chỉ số cấp bởi StudioLMS.</p>
-            <a href="quiz-room.html" className="tactile-btn inline-block px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
+            <Link to="/quiz-room" className="tactile-btn inline-block px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
               Vào Phòng Thi Đánh Giá
-            </a>
+            </Link>
           </div>
 
         </div>
@@ -612,7 +612,15 @@ export default function LearnPlayerPage() {
       </div>
 
       <div className="flex items-center gap-3 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('streamConflictModal'); window.location.href='student-dashboard.html'")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex-1 py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer transition-colors">
+        <button
+          onClick={() => {
+            if (typeof window.closeModal === 'function') {
+              window.closeModal('streamConflictModal');
+            }
+            navigate('/student-dashboard');
+          }}
+          className="flex-1 py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer transition-colors"
+        >
           Về Góc Học Tập
         </button>
         <button onClick={(e) => { try { (new Function('event', 'e', "resumeStreamHere()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
@@ -651,10 +659,10 @@ export default function LearnPlayerPage() {
         <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('courseCompleteCelebrationModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex-1 py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer transition-colors">
           Ở Lại Phòng Học
         </button>
-        <a href="certificate-verify.html?cert=LMS-CERT-2026-8821" className="tactile-btn flex-1 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all">
+        <Link to="/certificate-verify?cert=LMS-CERT-2026-8821" className="tactile-btn flex-1 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all">
           <span className="material-symbols-outlined text-base sm:text-lg">verified</span>
           <span>Xem &amp; Tải Bằng</span>
-        </a>
+        </Link>
       </div>
     </div>
   </div>

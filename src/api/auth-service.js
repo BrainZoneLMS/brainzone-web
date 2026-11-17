@@ -23,6 +23,12 @@ export const resolveAvatarUrl = (avatar) => {
   if (trimmed.startsWith('/')) {
     return `${cleanBase}${trimmed}`;
   }
+  // Nếu là MinIO objectKey dạng avatars/...
+  if (trimmed.startsWith('avatars/')) {
+    const minioEndpoint = (import.meta.env?.VITE_MINIO_ENDPOINT || 'http://localhost:9000').replace(/\/+$/, '');
+    const minioBucket = import.meta.env?.VITE_MINIO_BUCKET || 'lms-docs';
+    return `${minioEndpoint}/${minioBucket}/${trimmed}`;
+  }
   return `${cleanBase}/api/v1/user/avatar/${trimmed}`;
 };
 
@@ -99,21 +105,60 @@ export const authController = {
   },
 
   /**
-   * Yêu cầu đặt lại mật khẩu qua email (Gửi mã OTP / Reset Token)
-   * @param {{ email: string }} data
+   * Yêu cầu đặt lại mật khẩu qua email (Gửi mã OTP đến RabbitMQ -> Notification Service)
+   * @param {{ email: string } | string} data
    * @returns {Promise<any>} MessageResponse: { message }
    */
   forgotPassword: (data) => {
-    return axiosClientApi.post('/api/v1/auth/forgot-password', data);
+    const payload = typeof data === 'string' ? { email: data.trim() } : { ...data, email: data?.email?.trim() };
+    return axiosClientApi.post('/api/v1/auth/forgot-password', payload);
   },
 
   /**
-   * Xác minh mã OTP khôi phục mật khẩu
-   * @param {{ email: string, otp: string }} data
-   * @returns {Promise<any>} MessageResponse: { message }
+   * Yêu cầu gửi lại mã OTP qua email (hỗ trợ REGISTER, LOGIN_MFA, PASSWORD_RESET)
+   * Cooldown 60s trên server chống spam
+   * Endpoint: POST /api/v1/auth/resend-otp
+   * @param {{ email: string, otpType?: 'REGISTER' | 'LOGIN_MFA' | 'PASSWORD_RESET' }} data
+   * @returns {Promise<any>} ApiResponse<MessageResponse>
+   */
+  resendOtp: (data) => {
+    return axiosClientApi.post('/api/v1/auth/resend-otp', {
+      email: data?.email?.trim(),
+      otpType: data?.otpType || 'REGISTER'
+    });
+  },
+
+  /**
+   * Xác minh mã Token / OTP với otpType để nhận resetToken
+   * Endpoint: POST /api/v1/auth/verify-otp
+   * @param {{ email: string, otp?: string, token?: string, otpType?: string }} data
+   * @returns {Promise<any>} ApiResponse: { message, data: { resetToken } | string }
+   */
+  verifyToken: (data) => {
+    const otpValue = (data?.otp || data?.token || '').toString().trim();
+    return axiosClientApi.post('/api/v1/auth/verify-otp', {
+      email: data?.email?.trim(),
+      otp: otpValue,
+      otpType: data?.otpType || 'PASSWORD_RESET'
+    });
+  },
+
+  /**
+   * Xác minh mã OTP (POST /api/v1/auth/verify-otp)
+   * Hỗ trợ các phân hệ:
+   * - REGISTER: Kích hoạt tài khoản học viên (status -> ACTIVE)
+   * - LOGIN_MFA: Xác thực bước 2 cho Giảng viên & Quản trị viên, trả về LoginResponse (accessToken, refreshToken, user)
+   * - PASSWORD_RESET: Xác minh để cấp mã resetToken khôi phục mật khẩu
+   * @param {{ email: string, otp?: string, token?: string, otpType?: 'REGISTER' | 'LOGIN_MFA' | 'PASSWORD_RESET' }} data
+   * @returns {Promise<any>} ApiResponse<OtpVerifyResponse>
    */
   verifyOtp: (data) => {
-    return axiosClientApi.post('/api/v1/auth/verify-otp', data);
+    const otpValue = (data?.otp || data?.token || '').toString().trim();
+    return axiosClientApi.post('/api/v1/auth/verify-otp', {
+      email: data?.email?.trim(),
+      otp: otpValue,
+      otpType: data?.otpType || 'PASSWORD_RESET'
+    });
   },
 
   /**
@@ -174,13 +219,36 @@ export const userController = {
    */
   updateMe: async (data = {}) => {
     const payload = {};
-    if (data.fullName !== undefined) payload.fullName = data.fullName;
-    if (data.userName !== undefined) payload.userName = data.userName;
-    if (data.bio !== undefined) payload.bio = data.bio;
-    if (data.phoneNumber !== undefined || data.phone !== undefined) {
-      payload.phoneNumber = (data.phoneNumber !== undefined ? data.phoneNumber : data.phone) || '';
+    if (data.fullName !== undefined && data.fullName !== null) {
+      payload.fullName = String(data.fullName).trim();
     }
-    if (data.avatarObjectKey !== undefined) payload.avatarObjectKey = data.avatarObjectKey;
+    if (data.userName !== undefined && data.userName !== null) {
+      payload.userName = String(data.userName).trim();
+    }
+    if (data.bio !== undefined && data.bio !== null) {
+      payload.bio = String(data.bio).trim();
+    }
+    if (data.phoneNumber !== undefined || data.phone !== undefined) {
+      const p = (data.phoneNumber !== undefined ? data.phoneNumber : data.phone) || '';
+      payload.phoneNumber = String(p).trim();
+    }
+
+    const rawAvatarKey = data.avatarObjectKey !== undefined ? data.avatarObjectKey : data.avatarUrl;
+    if (rawAvatarKey && typeof rawAvatarKey === 'string') {
+      const trimmedKey = rawAvatarKey.trim();
+      // Không gửi blob: hoặc data: lên backend
+      if (!trimmedKey.startsWith('blob:') && !trimmedKey.startsWith('data:')) {
+        payload.avatarObjectKey = trimmedKey;
+      }
+    }
+
+    if (data.avatarUrl && typeof data.avatarUrl === 'string') {
+      const trimmedUrl = data.avatarUrl.trim();
+      if (!trimmedUrl.startsWith('blob:') && !trimmedUrl.startsWith('data:')) {
+        payload.avatarUrl = trimmedUrl;
+      }
+    }
+
     try {
       return await axiosClientApi.patch('/api/v1/user/me', payload);
     } catch (err) {
@@ -192,24 +260,154 @@ export const userController = {
   },
 
   /**
-   * Tải file ảnh đại diện mới từ thiết bị lên Auth Service
-   * Gửi POST /api/v1/user/me/avatar (consumes multipart/form-data)
-   * Lưu ảnh vào file storage và cập nhật avatarUrl trong database
-   * @param {File | Blob} file
-   * @returns {Promise<any>} ApiResponse<UserResponse>
+   * Sinh Pre-signed URL để client tải trực tiếp ảnh đại diện lên MinIO S3 (DES-SRV-01 §6.4)
+   * POST /api/v1/user/me/avatar/presigned-url (hoặc /me/avatar/upload-url)
+   * @param {{ filename?: string, contentType?: string }} data
+   * @returns {Promise<any>} ApiResponse<AvatarPresignedUrlResponse>
    */
-  uploadAvatar: async (file) => {
+  getAvatarPresignedUrl: async (data = {}) => {
+    const payload = {
+      filename: data.filename || 'avatar.png',
+      contentType: data.contentType || 'image/png'
+    };
+    try {
+      return await axiosClientApi.post('/api/v1/user/me/avatar/presigned-url', payload);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.post('/api/v1/users/me/avatar/presigned-url', payload);
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * Tải file ảnh đại diện trực tiếp lên MinIO S3 thông qua Pre-signed URL:
+   * Bước 1: Gọi Auth Service xin cấp link có chữ ký tạm thời (POST /me/avatar/presigned-url)
+   * Bước 2: Tải binary file trực tiếp lên MinIO bằng HTTP PUT (không kèm Authorization header)
+   * Bước 3: Tự động fallback sang upload trực tiếp qua Backend nếu trình duyệt bị chặn CORS (Failed to fetch)
+   * @param {File | Blob} file
+   * @returns {Promise<{ uploadUrl: string, avatarUrl: string, objectKey: string, expiresInSeconds: number }>}
+   */
+  uploadAvatarViaPresignedUrl: async (file) => {
+    if (!file) {
+      return Promise.reject(new Error('Vui lòng chọn file ảnh để tải lên'));
+    }
+
+    // 1. Thử xin cấp Pre-signed URL từ Auth Service
+    let presignedData = null;
+    try {
+      const res = await userController.getAvatarPresignedUrl({
+        filename: file.name || 'avatar.png',
+        contentType: file.type || 'image/png'
+      });
+      presignedData = res?.data?.data || res?.data || res;
+    } catch (presignedErr) {
+      console.warn('Không thể xin Pre-signed URL từ Auth Service, thử fallback tải trực tiếp qua Backend:', presignedErr);
+    }
+
+    const { uploadUrl, avatarUrl, objectKey, expiresInSeconds } = presignedData || {};
+
+    // 2. Nếu có uploadUrl, thử tải trực tiếp lên MinIO S3 bằng HTTP PUT request
+    if (uploadUrl) {
+      try {
+        const putRes = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': file.type || 'image/png'
+          },
+          body: file
+        });
+
+        if (putRes.ok) {
+          return { uploadUrl, avatarUrl, objectKey, expiresInSeconds: expiresInSeconds || 7200 };
+        }
+        console.warn(`Direct MinIO PUT returned HTTP ${putRes.status}, fallback sang Auth Service backend...`);
+      } catch (fetchErr) {
+        // TypeError: Failed to fetch (thường do CORS MinIO port 9000 chặn)
+        console.warn('Lỗi kết nối trực tiếp MinIO S3 (CORS hoặc port 9000), tự động chuyển sang upload qua Auth Service backend:', fetchErr);
+      }
+    }
+
+    // 3. Fallback an toàn & tin cậy: Tải file thông qua Backend endpoint multipart/form-data
+    // Backend sẽ đẩy file lên MinIO từ server-side (tránh hoàn toàn rào cản CORS của trình duyệt)
+    try {
+      const fallbackRes = await userController.uploadAvatarMultipart(file);
+      const fallbackData = fallbackRes?.data?.data || fallbackRes?.data || fallbackRes;
+      const resolvedAvatarUrl = fallbackData?.avatarUrl || '';
+      const resolvedObjectKey = fallbackData?.objectKey || fallbackData?.avatarObjectKey || '';
+
+      return {
+        uploadUrl: resolvedAvatarUrl,
+        avatarUrl: resolvedAvatarUrl,
+        objectKey: resolvedObjectKey,
+        expiresInSeconds: 7200
+      };
+    } catch (multipartErr) {
+      console.error('Lỗi khi tải ảnh qua Auth Service backend:', multipartErr);
+      throw new Error(
+        multipartErr?.response?.data?.message ||
+        multipartErr?.message ||
+        'Không thể tải ảnh lên MinIO. Vui lòng kiểm tra container MinIO và Auth Service.'
+      );
+    }
+  },
+
+  /**
+   * Tải file ảnh đại diện lên Auth Service bằng multipart/form-data (Server tự lưu vào MinIO)
+   * @param {File | Blob} file
+   * @returns {Promise<any>} ApiResponse<AvatarPresignedUrlResponse>
+   */
+  uploadAvatarMultipart: async (file) => {
     if (!file) {
       return Promise.reject(new Error('Vui lòng chọn file ảnh để tải lên'));
     }
     const formData = new FormData();
     formData.append('file', file);
+    const config = {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    };
     try {
-      return await axiosClientApi.post('/api/v1/user/me/avatar', formData);
+      return await axiosClientApi.post('/api/v1/user/me/avatar', formData, config);
     } catch (err) {
-      // Tự động thử fallback sang /api/v1/users/me/avatar nếu backend chỉ map prefix /users
       if (err?.response?.status === 404) {
-        return await axiosClientApi.post('/api/v1/users/me/avatar', formData);
+        return await axiosClientApi.post('/api/v1/users/me/avatar', formData, config);
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * Tải file ảnh đại diện từ thiết bị lên MinIO S3 và tự động cập nhật vào cơ sở dữ liệu Auth Service
+   * @param {File | Blob} file
+   * @returns {Promise<any>} ApiResponse<UserResponse>
+   */
+  uploadAvatar: async (file) => {
+    const { avatarUrl, objectKey } = await userController.uploadAvatarViaPresignedUrl(file);
+    return await userController.updateMe({
+      avatarObjectKey: objectKey,
+      avatarUrl: avatarUrl
+    });
+  },
+
+  /**
+   * Đổi mật khẩu của chính người dùng hiện tại thông qua JWT token (POST /api/v1/user/me/change-password)
+   * Phù hợp chuẩn REST của UserController trong auth-service (không yêu cầu userId)
+   * @param {{ currentPassword: string, newPassword: string, confirmPassword?: string }} data
+   * @returns {Promise<any>} HTTP 204 No Content
+   */
+  changePassword: async (data = {}) => {
+    const payload = {
+      currentPassword: data.currentPassword,
+      newPassword: data.newPassword,
+      confirmPassword: data.confirmPassword || data.newPassword
+    };
+    try {
+      return await axiosClientApi.post('/api/v1/user/me/change-password', payload);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.post('/api/v1/users/me/change-password', payload);
       }
       throw err;
     }
@@ -382,9 +580,12 @@ const authService = {
   uploadAvatar: userController.uploadAvatar,
   resolveAvatarUrl,
   forgotPassword: authController.forgotPassword,
+  resendOtp: authController.resendOtp,
   verifyOtp: authController.verifyOtp,
+  verifyToken: authController.verifyToken,
   resetPassword: authController.resetPassword,
-  changePassword: authController.changePassword
+  changePassword: userController.changePassword,
+  changePasswordWithUserId: authController.changePassword
 };
 
 export default authService;

@@ -677,10 +677,10 @@ export default function StudentDashboardPage() {
         <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('courseProgressModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-xl border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] cursor-pointer">
           Đóng
         </button>
-        <a href="learn-player.html" className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] flex items-center gap-1.5 cursor-pointer">
+        <Link to="/learn-player" className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] flex items-center gap-1.5 cursor-pointer">
           <span className="material-symbols-outlined text-sm">play_arrow</span>
           <span>Tiếp Tục Học Ngay</span>
-        </a>
+        </Link>
       </div>
 
     </div>
@@ -740,9 +740,9 @@ export default function StudentDashboardPage() {
         <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('certIncompleteModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-xl border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] cursor-pointer">
           Đã Hiểu
         </button>
-        <a href="learn-player.html" className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
+        <Link to="/learn-player" className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
           Vào Học Tiếp Để Hoàn Thành
-        </a>
+        </Link>
       </div>
 
     </div>
@@ -801,10 +801,10 @@ export default function StudentDashboardPage() {
 
       {/* Action Area */}
       <div className="flex items-center justify-between pt-2">
-        <a href="certificate-verify.html?cert=LMS-CERT-2026-8821" className="text-xs text-[#E5382E] font-bold hover:underline flex items-center gap-1">
+        <Link to="/certificate-verify?cert=LMS-CERT-2026-8821" className="text-xs text-[#E5382E] font-bold hover:underline flex items-center gap-1">
           <span className="material-symbols-outlined text-sm">qr_code_scanner</span>
           <span>Kiểm tra chữ ký tại Cổng Thẩm Định</span>
-        </a>
+        </Link>
         <div className="flex items-center gap-2">
           <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('certPreviewModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-xl border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] cursor-pointer">
             Đóng

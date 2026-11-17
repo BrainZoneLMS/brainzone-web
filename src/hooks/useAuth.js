@@ -9,11 +9,16 @@ export function useAuth() {
 
   return {
     ...context,
-    // Bổ sung các phương thức phụ trợ
+    // Bổ sung các phương thức phụ trợ xác thực và OTP
+    resendOtp: context.resendOtp || authController.resendOtp,
+    verifyLoginMfa: context.verifyLoginMfa,
+    verifyRegisterOtp: context.verifyRegisterOtp,
     forgotPassword: authController.forgotPassword,
     verifyOtp: authController.verifyOtp,
+    verifyToken: authController.verifyToken,
     resetPassword: authController.resetPassword,
-    changePassword: authController.changePassword,
+    changePassword: context.changePassword || userController.changePassword,
+    changePasswordWithUserId: authController.changePassword,
     getUserById: authController.getUserById
   };
 }

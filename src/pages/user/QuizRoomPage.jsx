@@ -32,9 +32,9 @@ export default function QuizRoomPage() {
       
       {/* Exam Info */}
       <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-        <a href="learn-player.html" className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs" title="Thoát bài thi">
+        <Link to="/learn-player" className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs" title="Thoát bài thi">
           <span className="material-symbols-outlined text-xl sm:text-2xl">arrow_back</span>
-        </a>
+        </Link>
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
@@ -156,10 +156,10 @@ export default function QuizRoomPage() {
           <span className="material-symbols-outlined text-base">fact_check</span>
           <span>Xem Bảng Điểm</span>
         </button>
-        <a href="student-dashboard.html" className="tactile-btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 shadow-xs">
+        <Link to="/student-dashboard" className="tactile-btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 shadow-xs">
           <span className="material-symbols-outlined text-base">dashboard</span>
           <span>Về Dashboard</span>
-        </a>
+        </Link>
       </div>
     </div>
 
@@ -411,10 +411,10 @@ export default function QuizRoomPage() {
         <button id="btnRetakeAction" onClick={(e) => { try { (new Function('event', 'e', "retakeExam()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full sm:flex-1 py-3 rounded-2xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] cursor-pointer transition-all">
           Làm Lại Bài Thi
         </button>
-        <a id="btnGetCertAction" href="student-dashboard.html" className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+        <Link id="btnGetCertAction" to="/student-dashboard" className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all">
           <span className="material-symbols-outlined text-base sm:text-lg">workspace_premium</span>
           <span>Nhận Bằng</span>
-        </a>
+        </Link>
       </div>
 
       {/* Link xem chi tiết đáp án ở dưới cùng với dấu -> */}

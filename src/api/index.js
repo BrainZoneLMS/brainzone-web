@@ -6,11 +6,11 @@ import authService, {
   auditLogController,
   internalController
 } from './auth-service';
-import notificationService from './notification-service';
-import enrollmentService from './enrollment-service';
-import courseService from './course-service';
-import assessmentService from './assessment-service';
-import communityService from './community-service';
+import notificationService, { notificationClient } from './notification-service';
+import enrollmentService, { enrollmentClient } from './enrollment-service';
+import courseService, { courseClient } from './course-service';
+import assessmentService, { assessmentClient } from './assessment-service';
+import communityService, { communityClient } from './community-service';
 
 export {
   axiosClientApi,
@@ -24,10 +24,15 @@ export {
   internalController,
   // Remaining 5 Microservices
   notificationService,
+  notificationClient,
   enrollmentService,
+  enrollmentClient,
   courseService,
+  courseClient,
   assessmentService,
-  communityService
+  assessmentClient,
+  communityService,
+  communityClient
 };
 
 export default {

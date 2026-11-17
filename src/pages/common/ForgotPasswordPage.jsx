@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/forgot-password.css';
 import { useAuth } from '../../hooks';
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
-  const { forgotPassword, verifyOtp, resetPassword, loading } = useAuth();
+  const { forgotPassword, resendOtp, verifyOtp, verifyToken, resetPassword, loading } = useAuth();
 
   const [step, setStep] = useState('request'); // 'request' | 'otp' | 'reset'
   const [email, setEmail] = useState('');
@@ -16,16 +16,48 @@ export default function ForgotPasswordPage() {
   const [humanVerified, setHumanVerified] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [isError, setIsError] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
-  // Mascot video autoplay
+  // Bộ đếm thời gian đếm ngược 60s cho phép gửi lại OTP
   useEffect(() => {
-    const scriptEl = document.createElement('script');
-    scriptEl.src = '/scripts/ForgotPasswordPage.js';
-    document.body.appendChild(scriptEl);
+    let timer = null;
+    if (cooldown > 0) {
+      timer = setInterval(() => {
+        setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      }, 1000);
+    }
     return () => {
-      scriptEl.remove();
+      if (timer) clearInterval(timer);
     };
+  }, [cooldown]);
+
+  // Mascot video autoplay qua native React ref
+  const videoRef = useRef(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = true;
+    const playPromise = video.play();
+    if (playPromise !== undefined) {
+      playPromise.catch(() => {
+        const onInteract = () => {
+          video.play();
+          window.removeEventListener('click', onInteract);
+          window.removeEventListener('touchstart', onInteract);
+        };
+        window.addEventListener('click', onInteract, { once: true });
+        window.addEventListener('touchstart', onInteract, { once: true });
+      });
+    }
   }, []);
+
+  const getErrorMessage = (err, defaultMsg) => {
+    if (err?.code === 'ERR_NETWORK' || !err?.response) {
+      return 'Không thể kết nối đến máy chủ Auth Service (http://localhost:8081). Vui lòng kiểm tra xem backend đã được khởi động chưa.';
+    }
+    return err?.response?.data?.message || err?.message || defaultMsg;
+  };
 
   const handleRequestSubmit = async (e) => {
     e.preventDefault();
@@ -45,20 +77,20 @@ export default function ForgotPasswordPage() {
     }
 
     try {
-      // POST /api/v1/auth/forgot-password
-      const res = await forgotPassword(cleanEmail);
+      // POST /api/v1/auth/forgot-password (Backend gửi OTP qua RabbitMQ -> Notification Service, không trả về resetToken)
+      const res = await forgotPassword({ email: cleanEmail });
       setIsError(false);
-      const msg = res?.message || 'Mã xác thực OTP đã được gửi đến hộp thư email của bạn.';
+      const msg = res?.message || res?.data?.message || 'Mã xác thực OTP đã được gửi đến hộp thư email của bạn.';
       setStatusMessage(msg);
-      if (res?.resetToken) {
-        setResetToken(res.resetToken);
-      }
+      // Xóa resetToken cũ nếu có, đợi verify-token thành công mới nhận resetToken
+      setResetToken('');
       setStep('otp');
+      setCooldown(60);
       if (window.showToast) window.showToast('Đã gửi mã OTP', msg, 'success');
     } catch (err) {
       console.error('Lỗi yêu cầu quên mật khẩu:', err);
       setIsError(true);
-      const msg = err?.response?.data?.message || err?.message || 'Không tìm thấy tài khoản với email đã cung cấp.';
+      const msg = getErrorMessage(err, 'Không tìm thấy tài khoản với email đã cung cấp.');
       setStatusMessage(msg);
       if (window.showToast) window.showToast('Thất bại', msg, 'error');
     }
@@ -69,25 +101,72 @@ export default function ForgotPasswordPage() {
     setStatusMessage('');
     setIsError(false);
 
-    if (!otp.trim()) {
+    const cleanOtp = otp.trim();
+    if (!cleanOtp) {
       setIsError(true);
-      setStatusMessage('Vui lòng nhập mã OTP gồm 6 chữ số.');
+      setStatusMessage('Vui lòng nhập mã OTP.');
       return;
     }
 
     try {
-      // POST /api/v1/auth/verify-otp
-      const res = await verifyOtp({ email: email.trim(), otp: otp.trim() });
+      // POST /api/v1/auth/verify-otp với body { email, otp, otpType: 'PASSWORD_RESET' }
+      const res = await verifyOtp({
+        email: email.trim(),
+        otp: cleanOtp,
+        otpType: 'PASSWORD_RESET'
+      });
+
+      // Backend trả về data: { message, data } hoặc ApiResponse<TokenResponse/String>
+      const responseData = res?.data !== undefined ? res.data : res;
+      const extractedToken =
+        responseData?.resetToken ||
+        responseData?.data?.resetToken ||
+        responseData?.token ||
+        responseData?.data?.token ||
+        (typeof responseData?.data === 'string' ? responseData.data : null) ||
+        (typeof responseData === 'string' ? responseData : null) ||
+        res?.resetToken;
+
+      if (!extractedToken) {
+        setIsError(true);
+        setStatusMessage('Xác minh thành công nhưng hệ thống chưa trả về mã khôi phục (resetToken). Vui lòng thử lại.');
+        return;
+      }
+
+      setResetToken(extractedToken);
       setIsError(false);
-      setStatusMessage('Xác minh OTP thành công! Vui lòng nhập mật khẩu mới.');
+      const msg = res?.message || responseData?.message || 'Xác minh OTP thành công! Vui lòng nhập mật khẩu mới.';
+      setStatusMessage(msg);
       setStep('reset');
       if (window.showToast) window.showToast('Thành công', 'Mã OTP hợp lệ.', 'success');
     } catch (err) {
       console.error('Lỗi xác thực OTP:', err);
       setIsError(true);
-      const msg = err?.response?.data?.message || err?.message || 'Mã OTP không chính xác hoặc đã hết thời hạn 15 phút.';
+      const msg = getErrorMessage(err, 'Mã OTP không chính xác hoặc đã hết thời hạn 15 phút.');
       setStatusMessage(msg);
       if (window.showToast) window.showToast('Lỗi OTP', msg, 'error');
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (cooldown > 0 || resending || loading) return;
+    setStatusMessage('');
+    setIsError(false);
+    setResending(true);
+    try {
+      // Gọi API mới: POST /api/v1/auth/resend-otp với otpType = 'PASSWORD_RESET'
+      await resendOtp({ email: email.trim(), otpType: 'PASSWORD_RESET' });
+      setCooldown(60);
+      const msg = 'Mã OTP mới đã được gửi đến email của bạn.';
+      setStatusMessage(msg);
+      if (window.showToast) window.showToast('Đã gửi lại OTP', msg, 'success');
+    } catch (err) {
+      setIsError(true);
+      const msg = getErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.');
+      setStatusMessage(msg);
+      if (window.showToast) window.showToast('Lỗi', msg, 'error');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -95,6 +174,13 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setStatusMessage('');
     setIsError(false);
+
+    if (!resetToken) {
+      setIsError(true);
+      setStatusMessage('Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng xác minh lại mã OTP.');
+      setStep('otp');
+      return;
+    }
 
     if (!newPassword || newPassword.length < 8) {
       setIsError(true);
@@ -110,7 +196,7 @@ export default function ForgotPasswordPage() {
     try {
       // POST /api/v1/auth/reset-password
       await resetPassword({
-        resetToken: resetToken || resetToken.trim(),
+        resetToken: resetToken.trim(),
         newPassword,
         confirmPassword
       });
@@ -123,7 +209,7 @@ export default function ForgotPasswordPage() {
     } catch (err) {
       console.error('Lỗi đặt lại mật khẩu:', err);
       setIsError(true);
-      const msg = err?.response?.data?.message || err?.message || 'Không thể đặt lại mật khẩu. Token không hợp lệ hoặc đã qua sử dụng.';
+      const msg = getErrorMessage(err, 'Không thể đặt lại mật khẩu. Token không hợp lệ hoặc đã qua sử dụng.');
       setStatusMessage(msg);
       if (window.showToast) window.showToast('Lỗi', msg, 'error');
     }
@@ -175,6 +261,7 @@ export default function ForgotPasswordPage() {
                 disabled={loading}
               />
 
+              {/* Security Verification */}
               <div className="verification">
                 <input
                   type="checkbox"
@@ -185,9 +272,15 @@ export default function ForgotPasswordPage() {
                   disabled={loading}
                 />
                 <label htmlFor="human-verification">
-                  {humanVerified ? 'Thành công!' : 'Xác minh bạn là con người'}
+                  {humanVerified ? 'Xác minh thành công!' : 'Tôi xác nhận tôi là con người'}
                 </label>
-                <img src="https://www.cloudflare.com/img/logo-cloudflare-dark.svg" alt="Cloudflare" />
+                <span
+                  className="material-symbols-outlined text-2xl transition-colors shrink-0"
+                  style={{ color: humanVerified ? '#16A34A' : '#94A3B8' }}
+                  aria-hidden="true"
+                >
+                  {humanVerified ? 'verified_user' : 'shield'}
+                </span>
                 <span id="verification-status" className="visually-hidden" role="status" aria-live="polite">
                   {humanVerified ? 'Thành công!' : 'Chưa xác minh'}
                 </span>
@@ -229,10 +322,12 @@ export default function ForgotPasswordPage() {
               <input
                 className="form-control"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 placeholder="Nhập mã OTP (Ví dụ: 123456)"
                 required
                 value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                onChange={(e) => setOtp(e.target.value.trim())}
                 disabled={loading}
               />
 
@@ -240,13 +335,31 @@ export default function ForgotPasswordPage() {
                 {loading ? 'Đang kiểm tra...' : 'Xác nhận mã OTP'}
               </button>
 
-              <div className="text-center space-x-4">
+              <div className="text-center flex items-center justify-center gap-4 flex-wrap">
+                {cooldown > 0 ? (
+                  <span className="text-xs text-[#94A3B8] font-medium">
+                    <i className="fa-solid fa-stopwatch me-1"></i> Gửi lại sau ({cooldown}s)
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={resending || loading}
+                    className="text-xs text-[#E5382E] font-semibold hover:underline cursor-pointer border-0 bg-transparent disabled:opacity-50"
+                  >
+                    {resending ? 'Đang gửi lại OTP...' : 'Gửi lại mã OTP'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setStep('request')}
+                  onClick={() => {
+                    setStep('request');
+                    setStatusMessage('');
+                    setIsError(false);
+                  }}
                   className="text-xs text-[#6E6E7A] hover:underline cursor-pointer border-0 bg-transparent"
                 >
-                  Gửi lại mã OTP
+                  Đổi email
                 </button>
                 <Link className="return-link" to="/login">
                   Quay lại đăng nhập
@@ -309,17 +422,26 @@ export default function ForgotPasswordPage() {
           )}
         </section>
 
-        <aside className="visual-side" aria-label="StudioLMS">
+        <aside className="visual-side" aria-label="BrainZone LMS">
           <img
             src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/background.png"
-            alt="StudioLMS"
+            alt="BrainZone LMS"
           />
         </aside>
       </main>
 
       {/* Mascot Video (Fix cứng vị trí khi cuộn) */}
       <div className="login-mascot-box" title="BrainZone Mascot">
-        <video id="mascotVideo" autoPlay loop muted playsInline preload="auto" aria-label="Mascot chào mừng">
+        <video
+          ref={videoRef}
+          id="mascotVideo"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          aria-label="Mascot chào mừng"
+        >
           <source
             src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/VIDEO/hello.webm"
             type="video/webm"

@@ -103,111 +103,118 @@ axiosClientApi.interceptors.request.use(
 );
 
 /**
- * Response Interceptor:
- * - Trả về response.data để các service con gọi ngắn gọn
- * - Tự động refresh token khi gặp HTTP 401
+ * Response Interceptor Factory:
+ * - Trả về response.data để các service con gọi ngắn gọn khi unwrapData = true
+ * - Tự động refresh token khi gặp HTTP 401 trên bất kỳ microservice nào
  * - Chống tái sử dụng Token (Reuse Detection) và dọn phiên khi Refresh Token hết hạn
  */
-axiosClientApi.interceptors.response.use(
-  (response) => {
-    // Trả về data trực tiếp
-    return response.data;
-  },
-  async (error) => {
-    const originalRequest = error.config;
+export const attachAuthResponseInterceptor = (clientInstance, options = {}) => {
+  const { unwrapData = true } = options;
 
-    // Bỏ qua nếu không có response hoặc là yêu cầu đăng nhập/refresh-token ban đầu
-    if (!error.response) {
-      return Promise.reject(error);
-    }
+  clientInstance.interceptors.response.use(
+    (response) => {
+      // Trả về data trực tiếp nếu unwrapData = true
+      return unwrapData ? response.data : response;
+    },
+    async (error) => {
+      const originalRequest = error.config;
 
-    const { status } = error.response;
-
-    // Xử lý 401 Unauthorized và chưa thử lại lần nào
-    if (status === 401 && !originalRequest._retry) {
-      // Nếu chính request gọi refresh-token bị lỗi 401 -> thu hồi và xóa phiên
-      if (originalRequest.url?.includes('/api/v1/auth/refresh-token')) {
-        tokenStorage.clearSession();
-        window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'refresh_failed' }));
+      // Bỏ qua nếu không có response
+      if (!error.response) {
         return Promise.reject(error);
       }
 
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return axiosClientApi(originalRequest);
+      const { status } = error.response;
+
+      // Xử lý 401 Unauthorized và chưa thử lại lần nào
+      if (status === 401 && originalRequest && !originalRequest._retry) {
+        // Nếu chính request gọi refresh-token bị lỗi 401 -> thu hồi và xóa phiên
+        if (originalRequest.url?.includes('/api/v1/auth/refresh-token')) {
+          tokenStorage.clearSession();
+          window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'refresh_failed' }));
+          return Promise.reject(error);
+        }
+
+        if (isRefreshing) {
+          return new Promise((resolve, reject) => {
+            failedQueue.push({ resolve, reject });
           })
-          .catch((err) => Promise.reject(err));
-      }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      const refreshToken = tokenStorage.getRefreshToken();
-
-      if (!refreshToken) {
-        isRefreshing = false;
-        tokenStorage.clearSession();
-        window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'no_refresh_token' }));
-        return Promise.reject(error);
-      }
-
-      try {
-        // Thực hiện Token Rotation theo chuẩn backend AuthController
-        const refreshResponse = await axios.post(
-          `${axiosClientApi.defaults.baseURL || ''}/api/v1/auth/refresh-token`,
-          { refreshToken },
-          {
-            headers: {
-              'Content-Type': 'application/json'
-            }
-          }
-        );
-
-        // Response có thể bọc trong ApiResponse<TokenResponse> hoặc TokenResponse trực tiếp
-        const tokenData = refreshResponse.data?.data || refreshResponse.data;
-        const newAccessToken = tokenData.accessToken;
-        const newRefreshToken = tokenData.refreshToken;
-
-        if (newAccessToken) {
-          tokenStorage.setAccessToken(newAccessToken);
-          if (newRefreshToken) {
-            tokenStorage.setRefreshToken(newRefreshToken);
-          }
-          if (tokenData.user) {
-            tokenStorage.setCurrentUser(tokenData.user);
-          }
-
-          axiosClientApi.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-
-          window.dispatchEvent(
-            new CustomEvent('auth:token-refreshed', {
-              detail: { accessToken: newAccessToken, user: tokenData.user || null },
+            .then((token) => {
+              originalRequest.headers.Authorization = `Bearer ${token}`;
+              return clientInstance(originalRequest);
             })
+            .catch((err) => Promise.reject(err));
+        }
+
+        originalRequest._retry = true;
+        isRefreshing = true;
+
+        const refreshToken = tokenStorage.getRefreshToken();
+
+        if (!refreshToken) {
+          isRefreshing = false;
+          tokenStorage.clearSession();
+          window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'no_refresh_token' }));
+          return Promise.reject(error);
+        }
+
+        try {
+          // Thực hiện Token Rotation theo chuẩn backend AuthController
+          const refreshResponse = await axios.post(
+            `${AUTH_SERVICE_BASE_URL}/api/v1/auth/refresh-token`,
+            { refreshToken },
+            {
+              headers: {
+                'Content-Type': 'application/json'
+              }
+            }
           );
 
-          processQueue(null, newAccessToken);
-          return axiosClientApi(originalRequest);
-        } else {
-          throw new Error('Refresh token invalid response structure');
-        }
-      } catch (refreshError) {
-        processQueue(refreshError, null);
-        tokenStorage.clearSession();
-        window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'token_rotation_failed' }));
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
-      }
-    }
+          // Response có thể bọc trong ApiResponse<TokenResponse> hoặc TokenResponse trực tiếp
+          const tokenData = refreshResponse.data?.data || refreshResponse.data;
+          const newAccessToken = tokenData?.accessToken;
+          const newRefreshToken = tokenData?.refreshToken;
 
-    return Promise.reject(error);
-  }
-);
+          if (newAccessToken) {
+            tokenStorage.setAccessToken(newAccessToken);
+            if (newRefreshToken) {
+              tokenStorage.setRefreshToken(newRefreshToken);
+            }
+            if (tokenData.user) {
+              tokenStorage.setCurrentUser(tokenData.user);
+            }
+
+            axiosClientApi.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
+            originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+
+            window.dispatchEvent(
+              new CustomEvent('auth:token-refreshed', {
+                detail: { accessToken: newAccessToken, user: tokenData.user || null },
+              })
+            );
+
+            processQueue(null, newAccessToken);
+            return clientInstance(originalRequest);
+          } else {
+            throw new Error('Refresh token invalid response structure');
+          }
+        } catch (refreshError) {
+          processQueue(refreshError, null);
+          tokenStorage.clearSession();
+          window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'token_rotation_failed' }));
+          return Promise.reject(refreshError);
+        } finally {
+          isRefreshing = false;
+        }
+      }
+
+      return Promise.reject(error);
+    }
+  );
+};
+
+// Gắn interceptor chuẩn cho axiosClientApi
+attachAuthResponseInterceptor(axiosClientApi, { unwrapData: true });
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -283,12 +290,13 @@ export const getUserIdentityHeaders = () => {
 
 /**
  * Factory helper: Tạo Axios client riêng cho từng microservice độc lập (Courses: 8082, Enrollment: 8083, Notification: 8086,...)
- * Kế thừa cơ chế tự động gắn Bearer Token, header định danh và unwrap dữ liệu đồng nhất.
+ * Kế thừa cơ chế tự động gắn Bearer Token, header định danh Gateway (X-User-Id, X-User-Roles),
+ * tự động unwrap data và tự động xử lý xoay vòng token khi gặp lỗi 401.
  * @param {string} serviceBaseUrl
- * @param {{ unwrapData?: boolean, attachIdentityHeaders?: boolean }} [options]
+ * @param {{ unwrapData?: boolean, attachIdentityHeaders?: boolean, enableAuthRefresh?: boolean }} [options]
  */
 export const createServiceClient = (serviceBaseUrl, options = {}) => {
-  const { unwrapData = false, attachIdentityHeaders = false } = options;
+  const { unwrapData = true, attachIdentityHeaders = true, enableAuthRefresh = true } = options;
 
   const client = axios.create({
     baseURL: serviceBaseUrl !== undefined ? serviceBaseUrl : AUTH_SERVICE_BASE_URL,
@@ -318,7 +326,9 @@ export const createServiceClient = (serviceBaseUrl, options = {}) => {
     (error) => Promise.reject(error)
   );
 
-  if (unwrapData) {
+  if (enableAuthRefresh) {
+    attachAuthResponseInterceptor(client, { unwrapData });
+  } else if (unwrapData) {
     client.interceptors.response.use(
       (response) => response.data,
       (error) => Promise.reject(error)

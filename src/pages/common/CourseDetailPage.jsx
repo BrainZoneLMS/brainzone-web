@@ -42,9 +42,9 @@ export default function CourseDetailPage() {
 <div className="bg-white border-b border-[#ECECF1] py-4 text-sm sm:text-base">
     <div className="wrap flex items-center justify-between gap-4 text-[#6E6E7A]">
       <div className="flex items-center gap-2.5 flex-wrap">
-        <a href="index.html" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</a>
+        <Link to="/" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</Link>
         <span>/</span>
-        <a href="index.html#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">Kiến Trúc Microservices</a>
+        <Link to="/#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">Kiến Trúc Microservices</Link>
         <span>/</span>
         <span className="text-[#0E1424] font-bold">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</span>
       </div>
@@ -71,10 +71,10 @@ export default function CourseDetailPage() {
       </p>
     </div>
     <div className="pt-2">
-      <a href="index.html#danh-sach" className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#E5382E] text-white font-bold text-sm shadow-sm hover:bg-[#CC2E25]">
+      <Link to="/#danh-sach" className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#E5382E] text-white font-bold text-sm shadow-sm hover:bg-[#CC2E25]">
         <span className="material-symbols-outlined text-base">arrow_back</span>
         <span>Quay Lại Trang Khám Phá</span>
-      </a>
+      </Link>
     </div>
   </div>
 
@@ -96,9 +96,9 @@ export default function CourseDetailPage() {
         <button onClick={(e) => { try { (new Function('event', 'e', "retryDetailLoad()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3 py-1.5 rounded-lg bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer">
           Thử Lại Ngay
         </button>
-        <a href="index.html" className="tactile-btn px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold text-xs hover:bg-amber-100/50 cursor-pointer">
+        <Link to="/" className="tactile-btn px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold text-xs hover:bg-amber-100/50 cursor-pointer">
           Về Trang Chủ
-        </a>
+        </Link>
       </div>
     </div>
   </div>
@@ -179,9 +179,9 @@ export default function CourseDetailPage() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#0A0E17] via-[#0A0E17]/60 to-transparent"></div>
 
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center select-none z-10">
-              <a href="learn-player.html?preview=1" className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#E5382E] hover:bg-[#CC2E25] text-white flex items-center justify-center shadow-2xl backdrop-blur-md transform group-hover:scale-110 transition-transform cursor-pointer" title="Phát video học thử">
+              <Link to="/learn-player?preview=1" className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#E5382E] hover:bg-[#CC2E25] text-white flex items-center justify-center shadow-2xl backdrop-blur-md transform group-hover:scale-110 transition-transform cursor-pointer" title="Phát video học thử">
                 <span className="material-symbols-outlined text-4xl sm:text-5xl ml-1" style={{"fontVariationSettings":"'FILL' 1"}}>play_arrow</span>
-              </a>
+              </Link>
               <div className="mt-4 space-y-1.5 max-w-xl">
                 <div className="text-white text-sm sm:text-lg font-bold font-mono tracking-wider drop-shadow-md">BÀI HỌC 3.2: KIẾN TRÚC MICROSERVICES PHÂN TÁN CHỊU TẢI CAO</div>
                 <div className="text-xs sm:text-sm text-slate-300">Bấm nút để mở trình phát video chuyên dụng và xem thử bài giảng mà không yêu cầu đăng nhập.</div>
@@ -301,7 +301,7 @@ export default function CourseDetailPage() {
                   </div>
                   <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
                     <span className="text-[#6E6E7A]">18:20</span>
-                    <a href="learn-player.html?preview=1" className="text-[#E5382E] font-bold hover:underline cursor-pointer">Học thử</a>
+                    <Link to="/learn-player?preview=1" className="text-[#E5382E] font-bold hover:underline cursor-pointer">Học thử</Link>
                   </div>
                 </div>
                 {/* 1.2 Reading Free Preview */}
@@ -411,7 +411,7 @@ export default function CourseDetailPage() {
                   </div>
                   <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
                     <span className="text-[#6E6E7A]">08:45</span>
-                    <a href="learn-player.html?preview=1" className="text-[#E5382E] font-bold hover:underline cursor-pointer">Học thử</a>
+                    <Link to="/learn-player?preview=1" className="text-[#E5382E] font-bold hover:underline cursor-pointer">Học thử</Link>
                   </div>
                 </div>
                 {/* 3.3 Locked */}
@@ -653,7 +653,7 @@ export default function CourseDetailPage() {
         <div className="space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-xl sm:text-2xl text-[#0E1424]">Khóa Học Liên Quan Cùng Chủ Đề</h3>
-            <a href="index.html#catalog" className="text-sm sm:text-base text-[#E5382E] hover:underline font-bold">Xem tất cả →</a>
+            <Link to="/#catalog" className="text-sm sm:text-base text-[#E5382E] hover:underline font-bold">Xem tất cả →</Link>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
@@ -725,10 +725,10 @@ export default function CourseDetailPage() {
                 <span className="text-xs sm:text-sm font-mono font-black text-rose-100">2,490,000 đ</span>
               </div>
             </button>
-            <a href="learn-player.html?preview=1" className="tactile-btn w-full py-3 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all">
+            <Link to="/learn-player?preview=1" className="tactile-btn w-full py-3 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all">
               <span className="material-symbols-outlined text-base text-[#E5382E]">play_arrow</span>
               <span>Học thử bài giảng mẫu miễn phí</span>
-            </a>
+            </Link>
           </div>
 
           {/* Includes Checklist */}

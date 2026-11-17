@@ -8,9 +8,18 @@ export default function Toast() {
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => {
+    // Đăng ký window.showToast thống nhất toàn hệ thống nối thẳng vào React state
+    window.showToast = (title, message, type = 'info') => {
+      window.dispatchEvent(
+        new CustomEvent('lms:toast', {
+          detail: { title, message, type, id: Date.now() + Math.random() }
+        })
+      );
+    };
+
     // Lắng nghe sự kiện hiển thị Toast từ React components hoặc vanilla JS
     const handleShowToast = (event) => {
-      const { title, message, type = 'info', id = Date.now() } = event.detail || {};
+      const { title, message, type = 'info', id = Date.now() + Math.random() } = event.detail || {};
       setToasts((prev) => [...prev, { id, title, message, type }]);
 
       setTimeout(() => {
@@ -19,7 +28,9 @@ export default function Toast() {
     };
 
     window.addEventListener('lms:toast', handleShowToast);
-    return () => window.removeEventListener('lms:toast', handleShowToast);
+    return () => {
+      window.removeEventListener('lms:toast', handleShowToast);
+    };
   }, []);
 
   const removeToast = (id) => {

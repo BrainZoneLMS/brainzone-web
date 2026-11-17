@@ -185,6 +185,18 @@ export function AuthProvider({ children }) {
       });
       const data = res?.data || res;
 
+      // Xử lý luồng yêu cầu xác thực 2 bước (MFA OTP) cho vai trò INSTRUCTOR & ADMIN
+      if (data?.tokenType === 'MFA_REQUIRED') {
+        const mfaRoles = Array.isArray(data.user?.roles) ? Array.from(data.user.roles) : [];
+        return {
+          mfaRequired: true,
+          email: cleanEmail,
+          user: data.user,
+          roles: mfaRoles,
+          data
+        };
+      }
+
       if (!data?.accessToken) {
         throw new Error('Dữ liệu phản hồi đăng nhập không hợp lệ từ server');
       }
@@ -258,6 +270,109 @@ export function AuthProvider({ children }) {
   };
 
   /**
+   * Xác thực mã OTP đăng nhập bước 2 (MFA) cho Giảng viên & Quản trị viên
+   * POST /api/v1/auth/verify-otp với otpType = 'LOGIN_MFA'
+   * Trả về session hợp lệ và lưu vào tokenStorage
+   */
+  const verifyLoginMfa = async ({ email, otp }) => {
+    setLoading(true);
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanOtp = (otp || '').toString().trim();
+
+    try {
+      const res = await authController.verifyOtp({
+        email: cleanEmail,
+        otp: cleanOtp,
+        otpType: 'LOGIN_MFA'
+      });
+
+      // Backend trả về ApiResponse<OtpVerifyResponse> với OtpVerifyResponse.data = LoginResponse
+      const responseData = res?.data !== undefined ? res.data : res;
+      const loginData = responseData?.data !== undefined ? responseData.data : responseData;
+
+      if (!loginData?.accessToken) {
+        throw new Error('Không nhận được mã truy cập (accessToken) sau khi xác thực OTP');
+      }
+
+      setAccessToken(loginData.accessToken);
+
+      const rawRoles = loginData.roles || loginData.user?.roles;
+      const tokenRoles = extractRolesFromToken(loginData.accessToken, { roles: rawRoles });
+      const resolvedRoles = tokenRoles.length > 0
+        ? tokenRoles
+        : (Array.isArray(rawRoles) ? Array.from(rawRoles) : ['ROLE_INSTRUCTOR']);
+
+      const initialUser = {
+        userId: loginData.userId || loginData.user?.userId,
+        status: loginData.status || loginData.user?.status || 'ACTIVE',
+        roles: resolvedRoles,
+        lastLoginAt: loginData.lastLoginAt || new Date().toISOString(),
+        email: cleanEmail,
+        fullName: loginData.user?.fullName || '',
+        isDemo: false
+      };
+
+      setUser(initialUser);
+      tokenStorage.saveSession({
+        accessToken: loginData.accessToken,
+        refreshToken: loginData.refreshToken,
+        user: initialUser
+      });
+
+      // Tải profile chi tiết ngay lập tức từ GET /api/v1/user/me
+      let finalRoles = resolvedRoles;
+      try {
+        const fullProfile = await userController.getMe();
+        if (fullProfile) {
+          const profileData = fullProfile.data || fullProfile;
+          const mergedBase = { ...initialUser, ...profileData, isDemo: false };
+          const refreshedTokenRoles = extractRolesFromToken(loginData.accessToken, mergedBase);
+          finalRoles = refreshedTokenRoles.length > 0 ? refreshedTokenRoles : resolvedRoles;
+          const mergedUser = { ...mergedBase, roles: finalRoles };
+          setUser(mergedUser);
+          tokenStorage.setCurrentUser(mergedUser);
+        }
+      } catch (profileErr) {
+        console.warn('Lỗi lấy profile chi tiết sau khi verify login MFA:', profileErr);
+      }
+
+      return {
+        data: loginData,
+        roles: finalRoles,
+        isDemo: false
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Xác thực mã OTP kích hoạt tài khoản học viên mới sau khi đăng ký
+   * POST /api/v1/auth/verify-otp với otpType = 'REGISTER'
+   */
+  const verifyRegisterOtp = async ({ email, otp }) => {
+    setLoading(true);
+    try {
+      const res = await authController.verifyOtp({
+        email: (email || '').trim().toLowerCase(),
+        otp: (otp || '').toString().trim(),
+        otpType: 'REGISTER'
+      });
+      return res?.data !== undefined ? res.data : res;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Yêu cầu gửi lại mã OTP qua email (cooldown 60s phía server)
+   * POST /api/v1/auth/resend-otp
+   */
+  const resendOtp = async ({ email, otpType = 'REGISTER' }) => {
+    return authController.resendOtp({ email, otpType });
+  };
+
+  /**
    * Đăng xuất người dùng
    * POST /api/v1/auth/logout
    */
@@ -278,32 +393,27 @@ export function AuthProvider({ children }) {
   };
 
   /**
-   * Cập nhật hồ sơ cá nhân và ảnh đại diện
-   * Tương tác trực tiếp với API Backend Auth Service:
-   * - POST /api/v1/user/me/avatar: tải file ảnh avatar và lưu vào server storage
-   * - PATCH /api/v1/user/me: lưu họ tên, số điện thoại (phoneNumber), tiểu sử (bio) vào PostgreSQL
-   * @param {{ fullName?: string, bio?: string, avatarObjectKey?: string, phone?: string, phoneNumber?: string, avatarFile?: File }} data
+   * Cập nhật hồ sơ cá nhân của người dùng hiện tại (UserController):
+   * Không dùng API avatar riêng, gửi trực tiếp qua PATCH /api/v1/user/me:
+   * - Họ tên (fullName), tên tài khoản (userName), số điện thoại (phoneNumber), tiểu sử (bio), khóa/đường dẫn ảnh (avatarObjectKey)
+   * @param {{ fullName?: string, userName?: string, bio?: string, avatarObjectKey?: string, avatarUrl?: string, phone?: string, phoneNumber?: string }} data
    */
-  const updateProfile = async ({ fullName, bio, avatarObjectKey, phone, phoneNumber, avatarFile } = {}) => {
+  const updateProfile = async ({ fullName, userName, bio, avatarObjectKey, avatarUrl, phone, phoneNumber } = {}) => {
     setLoading(true);
     try {
       const cleanPhone = (phoneNumber !== undefined ? phoneNumber : (phone !== undefined ? phone : '')).trim();
+      const cleanAvatar = (avatarObjectKey !== undefined ? avatarObjectKey : (avatarUrl !== undefined ? avatarUrl : null));
 
       let latestUserResponse = null;
 
       try {
-        // 1. Tải lên file ảnh avatar mới nếu có
-        if (avatarFile) {
-          const avatarRes = await userController.uploadAvatar(avatarFile);
-          latestUserResponse = avatarRes?.data || avatarRes;
-        }
-
-        // 2. Gửi PATCH /api/v1/user/me để cập nhật họ tên, số điện thoại, tiểu sử vào Database
+        // Gửi duy nhất PATCH /api/v1/user/me để cập nhật toàn bộ thông tin profile
         const patchData = {};
         if (fullName !== undefined) patchData.fullName = fullName.trim();
+        if (userName !== undefined) patchData.userName = userName.trim();
         if (bio !== undefined) patchData.bio = bio.trim();
         if (cleanPhone !== undefined) patchData.phoneNumber = cleanPhone;
-        if (avatarObjectKey !== undefined) patchData.avatarObjectKey = avatarObjectKey;
+        if (cleanAvatar !== null) patchData.avatarObjectKey = cleanAvatar;
 
         if (Object.keys(patchData).length > 0) {
           const profileRes = await userController.updateMe(patchData);
@@ -315,17 +425,14 @@ export function AuthProvider({ children }) {
         const isOfflineDemoToken = !currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026';
         if (user?.isDemo && isOfflineDemoToken) {
           console.warn('API Auth Service không phản hồi trong phiên demo offline, lưu cục bộ:', apiErr);
-          let nextAvatarUrl = user?.avatarUrl;
-          if (avatarFile) {
-            nextAvatarUrl = URL.createObjectURL(avatarFile);
-          }
           const updated = {
             ...user,
             fullName: fullName !== undefined ? fullName : user.fullName,
+            userName: userName !== undefined ? userName : user.userName,
             bio: bio !== undefined ? bio : user.bio,
             phone: cleanPhone || user.phone,
             phoneNumber: cleanPhone || user.phoneNumber,
-            avatarUrl: nextAvatarUrl || user.avatarUrl
+            avatarUrl: cleanAvatar || user.avatarUrl
           };
           setUser(updated);
           tokenStorage.setCurrentUser(updated);
@@ -391,10 +498,14 @@ export function AuthProvider({ children }) {
         loading,
         authInitialized,
         login,
+        verifyLoginMfa,
         register,
+        verifyRegisterOtp,
+        resendOtp,
         logout,
         fetchMe,
         updateProfile,
+        changePassword: userController.changePassword,
         uploadAvatar: userController.uploadAvatar,
         resolveAvatarUrl,
         getRoleRedirectPath,

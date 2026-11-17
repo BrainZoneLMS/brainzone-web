@@ -27,7 +27,6 @@ import CurriculumPreviewModal from '../../components/admin/modals/CurriculumPrev
 import ServiceDetailModal from '../../components/admin/modals/ServiceDetailModal';
 import CourseAnalyticsModal from '../../components/admin/modals/CourseAnalyticsModal';
 import CommandPaletteModal from '../../components/admin/modals/CommandPaletteModal';
-import AdminProfileModal from '../../components/admin/modals/AdminProfileModal';
 import UserDetailModal from '../../components/admin/modals/UserDetailModal';
 
 import {
@@ -1078,29 +1077,14 @@ export default function AdminConsolePage() {
   }, [logout, navigate]);
 
   const handleSaveAdminProfile = useCallback(
-    async (updatedProfile) => {
-      try {
-        await updateProfile({
-          fullName: updatedProfile.fullName,
-          phone: updatedProfile.phone,
-          phoneNumber: updatedProfile.phoneNumber || updatedProfile.phone,
-          avatarFile: updatedProfile.avatarFile || null
-        });
-        addToast(
-          'Hồ sơ quản trị viên',
-          `Đã lưu thông tin cho "${updatedProfile.fullName || 'Quản trị viên'}" vào hệ thống thành công.`,
-          'success'
-        );
-      } catch (err) {
-        addToast(
-          'Lỗi cập nhật',
-          err?.response?.data?.message || err?.message || 'Không thể lưu hồ sơ quản trị viên.',
-          'error'
-        );
-        throw err;
-      }
+    (updatedProfile) => {
+      addToast(
+        'Hồ sơ quản trị viên',
+        `Đã lưu thông tin cho "${updatedProfile?.fullName || 'Quản trị viên'}" vào hệ thống thành công.`,
+        'success'
+      );
     },
-    [updateProfile, addToast]
+    [addToast]
   );
 
   // Global Search
@@ -1837,18 +1821,17 @@ export default function AdminConsolePage() {
         }}
       />
 
-      <AdminProfileModal
-        isOpen={isAdminProfileOpen}
-        onClose={() => setIsAdminProfileOpen(false)}
+      {/* Modal Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật chuẩn hóa dùng chung */}
+      <ProfileModal
+        isOpen={isAdminProfileOpen || isProfileModalOpen}
+        onClose={() => {
+          setIsAdminProfileOpen(false);
+          setIsProfileModalOpen(false);
+        }}
+        initialTab={profileModalTab}
         user={user}
         onLogout={handleAdminLogout}
         onSave={handleSaveAdminProfile}
-      />
-
-      <ProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        initialTab={profileModalTab}
       />
 {/* ================= CHANGE ROLE RBAC MODAL ================= */}
       <RoleModal

@@ -40,7 +40,7 @@ export default function CertificateVerifyPage() {
 <div className="bg-white border-b border-[#ECECF1] py-3.5 sm:py-4 text-sm sm:text-base">
     <div className="wrap flex flex-col md:flex-row md:items-center justify-between gap-3 text-[#6E6E7A]">
       <div className="flex items-center gap-2.5 flex-wrap">
-        <a href="index.html" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</a>
+        <Link to="/" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</Link>
         <span>/</span>
         <span className="text-[#0E1424] font-bold">Cổng Thẩm Định Chứng Chỉ Số</span>
       </div>
@@ -195,9 +195,9 @@ export default function CertificateVerifyPage() {
         </div>
 
         <div className="pt-2 flex justify-end">
-          <a href="learn-player.html" className="tactile-btn w-full sm:w-auto px-8 py-3.5 sm:py-4 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer text-center">
+          <Link to="/learn-player" className="tactile-btn w-full sm:w-auto px-8 py-3.5 sm:py-4 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer text-center">
             Vào Học Tiếp Khóa Học
-          </a>
+          </Link>
         </div>
       </div>
 
@@ -243,17 +243,17 @@ export default function CertificateVerifyPage() {
       </div>
       <div className="space-y-2.5">
         <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
-        <a href="index.html#trang-chu" className="block hover:text-white text-sm">Trang chủ</a>
-        <a href="index.html#danh-sach" className="block hover:text-white text-sm">Khóa học</a>
-        <a href="student-dashboard.html" className="block hover:text-white text-sm">Góc học tập</a>
-        <a href="index.html#lien-he" className="block hover:text-white text-sm">Liên hệ</a>
+        <Link to="/#trang-chu" className="block hover:text-white text-sm">Trang chủ</Link>
+        <Link to="/#danh-sach" className="block hover:text-white text-sm">Khóa học</Link>
+        <Link to="/student-dashboard" className="block hover:text-white text-sm">Góc học tập</Link>
+        <Link to="/#lien-he" className="block hover:text-white text-sm">Liên hệ</Link>
       </div>
       <div className="space-y-2.5">
         <div className="font-bold text-white mb-3.5 text-base">Hỗ trợ &amp; Xác thực</div>
-        <a href="certificate-verify.html" className="block hover:text-white text-sm font-semibold text-[#E5382E]">Thẩm định chứng chỉ</a>
-        <a href="login.html" className="block hover:text-white text-sm">Đăng nhập</a>
-        <a href="register.html" className="block hover:text-white text-sm">Đăng ký</a>
-        <a href="forgot-password.html" className="block hover:text-white text-sm">Quên mật khẩu</a>
+        <Link to="/certificate-verify" className="block hover:text-white text-sm font-semibold text-[#E5382E]">Thẩm định chứng chỉ</Link>
+        <Link to="/login" className="block hover:text-white text-sm">Đăng nhập</Link>
+        <Link to="/register" className="block hover:text-white text-sm">Đăng ký</Link>
+        <Link to="/forgot-password" className="block hover:text-white text-sm">Quên mật khẩu</Link>
       </div>
       <div className="space-y-2.5">
         <div className="font-bold text-white mb-3.5 text-base">Liên hệ</div>

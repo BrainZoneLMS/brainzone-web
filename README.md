@@ -290,6 +290,7 @@ Dưới đây là danh sách chi tiết các API, phương thức HTTP, và file
 | | Làm mới Token | `POST /api/v1/auth/refresh-token` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.refreshToken`) |
 | | Đăng xuất | `POST /api/v1/auth/logout` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.logout`) |
 | | Quên mật khẩu | `POST /api/v1/auth/forgot-password` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.forgotPassword`) |
+| | Xác minh OTP khôi phục | `POST /api/v1/auth/verify-otp` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.verifyOtp`) |
 | | Đặt lại mật khẩu | `POST /api/v1/auth/reset-password` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.resetPassword`) |
 | | Đổi mật khẩu | `POST /api/v1/auth/change-password` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`authController.changePassword`) |
 | | Lấy hồ sơ của tôi | `GET /api/v1/user/me` | [`src/api/auth-service.js`](./src/api/auth-service.js) (`userController.getMe`) |

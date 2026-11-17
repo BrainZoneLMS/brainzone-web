@@ -72,7 +72,7 @@ export default function HomePage() {
         <p className="text-base sm:text-lg text-[#6E6E7A] leading-relaxed max-w-xl">Làm chủ Microservices, High-Throughput Distributed Transactions, Kafka Event Streaming và Cloud Native. Trải nghiệm học tập với video VOD chuẩn Studio và cấp chứng chỉ số Ed25519 bất biến.</p>
         <div className="flex flex-wrap gap-3.5">
           <a href="#khoa-hoc" className="tactile-btn btn-primary text-base px-6 py-3">Khám phá 12 khóa học chuyên sâu <span className="material-symbols-outlined text-lg">arrow_forward</span></a>
-          <a href="course-detail.html" className="tactile-btn btn-secondary text-base px-6 py-3">Học thử bài giảng mẫu</a>
+          <Link to="/course-detail" className="tactile-btn btn-secondary text-base px-6 py-3">Học thử bài giảng mẫu</Link>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs sm:text-sm text-[#3F3F49] font-medium">
           <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-green-600" style={{"fontSize":"18px"}}>check_circle</span>Video VOD chuẩn Studio</span>
@@ -82,7 +82,7 @@ export default function HomePage() {
       </div>
       <div className="relative pb-8">
         {/* ẢNH HERO: đổi đường dẫn tại đây */}
-        <a href="learn-player.html?preview=1" className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative" title="Học thử video bài giảng SOA">
+        <Link to="/learn-player?preview=1" className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative" title="Học thử video bài giảng SOA">
           <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/SOA.png" alt="Hero SOA" className="w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-105" />
           
           {/* Video Overlay & Play Button (Dấu video đang dừng) */}
@@ -97,12 +97,12 @@ export default function HomePage() {
             <span className="material-symbols-outlined text-xs sm:text-sm text-brand-400">pause</span>
             <span>Đang dừng • 08:45</span>
           </div>
-        </a>
+        </Link>
         <div className="absolute -top-3 right-4 bg-white rounded-xl shadow-lg px-4 py-2.5 z-10"><div className="font-extrabold text-xl sm:text-2xl font-mono text-navy-900">14,820</div><div className="text-xs text-[#6E6E7A]">Kỹ sư theo học</div></div>
-        <a href="learn-player.html?preview=1" className="absolute bottom-0 left-6 bg-white rounded-xl shadow-lg p-3.5 flex items-center gap-3.5 max-w-[280px]">
+        <Link to="/learn-player?preview=1" className="absolute bottom-0 left-6 bg-white rounded-xl shadow-lg p-3.5 flex items-center gap-3.5 max-w-[280px]">
           <span className="w-10 h-10 rounded-lg bg-brand-50 text-brand-500 flex items-center justify-center shrink-0"><span className="material-symbols-outlined text-xl">play_circle</span></span>
           <span><span className="block text-[10px] sm:text-xs font-bold text-brand-500">HỌC THỬ MIỄN PHÍ • 08:45</span><span className="block text-xs sm:text-sm font-bold text-navy-900 leading-snug">Mô hình kiến trúc SOA vơi Dr. John</span></span>
-        </a>
+        </Link>
       </div>
     </div>
   </section>
@@ -122,7 +122,7 @@ export default function HomePage() {
   <section className="py-16">
     <div className="wrap grid lg:grid-cols-2 gap-12 items-center">
       <div className="relative">
-        <a href="learn-player.html?preview=1" className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative" title="Học thử video bài giảng Microservices">
+        <Link to="/learn-player?preview=1" className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative" title="Học thử video bài giảng Microservices">
           <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png" alt="Khóa học tiêu biểu Microservices" className="w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-105" />
           
           {/* Video Overlay & Play Button (Dấu video đang dừng) */}
@@ -137,7 +137,7 @@ export default function HomePage() {
             <span className="material-symbols-outlined text-xs sm:text-sm text-brand-400">pause</span>
             <span>Đang dừng • 06:30</span>
           </div>
-        </a>
+        </Link>
         <div className="absolute bottom-4 left-4 bg-navy-900/90 text-white rounded-xl p-3.5 max-w-[240px] pointer-events-none shadow-lg backdrop-blur-sm"><div className="text-[10px] sm:text-xs font-bold text-brand-200 text-[#F6ABA6]">KHÓA HỌC TIÊU BIỂU</div><div className="text-xs sm:text-sm font-bold leading-snug mt-1">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div></div>
       </div>
       <div className="space-y-4">
@@ -186,13 +186,13 @@ export default function HomePage() {
         <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-teal-ink tracking-tight">Khóa học tiêu biểu</h2>
         <p className="text-base sm:text-lg lg:text-xl text-[#5A5A66] leading-relaxed max-w-xl font-medium">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao — Transaction phân tán, Saga Orchestration, Outbox Pattern và Event-Driven với Apache Kafka.</p>
         <div>
-          <a href="course-detail.html" className="tactile-btn btn-primary text-base sm:text-lg px-8 py-3.5 rounded-xl font-bold shadow-md inline-flex items-center gap-2">Xem chi tiết <span className="material-symbols-outlined text-xl">arrow_forward</span></a>
+          <Link to="/course-detail" className="tactile-btn btn-primary text-base sm:text-lg px-8 py-3.5 rounded-xl font-bold shadow-md inline-flex items-center gap-2">Xem chi tiết <span className="material-symbols-outlined text-xl">arrow_forward</span></Link>
         </div>
       </div>
       <div className="relative mx-auto w-full max-w-[460px] lg:max-w-[500px] aspect-square">
         <div className="absolute inset-0 bg-brand-500 overflow-hidden shadow-2xl" style={{"borderRadius":"50% 50% 50% 4%"}}>
-          <a href="learn-player.html?preview=1" className="text-center text-white font-black text-[40px] sm:text-[50px] pt-[5%] sm:pt-[15%] tracking-wider drop-shadow-sm block hover:opacity-95 transition-opacity" title="Bấm để học thử video bài giảng">HỌC THỬ</a>
-          <a href="learn-player.html?preview=1" className="group/vid ph absolute left-[10%] right-[8%] bottom-[10%] top-[10%] sm:top-[10%] rounded-2xl shadow-2xl overflow-hidden block cursor-pointer" title="Bấm để học thử video bài giảng">
+          <Link to="/learn-player?preview=1" className="text-center text-white font-black text-[40px] sm:text-[50px] pt-[5%] sm:pt-[15%] tracking-wider drop-shadow-sm block hover:opacity-95 transition-opacity" title="Bấm để học thử video bài giảng">HỌC THỬ</Link>
+          <Link to="/learn-player?preview=1" className="group/vid ph absolute left-[10%] right-[8%] bottom-[10%] top-[10%] sm:top-[10%] rounded-2xl shadow-2xl overflow-hidden block cursor-pointer" title="Bấm để học thử video bài giảng">
             <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png" alt="Video học thử" className="w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-105" />
             
             {/* Video Overlay & Play Button (Dấu video đang dừng) */}
@@ -213,7 +213,7 @@ export default function HomePage() {
                 <span className="material-symbols-outlined text-xs sm:text-sm">arrow_forward</span>
               </span>
             </div>
-          </a>
+          </Link>
         </div>
       </div>
     </div>
@@ -347,8 +347,8 @@ export default function HomePage() {
       <p className="leading-relaxed text-slate-400 text-sm">Nơi giúp bạn rèn luyên cách tư duy, học tập và phát triển mọi kỹ năng.</p>
       <div className="flex gap-2.5 pt-1"><a href="#" className="w-9 h-9 rounded-xl bg-white/10 hover:bg-brand-500 flex items-center justify-center transition-colors"><span className="material-symbols-outlined text-lg">public</span></a><a href="#" className="w-9 h-9 rounded-xl bg-white/10 hover:bg-brand-500 flex items-center justify-center transition-colors"><span className="material-symbols-outlined text-lg">smart_display</span></a><a href="#" className="w-9 h-9 rounded-xl bg-white/10 hover:bg-brand-500 flex items-center justify-center transition-colors"><span className="material-symbols-outlined text-lg">mail</span></a></div>
     </div>
-    <div className="space-y-2.5"><div className="font-bold text-white mb-3.5 text-base">Khám phá</div><a href="#trang-chu" className="block hover:text-white">Trang chủ</a><a href="#khoa-hoc" className="block hover:text-white">Khóa học</a><a href="student-dashboard.html" className="block hover:text-white">Góc học tập</a><a href="community-forum.html" className="block hover:text-white">Diễn đàn</a></div>
-    <div className="space-y-2.5"><div className="font-bold text-white mb-3.5 text-base">Hỗ trợ</div><a href="certificate-verify.html" className="block hover:text-white">Thẩm định chứng chỉ</a><a href="login.html" className="block hover:text-white">Đăng nhập</a><a href="register.html" className="block hover:text-white">Đăng ký</a><a href="forgot-password.html" className="block hover:text-white">Quên mật khẩu</a></div>
+    <div className="space-y-2.5"><div className="font-bold text-white mb-3.5 text-base">Khám phá</div><a href="#trang-chu" className="block hover:text-white">Trang chủ</a><a href="#khoa-hoc" className="block hover:text-white">Khóa học</a><Link to="/student-dashboard" className="block hover:text-white">Góc học tập</Link><a href="#lien-he" className="block hover:text-white">Diễn đàn</a></div>
+    <div className="space-y-2.5"><div className="font-bold text-white mb-3.5 text-base">Hỗ trợ</div><Link to="/certificate-verify" className="block hover:text-white">Thẩm định chứng chỉ</Link><Link to="/login" className="block hover:text-white">Đăng nhập</Link><Link to="/register" className="block hover:text-white">Đăng ký</Link><Link to="/forgot-password" className="block hover:text-white">Quên mật khẩu</Link></div>
     <div className="space-y-2.5"><div className="font-bold text-white mb-3.5 text-base">Liên hệ</div><div className="flex items-center gap-2"><span className="material-symbols-outlined text-lg">mail</span>contact@brainzone.vn</div><div className="flex items-center gap-2"><span className="material-symbols-outlined text-lg">call</span>0900 000 000</div><div className="flex items-center gap-2"><span className="material-symbols-outlined text-lg">location_on</span>TP. Hồ Chí Minh, Việt Nam</div></div>
   </div>
   <div className="border-t border-white/10"><div className="wrap py-5 flex flex-col sm:flex-row justify-between gap-3 text-xs sm:text-sm text-slate-400"><span>© 2026 BrainZone. Bảo lưu mọi quyền.</span><span>Điều khoản sử dụng • Chính sách bảo mật</span></div></div>
