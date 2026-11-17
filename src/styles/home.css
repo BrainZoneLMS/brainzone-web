@@ -6,7 +6,9 @@ main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
 .sec-title{font-weight:800;color:#0B4B52;line-height:1.35;font-size:clamp(1.75rem,3.5vw,2.5rem);text-align:center}
 
 /* =========================================================================
-   WORD-BY-WORD HORIZONTAL GLIDE & SYNCHRONIZED HIGHLIGHT SWEEP (TWO-WAY)
+   TWO-STAGE CHOREOGRAPHED WORD REVEAL & SEQUENTIAL HIGHLIGHT SWEEP (TWO-WAY)
+   Giai đoạn Vào (In-View): Chữ chạy từng chữ vào trước -> Xong hết mới quét highlight
+   Giai đoạn Ra (Exit): Highlight rút ngược lại trước -> Xong mới lùi chữ và mờ dần về nền trống
    ========================================================================= */
 
 .heading-sweep-group {
@@ -18,20 +20,22 @@ main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
 .word-glide {
   display: inline-block;
   opacity: 0;
-  transform: translateX(-24px);
+  transform: translateX(-20px);
   will-change: transform, opacity;
-  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out;
-  transition-delay: calc(var(--rev-idx, 0) * 0.035s);
+  /* Reverse timing: Chờ highlight rút xong (độ trễ cơ sở 0.40s) rồi chữ mới lùi ngược và mờ dần */
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease-in;
+  transition-delay: calc(0.40s + (var(--rev-idx, 0) * 0.06s));
 }
 
-/* When entering view: forward cascade */
+/* Forward: Chữ chạy từng chữ chậm rãi mượt mà từ trái qua phải */
 .heading-sweep-group.is-visible .word-glide {
   opacity: 1;
   transform: translateX(0);
-  transition-delay: calc(var(--word-idx, 0) * 0.065s);
+  transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out;
+  transition-delay: calc(var(--word-idx, 0) * 0.10s);
 }
 
-/* Highlight Ribbon two-way sweep */
+/* Highlight Ribbon: Ban đầu 0% chiều rộng */
 .hl {
   display: inline;
   background-image: linear-gradient(transparent 48%, #D3E4E4 48%, #D3E4E4 94%, transparent 94%);
@@ -42,65 +46,68 @@ main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
   border-radius: 6px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  transition: background-size 0.75s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: background-size;
-}
-
-/* Forward highlight sweep */
-.heading-sweep-group.is-visible .hl {
-  background-size: 100% 100%;
-}
-
-.heading-sweep-group.is-visible .hl:nth-of-type(1) {
-  transition-delay: 0.05s;
-}
-
-.heading-sweep-group.is-visible .hl:nth-of-type(2) {
-  transition-delay: 0.22s;
-}
-
-/* When leaving view: reverse highlight retraction */
-.heading-sweep-group:not(.is-visible) .hl {
-  background-size: 0% 100%;
-  transition: background-size 0.55s ease-in;
+  /* Exit transition: Highlight rút ngược lại ngay lập tức (0s delay, 0.38s duration) */
+  transition: background-size 0.38s cubic-bezier(0.16, 1, 0.3, 1);
   transition-delay: 0s;
 }
 
+/* Forward: CHỮ CHẠY XONG HOÀN TOÀN RỒI MỚI CHẠY HIGHLIGHT */
+.heading-sweep-group.is-visible .hl {
+  background-size: 100% 100%;
+  transition: background-size 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.heading-sweep-group.is-visible .hl:nth-of-type(1) {
+  /* Bắt đầu sau khi chữ cuối cùng đã cập bến và dừng hẳn */
+  transition-delay: calc(var(--total-words, 6) * 0.10s + 0.45s);
+}
+
+.heading-sweep-group.is-visible .hl:nth-of-type(2) {
+  /* Dòng 2 quét tiếp sau dòng 1 */
+  transition-delay: calc(var(--total-words, 6) * 0.10s + 0.85s);
+}
+
 /* Sparkle Icons animation */
-.heading-sweep-group .sparkle-left {
-  opacity: 0;
-  transform: scale(0) rotate(-45deg);
-  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease-out;
-}
-
-.heading-sweep-group .sparkle-right {
-  opacity: 0;
-  transform: scale(0) rotate(45deg);
-  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease-out;
-}
-
+.heading-sweep-group .sparkle-left,
+.heading-sweep-group .sparkle-right,
 .heading-sweep-group .sparkle-top {
   opacity: 0;
-  transform: scale(0) translateY(-10px);
-  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease-out;
+  transform: scale(0);
+  transition: transform 0.2s ease-in, opacity 0.2s ease-in;
+  transition-delay: 0s;
 }
 
+.heading-sweep-group .sparkle-left {
+  transform: scale(0) rotate(-45deg);
+}
+.heading-sweep-group .sparkle-right {
+  transform: scale(0) rotate(45deg);
+}
+.heading-sweep-group .sparkle-top {
+  transform: scale(0) translateY(-10px);
+}
+
+/* Forward: Ngôi sao bung nở sau khi highlight quét xong hoàn tất */
 .heading-sweep-group.is-visible .sparkle-left {
   opacity: 1;
   transform: scale(1) rotate(0deg);
-  transition-delay: calc(var(--total-words, 6) * 0.065s + 0.08s);
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease-out;
+  transition-delay: calc(var(--total-words, 6) * 0.10s + 1.40s);
 }
 
 .heading-sweep-group.is-visible .sparkle-right {
   opacity: 1;
   transform: scale(1) rotate(0deg);
-  transition-delay: calc(var(--total-words, 6) * 0.065s + 0.15s);
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease-out;
+  transition-delay: calc(var(--total-words, 6) * 0.10s + 1.50s);
 }
 
 .heading-sweep-group.is-visible .sparkle-top {
   opacity: 1;
   transform: scale(1) translateY(0);
-  transition-delay: calc(var(--total-words, 6) * 0.065s + 0.08s);
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease-out;
+  transition-delay: calc(var(--total-words, 6) * 0.10s + 1.40s);
 }
 
 @media (prefers-reduced-motion: reduce) {
