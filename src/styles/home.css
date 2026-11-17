@@ -144,6 +144,32 @@ main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
   }
 }
 
+/* =========================================================================
+   STATS COUNTER & NUMERICAL ROLL UP
+   ========================================================================= */
+
+.font-variant-numeric-tabular {
+  font-variant-numeric: tabular-nums;
+  -webkit-font-feature-settings: "tnum";
+  font-feature-settings: "tnum";
+}
+
+.stat-number-wrap {
+  will-change: transform, opacity;
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out;
+  transition-delay: var(--stat-delay, 0s);
+}
+
+.stats-grid.is-visible .stat-number-wrap {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.stats-grid:not(.is-visible) .stat-number-wrap {
+  opacity: 0.35;
+  transform: translateY(14px);
+}
+
 .spark{position:absolute;width:26px;height:26px;color:#E5382E}
 .uline{background:linear-gradient(#E5382E,#E5382E) left 100%/100% 3px no-repeat;padding-bottom:3px}
 .ph{background:linear-gradient(135deg,#E9EEF3,#DCE6E6);overflow:hidden;position:relative}

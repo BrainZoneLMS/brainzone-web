@@ -126,6 +126,171 @@ function AnimatedTitle({ lines = [], sparkles = 'none', className = '' }) {
   );
 }
 
+// =========================================================================
+// STATS COUNT-UP ANIMATION COMPONENT (CHẠY TỪ HÀNG ĐƠN VỊ LÊN)
+// =========================================================================
+
+function CountUpNumber({ target = 0, decimals = 0, duration = 1600, inView = false }) {
+  const [displayValue, setDisplayValue] = useState(0);
+  const animFrameRef = React.useRef(null);
+  const startTimeRef = React.useRef(null);
+
+  useEffect(() => {
+    if (!inView) {
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      setDisplayValue(0);
+      startTimeRef.current = null;
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      setDisplayValue(target);
+      return;
+    }
+
+    // Easing: easeOutExpo cho cảm giác số quay nhanh từ hàng đơn vị rồi hãm phanh mượt mà
+    const easeOutExpo = (t) => (t === 1 ? 1 : 1 - Math.pow(2, -10 * t));
+
+    const step = (now) => {
+      if (!startTimeRef.current) startTimeRef.current = now;
+      const elapsed = now - startTimeRef.current;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = easeOutExpo(progress);
+      const current = target * eased;
+
+      setDisplayValue(current);
+
+      if (progress < 1) {
+        animFrameRef.current = requestAnimationFrame(step);
+      } else {
+        setDisplayValue(target);
+      }
+    };
+
+    animFrameRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    };
+  }, [inView, target, duration]);
+
+  const formatted = useMemo(() => {
+    if (decimals > 0) {
+      return Number(displayValue).toFixed(decimals);
+    }
+    return Math.round(displayValue).toLocaleString('en-US');
+  }, [displayValue, decimals]);
+
+  return <span className="font-variant-numeric-tabular inline-block">{formatted}</span>;
+}
+
+function StatsCounterGrid() {
+  const gridRef = React.useRef(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    let ticking = false;
+
+    const checkVisibility = () => {
+      if (!gridRef.current) return;
+      const rect = gridRef.current.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+
+      // Kích hoạt khi cuộn đến vùng hiển thị (đã lọt vào mép dưới và chưa khuất hẳn lên trên)
+      const visible = rect.bottom > 120 && rect.top < vh - 60;
+      setInView(visible);
+      ticking = false;
+    };
+
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(checkVisibility);
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
+    checkVisibility();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={gridRef}
+      className={`grid grid-cols-1 md:grid-cols-3 gap-6 stats-grid ${inView ? 'is-visible' : ''}`}
+    >
+      {/* Thẻ 1: 14,820+ Kỹ sư */}
+      <div
+        className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
+        style={{ '--stat-delay': '0s' }}
+      >
+        <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+        <div className="relative">
+          <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
+            <CountUpNumber target={14820} duration={1600} inView={inView} />
+            <span className="text-3xl sm:text-4xl font-bold ml-1">+</span>
+          </div>
+          <div className="mt-4 text-xl font-bold text-teal-ink">
+            Kỹ sư theo học
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+            Từ 200+ doanh nghiệp công nghệ &amp; ngân hàng
+          </p>
+        </div>
+      </div>
+
+      {/* Thẻ 2: 4.9/5.0 Đánh giá */}
+      <div
+        className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
+        style={{ '--stat-delay': '0.12s' }}
+      >
+        <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+        <div className="relative">
+          <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
+            <CountUpNumber target={4.9} decimals={1} duration={1400} inView={inView} />
+            <span className="text-3xl sm:text-4xl font-bold text-[#E5382E]/80 ml-1">/5.0</span>
+          </div>
+          <div className="mt-4 text-xl font-bold text-teal-ink">
+            Đánh giá trung bình
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+            Từ 1,420 đánh giá học viên hoàn thành khóa
+          </p>
+        </div>
+      </div>
+
+      {/* Thẻ 3: 12+ Khóa • 180+ Lab */}
+      <div
+        className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
+        style={{ '--stat-delay': '0.24s' }}
+      >
+        <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+        <div className="relative">
+          <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
+            <CountUpNumber target={12} duration={1300} inView={inView} />
+            <span className="text-3xl sm:text-4xl font-bold ml-1">+</span>
+          </div>
+          <div className="mt-4 text-xl font-bold text-teal-ink">
+            Khóa học &amp; 180+ bài Lab
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+            Thực chiến chuyên sâu trên Docker &amp; Kubernetes
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const CERTS_DATA = [
   {
     topic: 'Microservices',
@@ -472,55 +637,7 @@ export default function HomePage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {/* Thẻ 1: 14,820+ Kỹ sư */}
-                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
-                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
-                    <div className="relative">
-                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
-                        14,820<span className="text-3xl sm:text-4xl font-bold">+</span>
-                      </div>
-                      <div className="mt-4 text-xl font-bold text-teal-ink">
-                        Kỹ sư theo học
-                      </div>
-                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-                        Từ 200+ doanh nghiệp công nghệ &amp; ngân hàng
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Thẻ 2: 4.9/5.0 Đánh giá */}
-                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
-                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
-                    <div className="relative">
-                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
-                        4.9<span className="text-3xl sm:text-4xl font-bold text-[#E5382E]/80">/5.0</span>
-                      </div>
-                      <div className="mt-4 text-xl font-bold text-teal-ink">
-                        Đánh giá trung bình
-                      </div>
-                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-                        Từ 1,420 đánh giá học viên hoàn thành khóa
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Thẻ 3: 12+ Khóa • 180+ Lab */}
-                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
-                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
-                    <div className="relative">
-                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
-                        12<span className="text-3xl sm:text-4xl font-bold">+</span>
-                      </div>
-                      <div className="mt-4 text-xl font-bold text-teal-ink">
-                        Khóa học &amp; 180+ bài Lab
-                      </div>
-                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-                        Thực chiến chuyên sâu trên Docker &amp; Kubernetes
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <StatsCounterGrid />
               </div>
             </section>
 
