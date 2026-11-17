@@ -21,28 +21,46 @@ function SparkleIcon({ className = '', style = {} }) {
   );
 }
 
-function AnimatedSectionHeader({ children, className = '' }) {
+function AnimatedTitle({ lines = [], sparkles = 'none', className = '' }) {
   const [isVisible, setIsVisible] = useState(false);
   const ref = React.useRef(null);
+
+  // Phân tách từng dòng thành các từ riêng biệt để thực hiện cascade animation từng chữ
+  const parsedLines = useMemo(() => {
+    let wordCount = 0;
+    return lines.map((line) => {
+      const words = line.trim().split(/\s+/);
+      const lineData = {
+        words,
+        startIndex: wordCount,
+      };
+      wordCount += words.length;
+      return lineData;
+    });
+  }, [lines]);
+
+  const totalWords = useMemo(() => {
+    return parsedLines.reduce((acc, l) => acc + l.words.length, 0);
+  }, [parsedLines]);
 
   useEffect(() => {
     if (typeof IntersectionObserver !== 'undefined' && ref.current) {
       const observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              setIsVisible(true);
-              observer.unobserve(entry.target);
-            }
+            // Khi lướt đến thì true (hiện ra), khi lướt đi thì false (chạy ngược lại rồi từ từ mất dần)
+            setIsVisible(entry.isIntersecting);
           });
         },
-        { threshold: 0.15, rootMargin: '0px 0px -40px 0px' }
+        {
+          threshold: 0.15,
+          rootMargin: '0px 0px -30px 0px',
+        }
       );
       observer.observe(ref.current);
       return () => observer.disconnect();
     } else {
-      const timer = setTimeout(() => setIsVisible(true), 150);
-      return () => clearTimeout(timer);
+      setIsVisible(true);
     }
   }, []);
 
@@ -50,8 +68,45 @@ function AnimatedSectionHeader({ children, className = '' }) {
     <div
       ref={ref}
       className={`heading-sweep-group ${isVisible ? 'is-visible' : ''} ${className}`}
+      style={{ '--total-words': totalWords }}
     >
-      {children}
+      <div className="relative inline-block">
+        {sparkles === 'both' && (
+          <>
+            <SparkleIcon className="sparkle-left absolute -left-8 -top-3 w-6 h-6" />
+            <SparkleIcon className="sparkle-right absolute -right-8 -top-3 w-6 h-6" />
+          </>
+        )}
+        {sparkles === 'top' && (
+          <SparkleIcon className="sparkle-top w-6 h-6 mx-auto mb-2 text-[#E5382E]" />
+        )}
+
+        <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+          {parsedLines.map((lineData, lineIdx) => (
+            <React.Fragment key={lineIdx}>
+              {lineIdx > 0 && <br />}
+              <span className="hl">
+                {lineData.words.map((word, wIdx) => {
+                  const globalIdx = lineData.startIndex + wIdx;
+                  const revIdx = totalWords - 1 - globalIdx;
+                  return (
+                    <span
+                      key={wIdx}
+                      className="word-glide"
+                      style={{
+                        '--word-idx': globalIdx,
+                        '--rev-idx': revIdx,
+                      }}
+                    >
+                      {word}{wIdx < lineData.words.length - 1 ? '\u00A0' : ''}
+                    </span>
+                  );
+                })}
+              </span>
+            </React.Fragment>
+          ))}
+        </h2>
+      </div>
     </div>
   );
 }
@@ -396,16 +451,10 @@ export default function HomePage() {
             <section className="py-14 bg-white">
               <div className="wrap">
                 <div className="relative text-center mb-12">
-                  <AnimatedSectionHeader>
-                    <div className="relative inline-block">
-                      <SparkleIcon className="sparkle-left absolute -left-8 -top-3 w-6 h-6" />
-                      <SparkleIcon className="sparkle-right absolute -right-8 -top-3 w-6 h-6" />
-                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                        <span className="hl">Chương trình đào tạo</span><br />
-                        <span className="hl">chất lượng cao</span>
-                      </h2>
-                    </div>
-                  </AnimatedSectionHeader>
+                  <AnimatedTitle
+                    lines={['Chương trình đào tạo', 'chất lượng cao']}
+                    sparkles="both"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -533,15 +582,10 @@ export default function HomePage() {
             <section className="py-16 bg-white">
               <div className="wrap">
                 <div className="relative text-center mb-10">
-                  <AnimatedSectionHeader>
-                    <div className="relative inline-block">
-                      <SparkleIcon className="sparkle-top w-6 h-6 mx-auto mb-2 text-[#E5382E]" />
-                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                        <span className="hl">Các chương trình</span><br />
-                        <span className="hl">có thể phù hợp với bạn</span>
-                      </h2>
-                    </div>
-                  </AnimatedSectionHeader>
+                  <AnimatedTitle
+                    lines={['Các chương trình', 'có thể phù hợp với bạn']}
+                    sparkles="top"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -586,16 +630,10 @@ export default function HomePage() {
             <section className="py-16 bg-white">
               <div className="wrap max-w-4xl mx-auto">
                 <div className="relative text-center mb-10">
-                  <AnimatedSectionHeader>
-                    <div className="relative inline-block">
-                      <SparkleIcon className="sparkle-left absolute -left-8 -top-3 w-6 h-6" />
-                      <SparkleIcon className="sparkle-right absolute -right-8 -top-3 w-6 h-6" />
-                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                        <span className="hl">Được đánh giá cao</span><br />
-                        <span className="hl">bởi hàng ngàn sinh viên</span>
-                      </h2>
-                    </div>
-                  </AnimatedSectionHeader>
+                  <AnimatedTitle
+                    lines={['Được đánh giá cao', 'bởi hàng ngàn sinh viên']}
+                    sparkles="both"
+                  />
                 </div>
 
                 <div className="relative px-2 sm:px-4">
@@ -672,14 +710,10 @@ export default function HomePage() {
             <section className="py-16 bg-[#F6F8FB]">
               <div className="wrap">
                 <div className="relative text-center mb-10">
-                  <AnimatedSectionHeader>
-                    <div className="relative inline-block">
-                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                        <span className="hl">Đội ngũ chuyên gia</span><br />
-                        <span className="hl">thực chiến hàng đầu</span>
-                      </h2>
-                    </div>
-                  </AnimatedSectionHeader>
+                  <AnimatedTitle
+                    lines={['Đội ngũ chuyên gia', 'thực chiến hàng đầu']}
+                    sparkles="none"
+                  />
                   <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
                     Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
                   </p>
