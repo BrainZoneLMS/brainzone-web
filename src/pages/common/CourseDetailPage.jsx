@@ -1,9 +1,78 @@
 import React, { useState, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
 import { InstructorCard, CourseCard, ReviewCard } from '../../components/cards';
 import '../../styles/course-detail.css';
 import { useAuth, useEnrollment } from '../../hooks';
+
+const DEFAULT_COURSE = {
+  id: 'c-01',
+  title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao (High-Throughput)',
+  desc: 'Làm chủ phân rã Domain-Driven Design, xử lý Transaction phân tán bằng Saga Orchestration, Transactional Outbox Pattern và Event-Driven với Apache Kafka quy mô Enterprise.',
+  code: '#CRS-8821',
+  category: 'MICROSERVICES',
+  level: 'CHUYÊN SÂU (ADVANCED)',
+  rating: 4.9,
+  reviews: 1420,
+  enrolled: 14820,
+  hours: 48,
+  labs: 14,
+  price: 2490000,
+  originalPrice: 4500000,
+  certificate: 'Ed25519'
+};
+
+const COURSES_DATA = {
+  'c-01': DEFAULT_COURSE,
+  'c-02': {
+    id: 'c-02',
+    title: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
+    desc: 'Truy vết lỗi vi mô qua hàng chục microservice với W3C TraceContext, Prometheus và Loki.',
+    code: '#CRS-8822',
+    category: 'OBSERVABILITY',
+    level: 'CHUYÊN SÂU (ADVANCED)',
+    rating: 4.8,
+    reviews: 820,
+    enrolled: 8210,
+    hours: 32,
+    labs: 12,
+    price: 1890000,
+    originalPrice: 3500000,
+    certificate: 'Ed25519'
+  },
+  'c-03': {
+    id: 'c-03',
+    title: 'Nhập Môn Apache Kafka & Event-Driven Architecture Cơ Bản',
+    desc: 'Hiểu rõ Partition, Offset, Consumer Group và cơ chế Guaranteed Delivery At-Least-Once.',
+    code: '#CRS-8823',
+    category: 'KAFKA STREAMING',
+    level: 'NỀN TẢNG (BEGINNER)',
+    rating: 4.9,
+    reviews: 2150,
+    enrolled: 21500,
+    hours: 12,
+    labs: 8,
+    price: 0,
+    originalPrice: 1200000,
+    certificate: 'Ed25519'
+  },
+  'c-04': {
+    id: 'c-04',
+    title: 'Quản Trị Transaction Phân Tán với Saga & Outbox Pattern',
+    desc: 'Giải quyết triệt để vấn đề mất tính toàn vẹn dữ liệu trong giao dịch đa dịch vụ ngân hàng.',
+    code: '#CRS-8824',
+    category: 'DISTRIBUTED TX',
+    level: 'CHUYÊN SÂU (ADVANCED)',
+    rating: 5.0,
+    reviews: 940,
+    enrolled: 9450,
+    hours: 40,
+    labs: 14,
+    price: 2790000,
+    originalPrice: 5000000,
+    certificate: 'Ed25519'
+  }
+};
 
 const INITIAL_REVIEWS = [
   {
@@ -77,6 +146,15 @@ const FAQ_ITEMS = [
 
 export default function CourseDetailPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryParams = new URLSearchParams(location.search);
+  const courseId = queryParams.get('id') || 'c-01';
+
+  // Lấy thông tin khóa học tương ứng hoặc fallback về DEFAULT_COURSE
+  const course = useMemo(() => {
+    return COURSES_DATA[courseId] || DEFAULT_COURSE;
+  }, [courseId]);
+
   const { isAuthenticated } = useAuth();
   const { enrollCourse } = useEnrollment();
 
