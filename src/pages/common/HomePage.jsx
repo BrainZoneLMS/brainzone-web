@@ -21,6 +21,41 @@ function SparkleIcon({ className = '', style = {} }) {
   );
 }
 
+function AnimatedSectionHeader({ children, className = '' }) {
+  const [isVisible, setIsVisible] = useState(false);
+  const ref = React.useRef(null);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver !== 'undefined' && ref.current) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              setIsVisible(true);
+              observer.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.15, rootMargin: '0px 0px -40px 0px' }
+      );
+      observer.observe(ref.current);
+      return () => observer.disconnect();
+    } else {
+      const timer = setTimeout(() => setIsVisible(true), 150);
+      return () => clearTimeout(timer);
+    }
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      className={`heading-sweep-group ${isVisible ? 'is-visible' : ''} ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 const CERTS_DATA = [
   {
     topic: 'Microservices',
@@ -361,14 +396,16 @@ export default function HomePage() {
             <section className="py-14 bg-white">
               <div className="wrap">
                 <div className="relative text-center mb-12">
-                  <div className="relative inline-block">
-                    <SparkleIcon className="absolute -left-8 -top-3 w-6 h-6" />
-                    <SparkleIcon className="absolute -right-8 -top-3 w-6 h-6" />
-                    <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                      <span className="hl">Chương trình đào tạo</span><br />
-                      <span className="hl">chất lượng cao</span>
-                    </h2>
-                  </div>
+                  <AnimatedSectionHeader>
+                    <div className="relative inline-block">
+                      <SparkleIcon className="sparkle-left absolute -left-8 -top-3 w-6 h-6" />
+                      <SparkleIcon className="sparkle-right absolute -right-8 -top-3 w-6 h-6" />
+                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                        <span className="hl">Chương trình đào tạo</span><br />
+                        <span className="hl">chất lượng cao</span>
+                      </h2>
+                    </div>
+                  </AnimatedSectionHeader>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -496,11 +533,15 @@ export default function HomePage() {
             <section className="py-16 bg-white">
               <div className="wrap">
                 <div className="relative text-center mb-10">
-                  <SparkleIcon className="w-6 h-6 mx-auto mb-2 text-[#E5382E]" />
-                  <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                    <span className="hl">Các chương trình</span><br />
-                    <span className="hl">có thể phù hợp với bạn</span>
-                  </h2>
+                  <AnimatedSectionHeader>
+                    <div className="relative inline-block">
+                      <SparkleIcon className="sparkle-top w-6 h-6 mx-auto mb-2 text-[#E5382E]" />
+                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                        <span className="hl">Các chương trình</span><br />
+                        <span className="hl">có thể phù hợp với bạn</span>
+                      </h2>
+                    </div>
+                  </AnimatedSectionHeader>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -545,14 +586,16 @@ export default function HomePage() {
             <section className="py-16 bg-white">
               <div className="wrap max-w-4xl mx-auto">
                 <div className="relative text-center mb-10">
-                  <div className="relative inline-block">
-                    <SparkleIcon className="absolute -left-8 -top-3 w-6 h-6" />
-                    <SparkleIcon className="absolute -right-8 -top-3 w-6 h-6" />
-                    <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                      <span className="hl">Được đánh giá cao</span><br />
-                      <span className="hl">bởi hàng ngàn sinh viên</span>
-                    </h2>
-                  </div>
+                  <AnimatedSectionHeader>
+                    <div className="relative inline-block">
+                      <SparkleIcon className="sparkle-left absolute -left-8 -top-3 w-6 h-6" />
+                      <SparkleIcon className="sparkle-right absolute -right-8 -top-3 w-6 h-6" />
+                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                        <span className="hl">Được đánh giá cao</span><br />
+                        <span className="hl">bởi hàng ngàn sinh viên</span>
+                      </h2>
+                    </div>
+                  </AnimatedSectionHeader>
                 </div>
 
                 <div className="relative px-2 sm:px-4">
@@ -629,10 +672,14 @@ export default function HomePage() {
             <section className="py-16 bg-[#F6F8FB]">
               <div className="wrap">
                 <div className="relative text-center mb-10">
-                  <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
-                    <span className="hl">Đội ngũ chuyên gia</span><br />
-                    <span className="hl">thực chiến hàng đầu</span>
-                  </h2>
+                  <AnimatedSectionHeader>
+                    <div className="relative inline-block">
+                      <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                        <span className="hl">Đội ngũ chuyên gia</span><br />
+                        <span className="hl">thực chiến hàng đầu</span>
+                      </h2>
+                    </div>
+                  </AnimatedSectionHeader>
                   <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
                     Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
                   </p>
