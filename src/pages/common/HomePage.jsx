@@ -837,43 +837,6 @@ export default function HomePage() {
                 </div>
               </div>
             </section>
-
-            {/* 6. INSTRUCTORS SHOWCASE */}
-            <section className="py-16 bg-[#F6F8FB]">
-              <div className="wrap">
-                <div className="relative text-center mb-10">
-                  <AnimatedTitle
-                    lines={['Đội ngũ chuyên gia', 'thực chiến hàng đầu']}
-                    sparkles="none"
-                  />
-                  <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
-                    Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {INSTRUCTORS_DATA.map(t => (
-                    <div
-                      key={t.key}
-                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg transition-all"
-                    >
-                      <div className="ph aspect-[4/5] overflow-hidden bg-slate-100">
-                        <img
-                          src={t.avatar}
-                          alt={t.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                      </div>
-                      <div className="p-4 space-y-1">
-                        <div className="text-sm sm:text-base font-bold text-[#0E1424]">{t.name}</div>
-                        <div className="text-xs sm:text-sm font-semibold text-[#E5382E]">{t.title}</div>
-                        <div className="text-xs text-[#6E6E7A]">{t.bio}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
           </div>
         )}
 
@@ -941,6 +904,59 @@ export default function HomePage() {
                       </div>
                     </Link>
                   </div>
+                </div>
+              </div>
+            </section>
+
+            {/* INSTRUCTORS SHOWCASE (Đội ngũ chuyên gia thực chiến hàng đầu) */}
+            <section className="py-14 sm:py-16 bg-white border-t border-[#ECECF1]">
+              <div className="wrap">
+                <div className="relative text-center mb-10">
+                  <AnimatedTitle
+                    lines={['Đội ngũ chuyên gia', 'thực chiến hàng đầu']}
+                    sparkles="none"
+                  />
+                  <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
+                    Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {INSTRUCTORS_DATA.map(t => (
+                    <div
+                      key={t.key}
+                      onClick={() => {
+                        setSelectedInst(t.key);
+                        document.getElementById('danh-sach')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all cursor-pointer"
+                      title={`Xem các khóa học của ${t.name}`}
+                    >
+                      <div className="ph aspect-[4/5] overflow-hidden bg-slate-100 relative">
+                        <img
+                          src={t.avatar}
+                          alt={t.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute inset-0 bg-brand-500/0 group-hover:bg-brand-500/10 transition-colors pointer-events-none flex items-end justify-center pb-3">
+                          <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-navy-900/80 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-md backdrop-blur">
+                            Xem khóa học →
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-4 space-y-1">
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424] group-hover:text-brand-500 transition-colors">
+                          {t.name}
+                        </div>
+                        <div className="text-xs sm:text-sm font-semibold text-[#E5382E]">
+                          {t.title}
+                        </div>
+                        <div className="text-xs text-[#6E6E7A] leading-relaxed">
+                          {t.bio}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
