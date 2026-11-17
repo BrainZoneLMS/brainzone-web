@@ -1,4 +1,5 @@
 import React from 'react';
+import assessmentService from '../../../api/assessment-service';
 
 export default function AssignQuestionsModal({
   isOpen,
@@ -13,6 +14,48 @@ export default function AssignQuestionsModal({
   addToast
 }) {
   if (!isOpen) return null;
+
+  const handleSaveAssignments = async () => {
+    try {
+      const currentModule = courseData?.modules?.[assignQuizModuleIndex];
+      const validUuids = selectedQuestionIdsForQuiz.filter((id) => /^[0-9a-fA-F-]{36}$/.test(id));
+      if (validUuids.length > 0) {
+        await assessmentService.createQuiz({
+          courseId: '11111111-1111-1111-1111-111111111111',
+          chapterId: '22222222-2222-2222-2222-222222222222',
+          title: currentModule?.title || 'Bài thi trắc nghiệm',
+          durationMinutes: 15,
+          passingScorePercent: 70,
+          maxRetakes: 3,
+          questionAssignments: validUuids.map((qId, idx) => ({
+            questionId: qId,
+            questionOrder: idx + 1,
+            points: 1.0
+          }))
+        });
+      }
+    } catch (err) {
+      console.warn('[AssignQuestionsModal] createQuiz fallback local:', err.message);
+    }
+
+    setCourseData((prev) => {
+      const next = [...prev.modules];
+      if (next[assignQuizModuleIndex]?.quiz) {
+        next[assignQuizModuleIndex].quiz = {
+          ...next[assignQuizModuleIndex].quiz,
+          questionCount: selectedQuestionIdsForQuiz.length
+        };
+      }
+      return { ...prev, modules: next };
+    });
+    setIsAssignQuestionsModalOpen(false);
+    addToast(
+      'Gán câu hỏi thành công',
+      `Đã cập nhật ${selectedQuestionIdsForQuiz.length} câu hỏi cho bài thi.`,
+      'success'
+    );
+  };
+
   return (
         <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
           <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
@@ -82,20 +125,7 @@ export default function AssignQuestionsModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setCourseData((prev) => {
-                      const next = [...prev.modules];
-                      if (next[assignQuizModuleIndex]?.quiz) {
-                        next[assignQuizModuleIndex].quiz = {
-                          ...next[assignQuizModuleIndex].quiz,
-                          questionCount: selectedQuestionIdsForQuiz.length
-                        };
-                      }
-                      return { ...prev, modules: next };
-                    });
-                    setIsAssignQuestionsModalOpen(false);
-                    addToast('Gán câu hỏi thành công', `Đã cập nhật ${selectedQuestionIdsForQuiz.length} câu hỏi cho bài thi.`, 'success');
-                  }}
+                  onClick={handleSaveAssignments}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"
                 >
                   Lưu Gán Câu Hỏi

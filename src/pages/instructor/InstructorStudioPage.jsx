@@ -4,6 +4,7 @@ import '../../styles/instructor-studio.css';
 import { useAuth, useCourses } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import { resolveAvatarUrl } from '../../api/auth-service';
+import assessmentService from '../../api/assessment-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -628,19 +629,52 @@ export default function InstructorStudioPage() {
     setIsQuestionModalOpen(true);
   }, []);
 
-  const handleSaveQuestion = useCallback((e) => {
+  const handleSaveQuestion = useCallback(async (e) => {
     e.preventDefault();
     if (!questionForm.content.trim()) return;
 
+    const questionType = questionForm.type === 'multiple'
+      ? 'MULTIPLE_CHOICE'
+      : (questionForm.type === 'true_false' ? 'TRUE_FALSE' : 'SINGLE_CHOICE');
+
+    const backendPayload = {
+      bankId: '11111111-1111-1111-1111-111111111111',
+      questionText: questionForm.content,
+      questionType: questionType,
+      defaultPoints: 1.0,
+      explanation: questionForm.explanation,
+      answers: questionForm.options.map((opt, idx) => ({
+        answerText: opt.text,
+        isCorrect: Boolean(opt.isCorrect),
+        displayOrder: idx + 1
+      }))
+    };
+
     if (editingQuestionId) {
+      try {
+        if (/^[0-9a-fA-F-]{36}$/.test(editingQuestionId)) {
+          await assessmentService.updateQuestion(editingQuestionId, backendPayload);
+        }
+      } catch (err) {
+        console.warn('[assessmentService.updateQuestion] fallback local:', err.message);
+      }
       setQuestionBank((prev) =>
         prev.map((q) => (q.id === editingQuestionId ? { ...questionForm, id: q.id } : q))
       );
       addToast('Cập nhật câu hỏi', `Đã lưu câu hỏi #${editingQuestionId}`, 'success');
     } else {
-      const newId = `Q-${Math.floor(100 + Math.random() * 900)}`;
-      setQuestionBank((prev) => [{ ...questionForm, id: newId }, ...prev]);
-      addToast('Thêm câu hỏi mới', `Đã tạo câu hỏi #${newId} vào Ngân hàng đề thi`, 'success');
+      let createdId = `Q-${Math.floor(100 + Math.random() * 900)}`;
+      try {
+        const res = await assessmentService.createQuestion(backendPayload);
+        const data = res?.data || res;
+        if (data?.questionId || data?.id) {
+          createdId = data.questionId || data.id;
+        }
+      } catch (err) {
+        console.warn('[assessmentService.createQuestion] fallback local:', err.message);
+      }
+      setQuestionBank((prev) => [{ ...questionForm, id: createdId }, ...prev]);
+      addToast('Thêm câu hỏi mới', `Đã tạo câu hỏi #${createdId} vào Ngân hàng đề thi`, 'success');
     }
     setIsQuestionModalOpen(false);
   }, [questionForm, editingQuestionId, addToast]);
@@ -652,7 +686,14 @@ export default function InstructorStudioPage() {
       message: `Bạn có chắc muốn xóa câu hỏi #${qId}? Thao tác này sẽ không thể hoàn tác.`,
       confirmText: 'Xác nhận xóa',
       confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
-      onConfirm: () => {
+      onConfirm: async () => {
+        try {
+          if (/^[0-9a-fA-F-]{36}$/.test(qId)) {
+            await assessmentService.deleteQuestion(qId);
+          }
+        } catch (err) {
+          console.warn('[assessmentService.deleteQuestion] fallback local:', err.message);
+        }
         setQuestionBank((prev) => prev.filter((q) => q.id !== qId));
         setConfirmModal((prev) => ({ ...prev, isOpen: false }));
         addToast('Đã xóa câu hỏi', `Đã xóa #${qId} khỏi ngân hàng đề thi.`, 'info');

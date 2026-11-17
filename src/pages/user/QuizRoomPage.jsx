@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
 
@@ -100,17 +100,46 @@ function getQuestionData(qNum) {
 
 export default function QuizRoomPage() {
   const navigate = useNavigate();
-  const { submitQuiz } = useAssessment();
+  const [searchParams] = useSearchParams();
+  const quizId = searchParams.get('quizId') || '11111111-1111-1111-1111-111111111111';
+
+  const {
+    fetchQuiz,
+    startQuiz,
+    submitQuiz,
+    autoSubmitQuiz,
+    fetchAttemptsHistory,
+    fetchAttemptDetail
+  } = useAssessment();
+
+  // Quiz Metadata from Assessment Service
+  const [quizMeta, setQuizMeta] = useState({
+    title: 'Đánh Giá Cuối Khóa: Kiến Trúc Microservices Chịu Tải Cao',
+    passingScorePercent: 80,
+    durationMinutes: 25,
+    totalQuestions: 20,
+    maxRetakes: 3,
+    remainingRetakes: 2,
+    attemptsUsed: 1,
+    hasPassed: false
+  });
+
+  // Active attempt & dynamic questions from backend
+  const [activeAttemptId, setActiveAttemptId] = useState(null);
+  const [serverQuestions, setServerQuestions] = useState([]);
+  const [reviewDetailsMap, setReviewDetailsMap] = useState({});
+  const [attemptsHistory, setAttemptsHistory] = useState([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 
   // State
-  const [currentQuestionIdx, setCurrentQuestionIdx] = useState(3);
+  const [currentQuestionIdx, setCurrentQuestionIdx] = useState(1);
   const [userAnswers, setUserAnswers] = useState({
     1: 'A', 2: 'C', 3: 'B', 4: 'A', 5: 'B', 6: 'D', 7: 'A', 8: 'C',
     9: 'A', 10: 'B', 11: 'A', 12: 'D', 13: 'B', 14: 'C', 15: 'B',
     16: 'D', 17: 'A', 18: 'C', 19: 'B', 20: 'A'
   });
   const [flaggedQuestions, setFlaggedQuestions] = useState(new Set([4]));
-  const [totalSecondsLeft, setTotalSecondsLeft] = useState(24 * 60 + 35);
+  const [totalSecondsLeft, setTotalSecondsLeft] = useState(25 * 60);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isReviewMode, setIsReviewMode] = useState(false);
   const [matrixFilter, setMatrixFilter] = useState('all'); // 'all' | 'unanswered' | 'flagged'
@@ -128,14 +157,89 @@ export default function QuizRoomPage() {
     passed: true
   });
 
-  // Countdown timer
+  // Total questions count (dynamic or fallback)
+  const totalQuestions = serverQuestions.length > 0 ? serverQuestions.length : TOTAL_QUESTIONS;
+
+  // Load Quiz Overview & Start Attempt on mount
+  useEffect(() => {
+    let isMounted = true;
+
+    // 1. Fetch Quiz Overview (API: GET /api/v1/quizzes/{id}/overview)
+    fetchQuiz(quizId).then((overview) => {
+      if (isMounted && overview && overview.title) {
+        setQuizMeta((prev) => ({
+          ...prev,
+          title: overview.title || prev.title,
+          passingScorePercent: overview.passingScorePercent || prev.passingScorePercent,
+          durationMinutes: overview.durationMinutes || prev.durationMinutes,
+          totalQuestions: overview.totalQuestions || prev.totalQuestions,
+          maxRetakes: overview.maxRetakes ?? prev.maxRetakes,
+          remainingRetakes: overview.remainingRetakes ?? prev.remainingRetakes,
+          attemptsUsed: overview.attemptsUsed ?? prev.attemptsUsed,
+          hasPassed: overview.hasPassed ?? prev.hasPassed
+        }));
+      }
+    });
+
+    // 2. Start Exam Attempt (API: POST /api/v1/quizzes/{id}/start)
+    startQuiz(quizId).then((res) => {
+      if (isMounted && res && res.questions && res.questions.length > 0) {
+        setActiveAttemptId(res.attemptId);
+        if (res.remainingSeconds) {
+          setTotalSecondsLeft(res.remainingSeconds);
+        } else if (res.durationMinutes) {
+          setTotalSecondsLeft(res.durationMinutes * 60);
+        }
+        const mapped = res.questions.map((q, idx) => ({
+          id: q.questionId,
+          qNum: idx + 1,
+          title: q.questionText,
+          code: null,
+          options: (q.answers || []).map((ans, aIdx) => ({
+            key: ['A', 'B', 'C', 'D', 'E'][aIdx] || String(aIdx + 1),
+            text: ans.answerText,
+            answerId: ans.answerId
+          })),
+          points: q.points || 1.0,
+          correct: null,
+          explanation: null
+        }));
+        setServerQuestions(mapped);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [quizId, fetchQuiz, startQuiz]);
+
+  // Load Attempt History when drawer opens
+  useEffect(() => {
+    if (!isHistoryDrawerOpen) return;
+    let isMounted = true;
+    setIsLoadingHistory(true);
+    fetchAttemptsHistory(quizId)
+      .then((data) => {
+        if (isMounted && data?.attempts && Array.isArray(data.attempts)) {
+          setAttemptsHistory(data.attempts);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingHistory(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [isHistoryDrawerOpen, quizId, fetchAttemptsHistory]);
+
+  // Countdown timer & auto-submit
   useEffect(() => {
     if (isSubmitted) return;
     const timer = setInterval(() => {
-      setTotalSecondsLeft(prev => {
+      setTotalSecondsLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleFinalSubmit();
+          handleFinalSubmit(true);
           return 0;
         }
         return prev - 1;
@@ -150,19 +254,32 @@ export default function QuizRoomPage() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const currentQ = useMemo(() => getQuestionData(currentQuestionIdx), [currentQuestionIdx]);
+  const currentQ = useMemo(() => {
+    if (serverQuestions.length > 0 && serverQuestions[currentQuestionIdx - 1]) {
+      const q = serverQuestions[currentQuestionIdx - 1];
+      const review = reviewDetailsMap[q.id];
+      return {
+        title: q.title,
+        code: q.code,
+        options: q.options,
+        correct: review?.correctAnswerKey || q.correct || 'A',
+        explanation: review?.explanation || q.explanation || 'Đáp án và phân tích được xác thực bởi hệ thống khảo thí BrainZone LMS.'
+      };
+    }
+    return getQuestionData(currentQuestionIdx);
+  }, [currentQuestionIdx, serverQuestions, reviewDetailsMap]);
 
   const answeredCount = Object.keys(userAnswers).length;
-  const unansweredCount = TOTAL_QUESTIONS - answeredCount;
+  const unansweredCount = Math.max(0, totalQuestions - answeredCount);
   const flaggedCount = flaggedQuestions.size;
 
   const handleSelectOption = (key) => {
     if (isReviewMode) return;
-    setUserAnswers(prev => ({ ...prev, [currentQuestionIdx]: key }));
+    setUserAnswers((prev) => ({ ...prev, [currentQuestionIdx]: key }));
   };
 
   const handleToggleFlag = () => {
-    setFlaggedQuestions(prev => {
+    setFlaggedQuestions((prev) => {
       const next = new Set(prev);
       if (next.has(currentQuestionIdx)) {
         next.delete(currentQuestionIdx);
@@ -173,61 +290,171 @@ export default function QuizRoomPage() {
     });
   };
 
-  const handleFinalSubmit = useCallback(async () => {
+  const handleFinalSubmit = useCallback(async (isAuto = false) => {
     setIsSubmitConfirmOpen(false);
     setIsSubmitted(true);
 
-    // Calculate score
-    let correctCount = 0;
-    for (let i = 1; i <= TOTAL_QUESTIONS; i++) {
-      const q = getQuestionData(i);
-      if (userAnswers[i] === q.correct) {
-        correctCount++;
+    const timeSpentSec = (quizMeta.durationMinutes * 60) - totalSecondsLeft;
+    const timeSpentFormatted = formatTimer(Math.max(1, timeSpentSec));
+
+    // Fallback local scoring
+    let localCorrect = 0;
+    for (let i = 1; i <= totalQuestions; i++) {
+      const q = serverQuestions.length > 0
+        ? (serverQuestions[i - 1] || {})
+        : getQuestionData(i);
+      if (userAnswers[i] && userAnswers[i] === q.correct) {
+        localCorrect++;
       }
     }
-
-    const accuracy = Math.round((correctCount / TOTAL_QUESTIONS) * 100);
-    const passed = accuracy >= 80;
-
-    setVerdictStats({
-      score: correctCount,
-      accuracy,
-      timeSpent: formatTimer(1500 - totalSecondsLeft),
-      passed
-    });
+    const localAccuracy = Math.round((localCorrect / totalQuestions) * 100);
+    const localPassed = localAccuracy >= Number(quizMeta.passingScorePercent || 80);
 
     try {
-      await submitQuiz('quiz-1', userAnswers);
-    } catch {
-      // offline safe
+      // Format answers for backend SubmitQuizRequest
+      let answersPayload = [];
+      if (serverQuestions.length > 0) {
+        answersPayload = serverQuestions.map((q, idx) => {
+          const selectedKey = userAnswers[idx + 1];
+          const matchedOpt = q.options?.find((o) => o.key === selectedKey);
+          return {
+            questionId: q.id,
+            selectedAnswerIds: matchedOpt?.answerId ? [matchedOpt.answerId] : []
+          };
+        });
+      } else {
+        answersPayload = Object.entries(userAnswers).map(([k, val]) => ({
+          questionId: String(k),
+          selectedAnswerIds: [String(val)]
+        }));
+      }
+
+      const attemptTargetId = activeAttemptId || quizId;
+      const res = isAuto
+        ? await autoSubmitQuiz(attemptTargetId, answersPayload)
+        : await submitQuiz(attemptTargetId, answersPayload, timeSpentSec);
+
+      if (res && (res.totalScore != null || res.score != null || res.scorePercent != null)) {
+        const scoreVal = res.totalScore ?? res.score ?? localCorrect;
+        const accuracyVal = res.scorePercent ?? localAccuracy;
+        const isPassedVal = res.passed ?? localPassed;
+
+        setVerdictStats({
+          score: scoreVal,
+          accuracy: accuracyVal,
+          timeSpent: timeSpentFormatted,
+          passed: isPassedVal
+        });
+
+        // Store review details if available
+        if (res.reviewDetails && Array.isArray(res.reviewDetails)) {
+          const revMap = {};
+          res.reviewDetails.forEach((rev) => {
+            const sq = serverQuestions.find((q) => q.id === rev.questionId);
+            let correctKey = 'A';
+            if (sq && rev.correctAnswerIds && rev.correctAnswerIds.length > 0) {
+              const matched = sq.options.find((o) => rev.correctAnswerIds.includes(o.answerId));
+              if (matched) correctKey = matched.key;
+            }
+            revMap[rev.questionId] = {
+              isCorrect: rev.isCorrect,
+              explanation: rev.explanation,
+              correctAnswerKey: correctKey,
+              correctAnswerIds: rev.correctAnswerIds
+            };
+          });
+          setReviewDetailsMap(revMap);
+        }
+      } else {
+        setVerdictStats({
+          score: localCorrect,
+          accuracy: localAccuracy,
+          timeSpent: timeSpentFormatted,
+          passed: localPassed
+        });
+      }
+    } catch (err) {
+      console.warn('[QuizRoom] submitQuiz fallback verdict:', err.message);
+      setVerdictStats({
+        score: localCorrect,
+        accuracy: localAccuracy,
+        timeSpent: timeSpentFormatted,
+        passed: localPassed
+      });
     }
 
     setIsVerdictModalOpen(true);
-  }, [userAnswers, totalSecondsLeft, submitQuiz]);
+  }, [
+    userAnswers,
+    totalSecondsLeft,
+    totalQuestions,
+    serverQuestions,
+    activeAttemptId,
+    quizId,
+    quizMeta,
+    submitQuiz,
+    autoSubmitQuiz
+  ]);
 
   const handleRetakeExam = () => {
     setUserAnswers({});
     setFlaggedQuestions(new Set());
-    setTotalSecondsLeft(25 * 60);
+    setTotalSecondsLeft(quizMeta.durationMinutes * 60 || 25 * 60);
     setIsSubmitted(false);
     setIsReviewMode(false);
     setIsVerdictModalOpen(false);
     setCurrentQuestionIdx(1);
+
+    // Re-trigger startQuiz for a fresh attempt
+    startQuiz(quizId).then((res) => {
+      if (res?.attemptId) {
+        setActiveAttemptId(res.attemptId);
+      }
+    });
+
     if (typeof window.showToast === 'function') {
       window.showToast('Bắt đầu làm lại', 'Đã khởi tạo đề thi mới cho lượt làm bài của bạn.', 'info');
+    }
+  };
+
+  const handleViewAttemptReview = async (attId) => {
+    setIsHistoryDrawerOpen(false);
+    setIsReviewMode(true);
+    try {
+      const detail = await fetchAttemptDetail(attId);
+      if (detail && detail.reviewDetails) {
+        const revMap = {};
+        detail.reviewDetails.forEach((rev) => {
+          const sq = serverQuestions.find((q) => q.id === rev.questionId);
+          let correctKey = 'A';
+          if (sq && rev.correctAnswerIds && rev.correctAnswerIds.length > 0) {
+            const matched = sq.options.find((o) => rev.correctAnswerIds.includes(o.answerId));
+            if (matched) correctKey = matched.key;
+          }
+          revMap[rev.questionId] = {
+            isCorrect: rev.isCorrect,
+            explanation: rev.explanation,
+            correctAnswerKey: correctKey,
+            correctAnswerIds: rev.correctAnswerIds
+          };
+        });
+        setReviewDetailsMap(revMap);
+      }
+    } catch (err) {
+      console.warn('[handleViewAttemptReview] fallback:', err.message);
     }
   };
 
   // Matrix Filtered Questions
   const matrixQuestions = useMemo(() => {
     const list = [];
-    for (let i = 1; i <= TOTAL_QUESTIONS; i++) {
+    for (let i = 1; i <= totalQuestions; i++) {
       if (matrixFilter === 'unanswered' && userAnswers[i]) continue;
       if (matrixFilter === 'flagged' && !flaggedQuestions.has(i)) continue;
       list.push(i);
     }
     return list;
-  }, [matrixFilter, userAnswers, flaggedQuestions]);
+  }, [matrixFilter, userAnswers, flaggedQuestions, totalQuestions]);
 
   return (
     <div className="quizroompage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
@@ -245,11 +472,11 @@ export default function QuizRoomPage() {
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
-                <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ 80%</span>
-                <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline">LƯỢT LÀM 2/3</span>
+                <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ {quizMeta.passingScorePercent}%</span>
+                <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline">LƯỢT LÀM {quizMeta.attemptsUsed}/{quizMeta.maxRetakes}</span>
               </div>
               <h1 className="text-xs sm:text-sm md:text-base font-extrabold text-[#0E1424] truncate tracking-tight">
-                Đánh Giá Cuối Khóa: Kiến Trúc Microservices Chịu Tải Cao
+                {quizMeta.title}
               </h1>
             </div>
           </div>
@@ -325,7 +552,7 @@ export default function QuizRoomPage() {
             <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-sm space-y-8">
               <div className="flex items-center justify-between gap-4 flex-wrap">
                 <span className="font-mono text-xs sm:text-sm font-bold text-[#E5382E] bg-[#FDECEB] px-3.5 py-1.5 rounded-xl border border-[#FBD8D6]">
-                  CÂU HỎI {String(currentQuestionIdx).padStart(2, '0')} / {TOTAL_QUESTIONS}
+                  CÂU HỎI {String(currentQuestionIdx).padStart(2, '0')} / {totalQuestions}
                 </span>
 
                 {!isReviewMode && (
@@ -418,8 +645,8 @@ export default function QuizRoomPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={currentQuestionIdx === TOTAL_QUESTIONS}
-                  onClick={() => setCurrentQuestionIdx(prev => Math.min(TOTAL_QUESTIONS, prev + 1))}
+                  disabled={currentQuestionIdx === totalQuestions}
+                  onClick={() => setCurrentQuestionIdx(prev => Math.min(totalQuestions, prev + 1))}
                   className="tactile-btn px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] disabled:opacity-40 text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Câu Kế Tiếp</span>
@@ -449,10 +676,10 @@ export default function QuizRoomPage() {
 
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-extrabold text-sm sm:text-base text-[#0E1424]">
-                  Ma Trận Câu Hỏi ({TOTAL_QUESTIONS} Câu)
+                  Ma Trận Câu Hỏi ({totalQuestions} Câu)
                 </h3>
                 <span className="font-mono text-[11px] sm:text-xs text-[#E5382E] font-bold px-2.5 py-1 bg-[#FDECEB] rounded-lg">
-                  {answeredCount} / {TOTAL_QUESTIONS} ĐÃ LÀM
+                  {answeredCount} / {totalQuestions} ĐÃ LÀM
                 </span>
               </div>
 
@@ -465,7 +692,7 @@ export default function QuizRoomPage() {
                     matrixFilter === 'all' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
                   }`}
                 >
-                  Tất cả ({TOTAL_QUESTIONS})
+                  Tất cả ({totalQuestions})
                 </button>
                 <button
                   type="button"
@@ -619,7 +846,7 @@ export default function QuizRoomPage() {
               <div>
                 <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">ĐIỂM SỐ</div>
                 <div className="text-xl sm:text-2xl font-black text-[#E5382E] mt-1.5">
-                  {verdictStats.score} / {TOTAL_QUESTIONS}
+                  {verdictStats.score} / {totalQuestions}
                 </div>
               </div>
               <div>
@@ -637,7 +864,7 @@ export default function QuizRoomPage() {
             </div>
 
             <div className="p-3.5 bg-amber-50/60 rounded-2xl border border-amber-200 text-xs text-amber-950 font-medium text-left leading-relaxed">
-              💡 <strong>Điểm số cao nhất được lưu:</strong> {verdictStats.score}/20 ({verdictStats.accuracy}%) • Số lượt làm lại còn lại: 1 lượt.
+              💡 <strong>Điểm số cao nhất được lưu:</strong> {verdictStats.score}/{totalQuestions} ({verdictStats.accuracy}%) • Số lượt làm lại còn lại: {quizMeta.remainingRetakes} lượt.
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
@@ -698,36 +925,79 @@ export default function QuizRoomPage() {
             </div>
 
             <div className="space-y-4">
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/20 p-5 sm:p-6 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="font-bold text-base text-[#0E1424]">Lần làm bài 02 (Điểm cao nhất • Đạt)</div>
-                  <span className="text-xs font-mono text-slate-500">18/09/2026 • 20:30</span>
+              {isLoadingHistory ? (
+                <div className="py-8 text-center text-xs text-[#6E6E7A] flex items-center justify-center gap-2">
+                  <span className="material-symbols-outlined animate-spin text-lg text-[#E5382E]">progress_activity</span>
+                  <span>Đang tải lịch sử các lần thi...</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <div className="font-mono text-2xl font-black text-emerald-700">18 / 20 (90%)</div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsHistoryDrawerOpen(false);
-                      setIsReviewMode(true);
-                    }}
-                    className="tactile-btn px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-xs cursor-pointer"
-                  >
-                    Xem Lời Giải
-                  </button>
-                </div>
-              </div>
+              ) : attemptsHistory.length > 0 ? (
+                attemptsHistory.map((att, idx) => {
+                  const isPassed = att.passed ?? (att.scorePercent >= (quizMeta.passingScorePercent || 80));
+                  return (
+                    <div
+                      key={att.attemptId || idx}
+                      className={`rounded-2xl border p-5 sm:p-6 space-y-3 ${
+                        isPassed ? 'border-emerald-200 bg-emerald-50/20' : 'border-[#ECECF1] bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="font-bold text-base text-[#0E1424]">
+                          Lần làm bài {String(att.attemptNumber || idx + 1).padStart(2, '0')}{' '}
+                          {isPassed ? '(Đạt yêu cầu)' : '(Chưa đạt)'}
+                        </div>
+                        <span className="text-xs font-mono text-slate-500">
+                          {att.submittedAt ? new Date(att.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div className={`font-mono text-2xl font-black ${isPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {att.totalScore ?? att.score ?? 0} / {att.maxScore ?? totalQuestions} ({att.scorePercent ?? 0}%)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleViewAttemptReview(att.attemptId)}
+                          className="tactile-btn px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs cursor-pointer"
+                        >
+                          Xem Lời Giải
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <>
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/20 p-5 sm:p-6 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="font-bold text-base text-[#0E1424]">Lần làm bài 02 (Điểm cao nhất • Đạt)</div>
+                      <span className="text-xs font-mono text-slate-500">18/09/2026 • 20:30</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="font-mono text-2xl font-black text-emerald-700">18 / 20 (90%)</div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsHistoryDrawerOpen(false);
+                          setIsReviewMode(true);
+                        }}
+                        className="tactile-btn px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-xs cursor-pointer"
+                      >
+                        Xem Lời Giải
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="font-bold text-base text-[#0E1424]">Lần làm bài 01 (Chưa đạt)</div>
-                  <span className="text-xs font-mono text-slate-500">14/09/2026 • 14:15</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="font-mono text-2xl font-black text-rose-600">13 / 20 (65%)</div>
-                  <span className="text-xs text-[#6E6E7A]">24 phút 10 giây</span>
-                </div>
-              </div>
+                  <div className="rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="font-bold text-base text-[#0E1424]">Lần làm bài 01 (Chưa đạt)</div>
+                      <span className="text-xs font-mono text-slate-500">14/09/2026 • 14:15</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="font-mono text-2xl font-black text-rose-600">13 / 20 (65%)</div>
+                      <span className="text-xs text-[#6E6E7A]">24 phút 10 giây</span>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex justify-end pt-4 border-t border-[#ECECF1]">

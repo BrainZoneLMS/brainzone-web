@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { MOCK_STUDENT_ATTEMPTS } from '../instructorMockData';
+import assessmentService from '../../../api/assessment-service';
 
 export default function QuizScoreModal({
   isOpen,
@@ -7,14 +8,47 @@ export default function QuizScoreModal({
   setIsQuizScoreModalOpen = onClose,
   selectedQuizDetail
 }) {
+  const [analytics, setAnalytics] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !selectedQuizDetail?.id) return;
+    let isMounted = true;
+    setLoading(true);
+
+    assessmentService.getQuizAnalytics(selectedQuizDetail.id)
+      .then((res) => {
+        const data = res?.data || res;
+        if (isMounted && data) {
+          setAnalytics(data);
+        }
+      })
+      .catch((err) => {
+        console.warn('[QuizScoreModal] getQuizAnalytics fallback sang mock data:', err.message);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, selectedQuizDetail]);
+
   if (!isOpen) return null;
+
+  const averageScore = analytics?.averageScore ?? 87.0;
+  const passRate = analytics?.passRatePercent ?? 80.0;
+  const totalAttempts = analytics?.totalAttempts ?? 5;
+  const hardestQuestions = analytics?.hardestQuestions || [];
+
   return (
         <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
           <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#101828]">Chi Tiết Kết Quả Thi Của Học Viên</h3>
-                <p className="text-xs text-[#667085] mt-0.5">{selectedQuizDetail.title}</p>
+                <p className="text-xs text-[#667085] mt-0.5">{selectedQuizDetail?.title || 'Báo cáo khảo thí'}</p>
               </div>
               <button
                 type="button"
@@ -27,18 +61,43 @@ export default function QuizScoreModal({
 
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
-                <div className="text-lg font-bold font-mono text-[#101828]">87.0</div>
+                <div className="text-lg font-bold font-mono text-[#101828]">
+                  {Number(averageScore).toFixed(1)}
+                </div>
                 <div className="text-[11px] text-[#667085]">Điểm trung bình</div>
               </div>
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                <div className="text-lg font-bold font-mono text-emerald-800">80.0%</div>
+                <div className="text-lg font-bold font-mono text-emerald-800">
+                  {Number(passRate).toFixed(1)}%
+                </div>
                 <div className="text-[11px] text-emerald-700">Tỷ lệ đạt chuẩn</div>
               </div>
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                <div className="text-lg font-bold font-mono text-blue-800">5</div>
+                <div className="text-lg font-bold font-mono text-blue-800">
+                  {totalAttempts}
+                </div>
                 <div className="text-[11px] text-blue-700">Lượt thi gần nhất</div>
               </div>
             </div>
+
+            {hardestQuestions.length > 0 && (
+              <div className="space-y-2 p-3 bg-rose-50/50 rounded-2xl border border-rose-200">
+                <div className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-sm">warning</span>
+                  <span>Phân tích câu hỏi khó (tỷ lệ làm sai cao):</span>
+                </div>
+                <div className="space-y-1.5 text-xs text-rose-950">
+                  {hardestQuestions.slice(0, 3).map((hq, idx) => (
+                    <div key={hq.questionId || idx} className="flex items-center justify-between">
+                      <span className="truncate max-w-[340px]">{hq.questionText}</span>
+                      <span className="font-mono font-bold text-rose-700 shrink-0">
+                        {hq.wrongRatePercent ?? 0}% sai
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="text-xs font-bold text-[#344054]">Danh sách bài thi vừa nộp:</div>

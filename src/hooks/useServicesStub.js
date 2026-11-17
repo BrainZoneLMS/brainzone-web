@@ -239,7 +239,7 @@ export function useAssessment() {
     setLoading(true);
     setError(null);
     try {
-      const res = await assessmentService.getQuizById(quizId);
+      const res = await assessmentService.getQuizOverview(quizId);
       const data = res?.data || res;
       if (data) setQuiz(data);
       return data;
@@ -252,15 +252,47 @@ export function useAssessment() {
     }
   }, [quiz]);
 
-  const submitQuiz = useCallback(async (quizId, answers) => {
+  const startQuiz = useCallback(async (quizId) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await assessmentService.startQuiz(quizId);
+      return res?.data || res;
+    } catch (err) {
+      console.warn(`[AssessmentService] startQuiz(${quizId}) fallback sang local state:`, err.message);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const submitQuiz = useCallback(async (attemptIdOrQuizId, answers, timeSpentSeconds) => {
     setLoading(true);
     try {
-      return await assessmentService.submitQuizAttempt(quizId, { answers });
+      let formattedAnswers = [];
+      if (Array.isArray(answers)) {
+        formattedAnswers = answers;
+      } else if (answers && typeof answers === 'object') {
+        formattedAnswers = Object.entries(answers).map(([qId, val]) => ({
+          questionId: String(qId),
+          selectedAnswerIds: Array.isArray(val) ? val : [String(val)]
+        }));
+      }
+
+      const res = await assessmentService.submitQuizAttempt(attemptIdOrQuizId, {
+        answers: formattedAnswers,
+        timeSpentSeconds
+      });
+      return res?.data || res;
     } catch (err) {
-      console.warn(`[AssessmentService] submitQuiz(${quizId}) fallback mô phỏng chấm điểm:`, err.message);
+      console.warn(`[AssessmentService] submitQuiz(${attemptIdOrQuizId}) fallback mô phỏng chấm điểm:`, err.message);
       return {
         attemptId: `att-${Date.now()}`,
-        score: 90,
+        score: 18,
+        totalScore: 18,
+        maxScore: 20,
+        scorePercent: 90,
+        passingScorePercent: 80,
         passed: true,
         correctCount: 18,
         totalQuestions: 20,
@@ -268,6 +300,44 @@ export function useAssessment() {
       };
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const autoSubmitQuiz = useCallback(async (attemptId, answers) => {
+    try {
+      let formattedAnswers = [];
+      if (Array.isArray(answers)) {
+        formattedAnswers = answers;
+      } else if (answers && typeof answers === 'object') {
+        formattedAnswers = Object.entries(answers).map(([qId, val]) => ({
+          questionId: String(qId),
+          selectedAnswerIds: Array.isArray(val) ? val : [String(val)]
+        }));
+      }
+      return await assessmentService.autoSubmitQuiz(attemptId, { answers: formattedAnswers });
+    } catch (err) {
+      console.warn(`[AssessmentService] autoSubmitQuiz(${attemptId}) fallback:`, err.message);
+      return null;
+    }
+  }, []);
+
+  const fetchAttemptsHistory = useCallback(async (quizId, params = {}) => {
+    try {
+      const res = await assessmentService.getQuizAttemptsHistory(quizId, params);
+      return res?.data || res;
+    } catch (err) {
+      console.warn(`[AssessmentService] fetchAttemptsHistory(${quizId}) fallback:`, err.message);
+      return null;
+    }
+  }, []);
+
+  const fetchAttemptDetail = useCallback(async (attemptId) => {
+    try {
+      const res = await assessmentService.getAttemptDetail(attemptId);
+      return res?.data || res;
+    } catch (err) {
+      console.warn(`[AssessmentService] fetchAttemptDetail(${attemptId}) fallback:`, err.message);
+      return null;
     }
   }, []);
 
@@ -300,7 +370,11 @@ export function useAssessment() {
     loading,
     error,
     fetchQuiz,
+    startQuiz,
     submitQuiz,
+    autoSubmitQuiz,
+    fetchAttemptsHistory,
+    fetchAttemptDetail,
     verifyCertificate
   };
 }

@@ -64,6 +64,26 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false
         },
+        '/api/v1/instructor/question-banks': {
+          target: assessmentServiceUrl,
+          changeOrigin: true,
+          secure: false
+        },
+        '/api/v1/instructor/questions': {
+          target: assessmentServiceUrl,
+          changeOrigin: true,
+          secure: false
+        },
+        '/api/v1/instructor/quizzes': {
+          target: assessmentServiceUrl,
+          changeOrigin: true,
+          secure: false
+        },
+        '/internal/quizzes': {
+          target: assessmentServiceUrl,
+          changeOrigin: true,
+          secure: false
+        },
         '/api/v1/certificates': {
           target: assessmentServiceUrl,
           changeOrigin: true,
