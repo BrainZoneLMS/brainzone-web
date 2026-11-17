@@ -50,38 +50,24 @@ export default function Header({ activeNav }) {
   }, [isHomePage]);
 
   const handleNavClick = (target, e) => {
-    if (isHomePage) {
-      if (target === 'home') {
-        e?.preventDefault();
-        window.location.hash = '#trang-chu';
-        const vHome = document.getElementById('view-home');
-        const vCourses = document.getElementById('view-courses');
-        if (vHome) vHome.classList.add('on');
-        if (vCourses) vCourses.classList.remove('on');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setCurrentActive('home');
-      } else if (target === 'courses') {
-        e?.preventDefault();
-        window.location.hash = '#khoa-hoc';
-        const vHome = document.getElementById('view-home');
-        const vCourses = document.getElementById('view-courses');
-        if (vHome) vHome.classList.remove('on');
-        if (vCourses) vCourses.classList.add('on');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setCurrentActive('courses');
-      } else if (target === 'contact') {
-        e?.preventDefault();
-        window.location.hash = '#lien-he';
-        const contactEl = document.getElementById('lien-he');
-        if (contactEl) {
-          contactEl.scrollIntoView({ behavior: 'smooth' });
-        }
-        setCurrentActive('contact');
+    e?.preventDefault();
+    if (target === 'home') {
+      setCurrentActive('home');
+      navigate('/#trang-chu');
+      window.location.hash = '#trang-chu';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (target === 'courses') {
+      setCurrentActive('courses');
+      navigate('/#khoa-hoc');
+      window.location.hash = '#khoa-hoc';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (target === 'contact') {
+      setCurrentActive('contact');
+      navigate('/#lien-he');
+      window.location.hash = '#lien-he';
+      if (isHomePage) {
+        document.getElementById('lien-he')?.scrollIntoView({ behavior: 'smooth' });
       }
-    } else {
-      if (target === 'home') navigate('/#trang-chu');
-      if (target === 'courses') navigate('/#khoa-hoc');
-      if (target === 'contact') navigate('/#lien-he');
     }
   };
 

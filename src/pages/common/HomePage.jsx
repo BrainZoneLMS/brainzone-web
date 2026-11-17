@@ -526,7 +526,7 @@ export default function HomePage() {
   return (
     <div className="homepage-wrapper min-h-screen flex flex-col bg-white">
       {/* Global Navigation Header */}
-      <Header activeNav="home" />
+      <Header activeNav={location.hash === '#lien-he' ? 'contact' : activeView} />
 
       <main className="flex-1">
         {/* ================================================= */}
@@ -914,7 +914,7 @@ export default function HomePage() {
                 <div className="relative text-center mb-10">
                   <AnimatedTitle
                     lines={['Đội ngũ chuyên gia', 'thực chiến hàng đầu']}
-                    sparkles="none"
+                    sparkles="both"
                   />
                   <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
                     Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
