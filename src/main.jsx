@@ -37,6 +37,17 @@ window.courseService = courseService;
 window.assessmentService = assessmentService;
 window.communityService = communityService;
 
+// Fallback showToast dispatching lms:toast event
+if (typeof window !== 'undefined' && !window.showToast) {
+  window.showToast = (title, message, type = 'info') => {
+    window.dispatchEvent(
+      new CustomEvent('lms:toast', {
+        detail: { title, message, type, id: Date.now() + Math.random() }
+      })
+    );
+  };
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <BrowserRouter>
     <AuthProvider>
