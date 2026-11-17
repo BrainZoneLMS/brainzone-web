@@ -86,7 +86,7 @@ export default function CurriculumItem({
       onClick={handleClick}
       className={`p-3.5 sm:p-4 flex items-center justify-between gap-3 text-xs sm:text-sm transition-colors cursor-pointer select-none ${
         isActive
-          ? 'bg-[#FDECEB] text-[#E5382E] font-bold border-l-4 border-[#E5382E]'
+          ? 'bg-[#FDECEB] text-[#E5382E] font-bold ring-1 ring-inset ring-[#E5382E]/20 rounded-lg'
           : locked
           ? 'hover:bg-[#F8FAFC] text-[#6E6E7A]'
           : 'hover:bg-[#F8FAFC] text-[#17171C]'

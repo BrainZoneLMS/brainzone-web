@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/learn-player.css';
 import { useAuth, useCourses, useCommunity } from '../../hooks';
@@ -6,684 +6,1073 @@ import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import { getRoleRedirectPath, SYSTEM_ROLES } from '../../utils/roleRouting';
 
+const INITIAL_QA_THREADS = [
+  {
+    id: 'qa-pinned',
+    isPinned: true,
+    author: 'TS. Nguyễn Hoàng Nam',
+    authorRole: 'Chủ nhiệm bộ môn & Giảng viên',
+    avatarBg: 'bg-[#E5382E]',
+    avatarText: 'HN',
+    time: '3 ngày trước',
+    title: 'Lưu ý cốt lõi khi thiết kế giao tiếp Event-Driven trong Microservices',
+    body: 'Khi chuyển đổi từ Monolith sang Microservices, tuyệt đối không dùng HTTP/REST đồng bộ cho chuỗi nghiệp vụ dài (Chained Calls) để tránh rủi ro Cascading Failure. Hãy ưu tiên Publish/Subscribe qua Apache Kafka kết hợp Transactional Outbox Pattern!',
+    timestamp: '03:40',
+    status: 'resolved',
+    isMine: false,
+    replies: [
+      {
+        id: 'rep-1',
+        author: 'Lê Quốc Bảo (Bạn)',
+        role: 'Học viên',
+        time: '2 ngày trước',
+        body: 'Thầy cho em hỏi khi một Microservice cần query dữ liệu kết hợp từ nhiều service khác thì nên áp dụng API Gateway Aggregation hay dựng mô hình CQRS Read Model ạ?'
+      },
+      {
+        id: 'rep-2',
+        author: 'TS. Nguyễn Hoàng Nam',
+        role: 'Giảng viên',
+        time: '1 ngày trước',
+        body: 'Với các màn hình Dashboard phức tạp hoặc truy vấn tần suất cao, CQRS + Kafka Consumer cập nhật View DB chuyên biệt là giải pháp tối ưu nhất để giảm tải cho các core service em nhé!'
+      }
+    ]
+  },
+  {
+    id: 'qa-1',
+    isPinned: false,
+    author: 'Lê Quốc Bảo (Bạn)',
+    authorRole: 'Học viên',
+    avatarBg: 'bg-emerald-600',
+    avatarText: 'LB',
+    time: '2 giờ trước',
+    title: 'Nếu một Microservice bị sập thì làm sao đảm bảo không ảnh hưởng toàn hệ thống?',
+    body: 'Trong kiến trúc Microservices phân tán, làm sao để cô lập sự cố (Fault Isolation) khi một downstream service bị timeout hoặc crash kéo dài?',
+    timestamp: '07:12',
+    status: 'resolved',
+    isMine: true,
+    replies: [
+      {
+        id: 'rep-3',
+        author: 'TS. Nguyễn Hoàng Nam',
+        role: 'Giảng viên',
+        time: '1 giờ trước',
+        body: 'Cần cấu hình Circuit Breaker (Resilience4j) với Fallback method, kết hợp Rate Limiting và Bulkhead Pattern tại API Gateway để ngắt mạch ngay khi tỷ lệ lỗi vượt ngưỡng cho phép!'
+      }
+    ]
+  },
+  {
+    id: 'qa-2',
+    isPinned: false,
+    author: 'Trần Minh Đức',
+    authorRole: 'Học viên',
+    avatarBg: 'bg-blue-600',
+    avatarText: 'MD',
+    time: '5 giờ trước',
+    title: 'Khi nào nên dùng gRPC thay thế hoàn toàn RESTful API trong Microservices?',
+    body: 'gRPC hiệu năng cao nhờ HTTP/2 và Protobuf, vậy có nên chuyển toàn bộ inter-service communication sang gRPC thay cho REST không ạ?',
+    timestamp: '14:20',
+    status: 'unresolved',
+    isMine: false,
+    replies: []
+  }
+];
+
+const INITIAL_NOTES = [
+  { id: 'n-1', time: '04:15', seconds: 255, text: 'Saga Orchestration: Bắt buộc cung cấp Compensating Transaction khi có bước thất bại.' },
+  { id: 'n-2', time: '07:12', seconds: 432, text: 'Debezium CDC: Bắt buộc kích hoạt cờ logical decoding pgoutput trên PostgreSQL.' }
+];
+
 export default function LearnPlayerPage() {
   const navigate = useNavigate();
-  const { isAuthenticated, roles } = useAuth();
+  const { isAuthenticated, roles, user } = useAuth();
   const backHomePath = isAuthenticated ? getRoleRedirectPath(roles) : '/';
 
-  // Hook tích hợp Course Service (bài giảng VOD) và Community Service (hỏi đáp Q&A)
-  const { fetchCourses } = useCourses();
-  const { discussions, fetchDiscussions } = useCommunity();
-  // TODO: Gọi courseService.getLessonVideo(lessonId) và communityService.getDiscussions(lessonId) khi API sẵn sàng
+  // Video & Playback State
+  const [lessonMode, setLessonMode] = useState('video'); // 'video' | 'reading'
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(432); // 07:12
+  const duration = 1725; // 28:45
+  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [showResumeBanner, setShowResumeBanner] = useState(true);
+  const [videoError, setVideoError] = useState(false);
 
+  // Lesson & Curriculum State
+  const [currentLesson, setCurrentLesson] = useState({
+    id: 'les-3-2',
+    title: 'Bài 3.2: Kiến Trúc Microservices Phân Tán Chịu Tải Cao',
+    type: 'video',
+    duration: '28:45'
+  });
+  const [isSequentialMode, setIsSequentialMode] = useState(true);
+  const [isLesson33Unlocked, setIsLesson33Unlocked] = useState(false);
+
+  // Auto-next & Scenario Simulation State
+  const [autoNextCountdown, setAutoNextCountdown] = useState(null);
+  const [streamConflictModal, setStreamConflictModal] = useState(false);
+  const [courseCompleteModal, setCourseCompleteModal] = useState(false);
+  const [lockedLessonModal, setLockedLessonModal] = useState({ isOpen: false, title: '' });
+
+  // Interactive Tabs State
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments'
+
+  // Notes State
+  const [notes, setNotes] = useState(INITIAL_NOTES);
+  const [newNoteInput, setNewNoteInput] = useState('');
+
+  // QA Forum State
+  const [qaThreads, setQaThreads] = useState(INITIAL_QA_THREADS);
+  const [qaFilter, setQaFilter] = useState('all'); // 'all' | 'mine' | 'resolved' | 'unresolved'
+  const [newQuestionForm, setNewQuestionForm] = useState({ title: '', body: '', timestamp: '07:12' });
+  const [activeReplyId, setActiveReplyId] = useState(null);
+  const [replyInput, setReplyInput] = useState('');
+
+  // Format seconds to mm:ss
+  const formatTime = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  // Video Scrubber
+  const handleScrubberClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const pct = Math.max(0, Math.min(1, clickX / rect.width));
+    setCurrentTime(Math.floor(pct * duration));
+  };
+
+  const handleTogglePlay = () => {
+    setIsPlaying(prev => !prev);
+  };
+
+  const handleChangeSpeed = () => {
+    const speeds = [1.0, 1.25, 1.5, 2.0];
+    const nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.length;
+    setPlaybackSpeed(speeds[nextIdx]);
+  };
+
+  // Auto next countdown effect
   useEffect(() => {
-    const scriptEl = document.createElement('script');
-    scriptEl.src = '/scripts/LearnPlayerPage.js';
-    document.body.appendChild(scriptEl);
-    return () => {
-      scriptEl.remove();
+    if (autoNextCountdown === null) return;
+    if (autoNextCountdown <= 0) {
+      setAutoNextCountdown(null);
+      setCurrentLesson({
+        id: 'les-3-3',
+        title: 'Bài 3.3: Event-Driven Microservices với Kafka',
+        type: 'video',
+        duration: '32:10'
+      });
+      setIsLesson33Unlocked(true);
+      setCurrentTime(0);
+      setIsPlaying(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setAutoNextCountdown(prev => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [autoNextCountdown]);
+
+  // Handle note addition
+  const handleAddNote = (textToAdd) => {
+    const noteText = textToAdd || newNoteInput || `Ghi chú tại mốc ${formatTime(currentTime)}`;
+    const newNote = {
+      id: `n-${Date.now()}`,
+      time: formatTime(currentTime),
+      seconds: currentTime,
+      text: noteText
     };
-  }, []);
+    setNotes(prev => [newNote, ...prev]);
+    setNewNoteInput('');
+    if (typeof window.showToast === 'function') {
+      window.showToast('Ghi chú thành công', `Đã lưu ghi chú tại mốc ${formatTime(currentTime)}`, 'success');
+    }
+  };
+
+  // Handle QA Submit
+  const handleAskQuestion = (e) => {
+    e.preventDefault();
+    if (!newQuestionForm.title.trim() || !newQuestionForm.body.trim()) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Thiếu thông tin', 'Vui lòng nhập đầy đủ tiêu đề và nội dung câu hỏi.', 'warning');
+      }
+      return;
+    }
+    const newThread = {
+      id: `qa-${Date.now()}`,
+      isPinned: false,
+      author: user?.fullName || 'Lê Quốc Bảo (Bạn)',
+      authorRole: 'Học viên',
+      avatarBg: 'bg-[#E5382E]',
+      avatarText: 'LB',
+      time: 'Vừa xong',
+      title: newQuestionForm.title,
+      body: newQuestionForm.body,
+      timestamp: newQuestionForm.timestamp || formatTime(currentTime),
+      status: 'unresolved',
+      isMine: true,
+      replies: []
+    };
+    setQaThreads(prev => [newThread, ...prev]);
+    setNewQuestionForm({ title: '', body: '', timestamp: formatTime(currentTime) });
+    if (typeof window.showToast === 'function') {
+      window.showToast('Đã đăng thảo luận', 'Câu hỏi của bạn đã được gửi lên diễn đàn bài giảng.', 'success');
+    }
+  };
+
+  const handleReplySubmit = (threadId) => {
+    if (!replyInput.trim()) return;
+    const newRep = {
+      id: `rep-${Date.now()}`,
+      author: user?.fullName || 'Lê Quốc Bảo (Bạn)',
+      role: 'Học viên',
+      time: 'Vừa xong',
+      body: replyInput
+    };
+    setQaThreads(prev => prev.map(t => t.id === threadId ? {
+      ...t,
+      replies: [...t.replies, newRep]
+    } : t));
+    setReplyInput('');
+    setActiveReplyId(null);
+  };
+
+  const handleDeleteQa = (id) => {
+    setQaThreads(prev => prev.filter(t => t.id !== id));
+    if (typeof window.showToast === 'function') {
+      window.showToast('Đã xóa', 'Thảo luận đã được gỡ bỏ.', 'info');
+    }
+  };
+
+  // Filter QA threads
+  const filteredQa = useMemo(() => {
+    return qaThreads.filter(t => {
+      if (qaFilter === 'mine') return t.isMine;
+      if (qaFilter === 'resolved') return t.status === 'resolved';
+      if (qaFilter === 'unresolved') return t.status === 'unresolved';
+      return true;
+    });
+  }, [qaThreads, qaFilter]);
+
+  const handleLessonClick = (title, type, isLocked) => {
+    if (isLocked) {
+      setLockedLessonModal({ isOpen: true, title });
+      return;
+    }
+    setCurrentLesson({ id: `les-${Date.now()}`, title, type, duration: '20:00' });
+    setLessonMode(type);
+    setCurrentTime(0);
+    setIsPlaying(type === 'video');
+  };
 
   return (
-    <div className="learnplayerpage-wrapper">
-
-
-  
-{/* ================= TOP PLAYER NAVIGATION HEADER ================= */}
-
-  
-<header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-sm text-[#17171C]">
-    <div className="wrap h-20 flex items-center justify-between gap-4">
-      
-      {/* Back to Course / Dashboard */}
-      <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-        <Link to="/course-detail" className="tactile-btn w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0" title="Trở lại trang khóa học">
-          <span className="material-symbols-outlined text-2xl text-[#17171C]">arrow_back</span>
-        </Link>
-        <div className="min-w-0">
-          <div className="text-xs sm:text-sm text-[#6E6E7A] uppercase font-mono font-medium tracking-wider truncate">
-            Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
-          </div>
-          <div className="text-sm sm:text-base lg:text-lg font-extrabold text-[#0E1424] truncate flex items-center gap-2.5 mt-0.5">
-            <span id="headerLessonTitle">Bài 3.2: Kiến Trúc Microservices Phân Tán Chịu Tải Cao</span>
-            <span className="badge badge-red font-mono text-[10px] sm:text-xs px-2.5 py-0.5 shrink-0" id="headerLessonTypeBadge">VIDEO VOD</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Center / Right Telemetry: Progress, Notification Bell & Role Switcher */}
-      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-        {/* Progress Indicator */}
-        <div className="hidden md:flex items-center gap-3 text-xs sm:text-sm font-mono">
-          <span className="text-[#6E6E7A]">Tiến độ khóa học:</span>
-          <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
-            <div className="h-full bg-[#E5382E] rounded-full transition-all duration-500" id="headerProgressBar" style={{"width":"65%"}}></div>
-          </div>
-          <span className="text-[#E5382E] font-bold text-sm sm:text-base" id="headerProgressPercent">65%</span>
-        </div>
-
-        {/* Notification Bell (UC-COM-06 / Notification Service) */}
-        <NotificationCenter
-          variant="default"
-          buttonClassName="tactile-btn relative w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
-          iconClassName="text-2xl text-[#6E6E7A]"
-          badgeSizeClassName="min-w-[20px] h-[20px] text-[11px]"
-        />
-
-        {/* Role Switcher */}
-        <RoleSwitcher
-          currentRole={SYSTEM_ROLES.STUDENT}
-          buttonLabel="Học viên"
-          buttonClassName="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
-        />
-
-        <Link to={backHomePath} className="tactile-btn px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md transition-all">
-          Rời Studio
-        </Link>
-      </div>
-    </div>
-  </header>
-
-
-  
-{/* ================= SCENARIO SIMULATOR TOOLBAR (UC-STU-02..05 & 10) ================= */}
-
-  
-<div className="bg-[#F6F8FB] border-b border-[#ECECF1] py-3.5 sm:py-4 text-sm text-[#6E6E7A]">
-    <div className="wrap flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-      <div className="flex items-center gap-2.5">
-        <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E]">tune</span>
-        <span className="font-bold text-[#0E1424] text-sm sm:text-base">Kiểm thử kịch bản học tập:</span>
-      </div>
-
-      <div className="flex items-center gap-2.5 text-xs sm:text-sm flex-wrap">
-        {/* Switch Video vs Reading Mode (UC-STU-02) */}
-        <button id="btnSwitchLessonMode" onClick={(e) => { try { (new Function('event', 'e', "toggleLessonMode()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors text-xs sm:text-sm shadow-2xs">
-          <span className="material-symbols-outlined text-base text-[#6E6E7A]" id="lessonModeIcon">article</span>
-          <span id="lessonModeText">Chuyển sang Bài Đọc (Reading)</span>
-        </button>
-
-        {/* Toggle Sequential vs Flexible Lock Mode (UC-STU-04) */}
-        <button id="btnToggleSequential" onClick={(e) => { try { (new Function('event', 'e', "toggleCurriculumLockMode()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors text-xs sm:text-sm shadow-2xs">
-          <span className="material-symbols-outlined text-base text-[#6E6E7A]">lock</span>
-          <span id="lockModeText">Chế độ: Học Tuần Tự (Sequential)</span>
-        </button>
-
-        <span className="text-slate-300 hidden sm:inline">|</span>
-
-        {/* Trigger 90% video completed & auto-next 5s (UC-STU-02 Luồng 6, 7 & TH4) */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "simulateReach90Percent()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors text-xs sm:text-sm" title="Mô phỏng đạt 90% thời lượng xem">
-          <span className="material-symbols-outlined text-lg">check_circle</span>
-          <span>Đạt ≥ 90% (Auto-next 5s)</span>
-        </button>
-
-        {/* Trigger 2-device conflict (UC-STU-03 TH3) */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "triggerStreamConflict()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors text-xs sm:text-sm" title="Mô phỏng tài khoản phát trên thiết bị khác">
-          <span className="material-symbols-outlined text-lg">devices</span>
-          <span>Phát 2 thiết bị</span>
-        </button>
-
-        {/* Trigger 100% Course Completed (UC-STU-10) */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "triggerCourseCompleted()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors text-xs sm:text-sm" title="Mô phỏng hoàn thành 100% khóa học và nhận bằng">
-          <span className="material-symbols-outlined text-lg">workspace_premium</span>
-          <span>Hoàn Thành 100%</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= RESUME PLAYBACK BANNER (UC-STU-02 & UC-STU-03 Luồng chính bước 3) ================= */}
-
-  
-<div id="resumePlaybackBanner" className="bg-blue-50 text-blue-950 border-b border-blue-200 py-3.5 sm:py-4 text-sm sm:text-base transition-all">
-    <div className="wrap flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-      <div className="flex items-center gap-3">
-        <span className="material-symbols-outlined text-xl sm:text-2xl text-blue-600">history</span>
-        <span className="font-medium text-blue-900">Hệ thống đồng bộ: Bạn đã xem đến mốc <strong className="font-mono text-[#E5382E] font-bold text-base sm:text-lg">07:12</strong> trong lần học gần nhất.</span>
-      </div>
-      <div className="flex items-center gap-3 shrink-0">
-        <button onClick={(e) => { try { (new Function('event', 'e', "seekTo(432); dismissResumeBanner()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-sm hover:bg-[#CC2E25] cursor-pointer shadow-sm">
-          ▶ Tiếp tục từ 07:12
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "seekTo(0); dismissResumeBanner()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-blue-900 text-sm font-semibold cursor-pointer transition-colors border border-blue-200">
-          Xem lại từ đầu
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= PLAYER MAIN WORKSPACE ================= */}
-
-  
-<main className="flex-1 wrap py-8 lg:py-10 flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
-    
-    {/* Left Area: Player Canvas & Interactive Tabs (8 Cols) */}
-    <div className="w-full lg:w-8/12 xl:w-8/12 space-y-7 min-w-0">
-      
-      {/* VIEWPORT CONTAINER: VIDEO VOD OR READING GUIDE */}
-      <div id="playerViewportArea" className="w-full">
-        {/* MODE A: VIDEO PLAYER VIEWPORT CONTAINER (UC-STU-02 & UC-STU-03) */}
-        <div id="videoViewportContainer" className="relative aspect-video rounded-2xl lg:rounded-3xl overflow-hidden bg-[#0A0E17] shadow-2xl border border-slate-800 group">
-          
-          {/* Backdrop Image Poster for Microservices Architecture */}
-          <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png" alt="Kiến Trúc Microservices Chịu Tải Cao" className="absolute inset-0 w-full h-full object-cover opacity-35 filter brightness-75 group-hover:scale-105 transition-transform duration-700 select-none pointer-events-none" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0E17] via-[#0A0E17]/60 to-transparent"></div>
-
-          {/* Video Stream Canvas Simulator */}
-          <div className="absolute inset-0 flex items-center justify-center p-6 text-center select-none">
-            <div className="space-y-4">
-              <div onClick={(e) => { try { (new Function('event', 'e', "togglePlay()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-24 h-24 rounded-3xl bg-white/15 hover:bg-[#E5382E] text-white flex items-center justify-center mx-auto border-2 border-white/25 shadow-2xl backdrop-blur-md cursor-pointer transition-all transform hover:scale-110">
-                <span className="material-symbols-outlined text-5xl" style={{"fontVariationSettings":"'FILL' 1"}}>play_arrow</span>
+    <div className="learnplayerpage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
+      {/* Top Navigation Header */}
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-sm text-[#17171C]">
+        <div className="wrap h-20 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+            <Link
+              to="/course-detail"
+              className="tactile-btn w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              title="Trở lại trang khóa học"
+            >
+              <span className="material-symbols-outlined text-2xl text-[#17171C]">arrow_back</span>
+            </Link>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm text-[#6E6E7A] uppercase font-mono font-medium tracking-wider truncate">
+                Thiết Kế Kiến Trúc Microservices Chịu Tải Cao
               </div>
-              <div className="text-white text-lg sm:text-xl lg:text-2xl font-black font-mono tracking-wider drop-shadow-md">
-                MICROSERVICES CORE ARCHITECTURE • 1080p 60FPS
-              </div>
-              <div className="text-xs sm:text-sm text-slate-300 font-mono flex items-center justify-center gap-3">
-                <span className="badge badge-red font-mono font-bold text-xs px-2.5 py-1">HLS STREAM</span>
-                <span>Phiên mã hóa: HLS_4500K_ENC_AES128 • Buffer: 12.4s</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Video Error State Overlay (UC-STU-02 TH6) */}
-          <div id="videoErrorOverlay" className="hidden absolute inset-0 bg-black/90 flex items-center justify-center p-6 text-center z-20">
-            <div className="space-y-4 max-w-md">
-              <span className="material-symbols-outlined text-5xl text-rose-500">wifi_off</span>
-              <div className="text-white font-bold text-lg sm:text-xl">Sự cố đường truyền video (Timeout)</div>
-              <p className="text-sm text-slate-300 leading-relaxed">Trình phát không thể kết nối tới máy chủ phân phối nội dung video. Vui lòng thử tải lại.</p>
-              <button onClick={(e) => { try { (new Function('event', 'e', "retryVideoLoad()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-6 py-3 rounded-xl bg-[#E5382E] text-white font-bold text-sm shadow-md cursor-pointer">
-                Tải Lại Video Ngay
-              </button>
-            </div>
-          </div>
-
-          {/* Video Controls Bar */}
-          <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-5 sm:p-7 space-y-3.5 z-10">
-            {/* Scrubber Track */}
-            <div className="relative w-full h-2.5 hover:h-3.5 bg-white/30 rounded-full cursor-pointer overflow-hidden group/bar transition-all" onClick={(e) => { try { (new Function('event', 'e', "seekVideo(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }}>
-              <div id="videoProgress" className="h-full bg-[#E5382E] rounded-full transition-all duration-200" style={{"width":"25%"}}></div>
-            </div>
-
-            {/* Action HUD */}
-            <div className="flex items-center justify-between text-white text-sm sm:text-base">
-              <div className="flex items-center gap-3.5 sm:gap-5">
-                <button onClick={(e) => { try { (new Function('event', 'e', "togglePlay()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1 hover:text-[#E5382E] transition-colors cursor-pointer" title="Phát / Dừng">
-                  <span id="playIcon" className="material-symbols-outlined text-3xl sm:text-4xl">pause</span>
-                </button>
-                <div className="font-mono text-xs sm:text-sm text-slate-300">
-                  <span id="currentTime" className="text-white font-bold text-sm sm:text-base">07:12</span> / 28:45
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 sm:gap-4">
-                <button onClick={(e) => { try { (new Function('event', 'e', "changeSpeed()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="font-mono px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer transition-colors">
-                  <span id="speedLabel">1.0x</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "addTimestampNote()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-4 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors">
-                  <span className="material-symbols-outlined text-base">bookmark_add</span>
-                  <span id="bookmarkHudLabel">Ghi chú mốc 07:12</span>
-                </button>
-                <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Toàn màn hình', 'Đã chuyển đổi sang chế độ toàn màn hình', 'info')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="p-1 hover:text-[#E5382E] transition-colors cursor-pointer" title="Toàn màn hình">
-                  <span className="material-symbols-outlined text-2xl sm:text-3xl">fullscreen</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        {/* MODE B: TECHNICAL READING GUIDE VIEW (UC-STU-02 Reading Mode) */}
-        <div id="readingViewportContainer" className="hidden bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6 animate-pop-in">
-          <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1] flex-wrap gap-3 min-h-[42px]">
-            <div className="flex items-center gap-2.5 text-blue-600">
-              <span className="material-symbols-outlined text-2xl sm:text-3xl">article</span>
-              <span className="badge badge-blue font-mono text-xs font-bold px-3 py-1.5">TÀI LIỆU HƯỚNG DẪN KỸ THUẬT</span>
-            </div>
-            <span className="text-xs sm:text-sm text-[#6E6E7A] font-mono">Thời gian đọc dự kiến: 20 phút</span>
-          </div>
-
-          <div className="prose max-w-none text-base sm:text-lg text-[#3F3F49] space-y-5 leading-relaxed">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0E1424]">Kiến Trúc Microservices: Phân Rã Dịch Vụ &amp; Quản Trị Hệ Thống Phân Tán Quy Mô Lớn</h2>
-            <p>
-              Khi chuyển đổi hệ sinh thái từ nguyên khối (Monolithic) sang kiến trúc <strong>Microservices</strong>, mục tiêu tối thượng là tối ưu hóa tốc độ phân phối tính năng độc lập giữa các kỹ sư sản phẩm, đồng thời giới hạn bán kính chịu ảnh hưởng (Blast Radius) khi một dịch vụ gặp sự cố.
-            </p>
-
-            <h3 className="text-xl sm:text-2xl font-bold text-[#0E1424] pt-2">1. Nguyên tắc Database-per-Service &amp; Bounded Context</h3>
-            <p>
-              Mỗi Microservice sở hữu hoàn toàn schema và dữ liệu riêng biệt. Tuyệt đối không cho phép các service truy vấn chéo trực tiếp vào cơ sở dữ liệu của nhau qua SQL JOIN. Mọi luồng tương tác phải thông qua Contract công khai (gRPC / REST API hoặc Event Stream).
-            </p>
-            
-            <div className="p-6 bg-[#0E1424] text-slate-200 rounded-2xl font-mono text-xs sm:text-sm overflow-x-auto space-y-2 leading-normal shadow-inner">
-              <div className="text-slate-400">// Giao tiếp Inter-Service qua Spring Cloud OpenFeign với Circuit Breaker Fallback</div>
-              <div><span className="text-purple-400">@FeignClient</span>(name = <span className="text-amber-300">"inventory-service"</span>, fallback = <span className="text-emerald-400">InventoryFallback.class</span>)</div>
-              <div><span className="text-purple-400">public interface</span> <span className="text-emerald-400">InventoryClient</span> &#123;</div>
-              <div className="pl-4"><span className="text-purple-400">@GetMapping</span>(<span className="text-amber-300">"/api/v1/stock/&#123;courseId&#125;"</span>)</div>
-              <div className="pl-4"><span className="text-blue-400">StockAvailabilityDto</span> <span className="text-blue-400">checkStockAvailability</span>(<span className="text-purple-400">@PathVariable</span>(<span className="text-amber-300">"courseId"</span>) <span className="text-blue-400">UUID</span> courseId);</div>
-              <div>&#125;</div>
-            </div>
-
-            <h3 className="text-xl sm:text-2xl font-bold text-[#0E1424] pt-2">2. Event-Driven Messaging với Apache Kafka &amp; Outbox Pattern</h3>
-            <p>
-              Để duy trì tính nhất quán cuối cùng (Eventual Consistency) mà không làm nghẽn luồng xử lý chính, Microservices sử dụng <strong>Transactional Outbox Pattern</strong>: ghi nhận trạng thái nghiệp vụ và message sự kiện vào cùng một Local Database Transaction, sau đó Message Relay sẽ publish sự kiện lên Kafka Broker một cách tin cậy và đảm bảo không thất thoát dữ liệu.
-            </p>
-          </div>
-
-          <div className="pt-6 border-t border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <span className="text-sm sm:text-base text-emerald-700 font-semibold flex items-center gap-2">
-              <span className="material-symbols-outlined text-xl">auto_stories</span>
-              <span>Đọc hết bài viết để tự động ghi nhận hoàn thành bài học (BR-PROGRESS-01)</span>
-            </span>
-            <button onClick={(e) => { try { (new Function('event', 'e', "markReadingCompleted()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer">
-              <span className="material-symbols-outlined text-lg">check_circle</span>
-              <span>Đánh Dấu Đã Đọc Xong</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Sync Status & Breadcrumb (UC-STU-03) */}
-      <div className="flex items-center justify-between text-sm sm:text-base text-[#6E6E7A] bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-xs">
-        <div className="flex items-center gap-3">
-          <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-          <span className="font-bold text-[#17171C]">Tự động đồng bộ tiến độ thời gian thực (Heartbeat: 5s)</span>
-        </div>
-        <div className="font-mono text-sm sm:text-base text-slate-500 font-medium" id="redisSyncLabel">Đã lưu mốc 07:12:00 lên Redis Cache</div>
-      </div>
-
-      {/* Interactive Tabs: Overview, Q&A, Notes, Attachments */}
-      <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] overflow-hidden shadow-xs">
-        <div className="flex border-b border-[#ECECF1] px-4 sm:px-8 bg-[#F8FAFC] overflow-x-auto">
-          <button onClick={(e) => { try { (new Function('event', 'e', "switchPlayerTab('overview')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabBtnOverview" className="py-4 px-5 sm:px-7 font-bold text-sm sm:text-base border-b-2 border-[#E5382E] text-[#E5382E] flex items-center gap-2.5 shrink-0 cursor-pointer transition-colors">
-            <span className="material-symbols-outlined text-lg sm:text-xl">description</span>
-            <span>Tổng Quan Bài Học</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "switchPlayerTab('qa')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabBtnQa" className="py-4 px-5 sm:px-7 font-semibold text-sm sm:text-base text-[#6E6E7A] hover:text-[#17171C] flex items-center gap-2.5 shrink-0 cursor-pointer transition-colors">
-            <span className="material-symbols-outlined text-lg sm:text-xl">question_answer</span>
-            <span>Hỏi Đáp • Q&amp;A (<span id="qaTabCount">3</span>)</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "switchPlayerTab('notes')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabBtnNotes" className="py-4 px-5 sm:px-7 font-semibold text-sm sm:text-base text-[#6E6E7A] hover:text-[#17171C] flex items-center gap-2.5 shrink-0 cursor-pointer transition-colors">
-            <span className="material-symbols-outlined text-lg sm:text-xl">edit_note</span>
-            <span>Ghi Chú Của Bạn (<span id="notesCount">1</span>)</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "switchPlayerTab('attachments')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="tabBtnAttachments" className="py-4 px-5 sm:px-7 font-semibold text-sm sm:text-base text-[#6E6E7A] hover:text-[#17171C] flex items-center gap-2.5 shrink-0 cursor-pointer transition-colors">
-            <span className="material-symbols-outlined text-lg sm:text-xl">attach_file</span>
-            <span>Tài Liệu Đính Kèm (3)</span>
-          </button>
-        </div>
-
-        {/* Pane 1: Overview */}
-        <div id="playerPaneOverview" className="p-7 sm:p-10 space-y-6 text-base sm:text-lg text-[#3F3F49] leading-relaxed">
-          <h3 className="font-extrabold text-xl sm:text-2xl text-[#0E1424]">Nội Dung Bài 3.2: Kiến Trúc Microservices Phân Tán Chịu Tải Cao</h3>
-          <p>
-            Trong bài học này, TS. Nguyễn Hoàng Nam phân tích chi tiết các nguyên tắc thiết kế và vận hành hệ thống Microservices hiện đại ở quy mô lớn:
-          </p>
-          <ul className="list-disc list-inside space-y-3 pl-2 text-sm sm:text-base">
-            <li><strong>Phân Rã Bounded Context:</strong> Xác định ranh giới miền nghiệp vụ theo chuẩn DDD, tách biệt cơ sở dữ liệu theo nguyên tắc Database-per-Service nhằm loại bỏ hoàn toàn các phụ thuộc cứng (tight coupling).</li>
-            <li><strong>Giao Tiếp Đồng Bộ &amp; Bất Đồng Bộ:</strong> Mô hình hóa các truy vấn phản hồi nhanh bằng gRPC / REST API, kết hợp hạ tầng Event-Driven Messaging với Apache Kafka cho các luồng nghiệp vụ phi tập trung.</li>
-            <li><strong>Khả Năng Chống Chịu Lỗi (Fault Tolerance):</strong> Thiết lập Circuit Breaker với Resilience4j, cơ chế Retry có Exponential Backoff, Rate Limiting tại API Gateway và Distributed Tracing với OpenTelemetry.</li>
-          </ul>
-        </div>
-
-        {/* Pane 2: In-lesson Q&A (UC-STU-05) */}
-        <div id="playerPaneQa" className="hidden p-7 sm:p-10 space-y-6 text-sm sm:text-base">
-          
-          {/* Ask Question Form */}
-          <form onSubmit={(e) => { try { (new Function('event', 'e', "handleAskQuestion(event)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="space-y-4 p-6 sm:p-7 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <label className="font-extrabold text-base sm:text-lg text-[#17171C]">Đặt câu hỏi cho giảng viên tại bài học này</label>
-              {/* Insert Video Timestamp Button (UC-STU-05 TH3) */}
-              <button type="button" onClick={(e) => { try { (new Function('event', 'e', "insertCurrentTimestampIntoForm()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-xs sm:text-sm font-mono font-bold text-[#E5382E] hover:underline flex items-center gap-1.5 cursor-pointer">
-                <span className="material-symbols-outlined text-base">schedule</span>
-                <span>Chèn mốc video hiện tại (<span id="insertTimestampBadge">07:12</span>)</span>
-              </button>
-            </div>
-            
-            <input type="text" id="questionTitleInput" required="" placeholder="Tiêu đề câu hỏi vắn tắt..." className="w-full px-5 py-3 sm:py-3.5 rounded-xl border border-[#ECECF1] text-sm sm:text-base bg-white focus:outline-none focus:border-[#E5382E] focus:ring-2 focus:ring-brand-50" />
-
-            <div className="flex flex-col sm:flex-row gap-3">
-              <textarea id="questionBodyInput" required="" rows="2" placeholder="Mô tả chi tiết thắc mắc kỹ thuật của bạn..." className="flex-1 px-5 py-3 sm:py-3.5 rounded-xl border border-[#ECECF1] text-sm sm:text-base bg-white focus:outline-none focus:border-[#E5382E] focus:ring-2 focus:ring-brand-50"></textarea>
-              <button type="submit" className="tactile-btn px-7 py-3.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-md shrink-0 cursor-pointer">
-                Gửi Câu Hỏi
-              </button>
-            </div>
-          </form>
-
-          {/* Search & Filter Bar (UX-FIRST) */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pt-2">
-            <div className="relative flex-1">
-              <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-[#6E6E7A] text-xl">search</span>
-              <input type="text" id="qaSearchInput" onInput={(e) => { try { (new Function('event', 'e', "renderQaThreads()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} placeholder="Tìm kiếm thắc mắc tương tự..." className="w-full pl-11 pr-4 py-3 bg-[#F8FAFC] border border-[#ECECF1] rounded-xl text-sm sm:text-base text-[#0E1424] focus:bg-white focus:outline-none focus:border-[#E5382E]" />
-            </div>
-
-            {/* Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0" id="qaFilterPills">
-              <button onClick={(e) => { try { (new Function('event', 'e', "setQaFilter('all')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-filter="all" className="qa-filter-pill px-4 py-2 rounded-xl font-bold text-xs sm:text-sm bg-[#E5382E] text-white cursor-pointer transition-all">Tất cả</button>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setQaFilter('resolved')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-filter="resolved" className="qa-filter-pill px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1] hover:text-[#17171C] cursor-pointer transition-all">Đã giải quyết</button>
-              <button onClick={(e) => { try { (new Function('event', 'e', "setQaFilter('mine')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-filter="mine" className="qa-filter-pill px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1] hover:text-[#17171C] cursor-pointer transition-all">Câu hỏi của tôi</button>
-            </div>
-          </div>
-
-          {/* Q&A Threads List Container */}
-          <div id="qaThreadsContainer" className="space-y-4 pt-2">
-            {/* Rendered via JS */}
-          </div>
-
-        </div>
-
-        {/* Pane 3: Personal Notes (UC-STU-05) */}
-        <div id="playerPaneNotes" className="hidden p-7 sm:p-10 space-y-6 text-sm sm:text-base">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="font-extrabold text-base sm:text-lg text-[#0E1424]">Danh sách ghi chú cá nhân có gắn mốc video</span>
-            <button onClick={(e) => { try { (new Function('event', 'e', "addTimestampNote()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#E5382E] font-bold text-sm sm:text-base hover:underline flex items-center gap-1.5 cursor-pointer">
-              <span className="material-symbols-outlined text-lg">add</span>
-              <span>Thêm ghi chú tại thời điểm hiện tại</span>
-            </button>
-          </div>
-
-          <div id="notesContainer" className="space-y-3.5">
-            <div className="p-5 sm:p-6 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] flex items-start justify-between gap-4 text-sm sm:text-base">
-              <div className="space-y-2">
-                <button onClick={(e) => { try { (new Function('event', 'e', "seekTo(255)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="badge badge-red font-mono text-xs sm:text-sm cursor-pointer px-3 py-1 font-bold">
-                  <span className="material-symbols-outlined text-xs sm:text-sm">play_arrow</span> 04:15
-                </button>
-                <div className="text-[#17171C] font-semibold text-sm sm:text-base leading-relaxed">Nhớ xem lại sơ đồ phân rã Database-per-Service và cơ chế chống thất thoát message qua Transactional Outbox Pattern trong Microservices.</div>
-              </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "this.parentElement.remove()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-[#A6A6B0] hover:text-rose-600 p-1.5 cursor-pointer" title="Xóa ghi chú">
-                <span className="material-symbols-outlined text-lg sm:text-xl">delete</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Pane 4: Course Attachments (FR-COURSE-05 & FR-COURSE-14) */}
-        <div id="playerPaneAttachments" className="hidden p-7 sm:p-10 space-y-5 text-sm sm:text-base">
-          <div className="font-extrabold text-base sm:text-lg text-[#0E1424] mb-3">Tài liệu học tập đính kèm có thể tải về:</div>
-          
-          <div className="space-y-3.5">
-            <div className="p-5 sm:p-6 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between hover:border-[#E5382E]/30 transition-all gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-rose-50 text-[#E5382E] flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-3xl">picture_as_pdf</span>
-                </div>
-                <div>
-                  <div className="font-extrabold text-sm sm:text-base text-[#0E1424]">Slide_Bai3.2_Kien_Truc_Microservices_Chiu_Tai_Cao.pdf</div>
-                  <div className="text-[#6E6E7A] text-xs sm:text-sm font-mono mt-0.5">16.8 MB • Bài giảng chính thức TS. Nguyễn Hoàng Nam</div>
-                </div>
-              </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Tải tài liệu', 'Đang tải Slide_Bai3.2_Kien_Truc_Microservices_Chiu_Tai_Cao.pdf...', 'success')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 font-bold text-xs sm:text-sm text-[#17171C] flex items-center gap-2 cursor-pointer shrink-0 shadow-xs">
-                <span className="material-symbols-outlined text-base">download</span>
-                <span>Tải Về</span>
-              </button>
-            </div>
-
-            <div className="p-5 sm:p-6 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between hover:border-[#E5382E]/30 transition-all gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-3xl">folder_zip</span>
-                </div>
-                <div>
-                  <div className="font-extrabold text-sm sm:text-base text-[#0E1424]">Docker_Compose_Microservices_Kafka_Cluster_Lab.zip</div>
-                  <div className="text-[#6E6E7A] text-xs sm:text-sm font-mono mt-0.5">6.2 MB • Kho mã nguồn bài thực hành Spring Boot &amp; Kafka Cluster</div>
-                </div>
-              </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Tải tài liệu', 'Đang tải Docker_Compose_Microservices_Kafka_Cluster_Lab.zip...', 'success')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 font-bold text-xs sm:text-sm text-[#17171C] flex items-center gap-2 cursor-pointer shrink-0 shadow-xs">
-                <span className="material-symbols-outlined text-base">download</span>
-                <span>Tải Về</span>
-              </button>
-            </div>
-
-            <div className="p-5 sm:p-6 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between hover:border-[#E5382E]/30 transition-all gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-                  <span className="material-symbols-outlined text-3xl">description</span>
-                </div>
-                <div>
-                  <div className="font-extrabold text-sm sm:text-base text-[#0E1424]">CheatSheet_Microservices_Design_Patterns.pdf</div>
-                  <div className="text-[#6E6E7A] text-xs sm:text-sm font-mono mt-0.5">1.1 MB • Sơ đồ tóm tắt quy trình thiết kế Bounded Context</div>
-                </div>
-              </div>
-              <button onClick={(e) => { try { (new Function('event', 'e', "showToast('Tải tài liệu', 'Đang tải CheatSheet_Microservices_Design_Patterns.pdf...', 'success')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 sm:py-3 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 font-bold text-xs sm:text-sm text-[#17171C] flex items-center gap-2 cursor-pointer shrink-0 shadow-xs">
-                <span className="material-symbols-outlined text-base">download</span>
-                <span>Tải Về</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-    </div>
-
-    {/* Right Area: Curriculum Tree & Sequential Progression (UC-STU-04) (4 Cols) */}
-    <div className="w-full lg:w-4/12 xl:w-4/12 space-y-6 shrink-0 lg:sticky lg:top-24 lg:self-start">
-      <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1] min-h-[42px]">
-          <h3 className="font-extrabold text-base sm:text-lg text-[#0E1424]">Đề Cương Bài Giảng</h3>
-          <span className="badge badge-navy font-mono text-[10px] sm:text-xs font-bold px-2.5 py-1" id="sidebarModeBadge">MỞ KHÓA TUẦN TỰ</span>
-        </div>
-
-        <div className="space-y-4 text-sm max-h-[calc(100vh-14rem)] overflow-y-auto custom-scrollbar pr-1" id="curriculumModulesContainer">
-          
-          {/* Module 1: Completed */}
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4.5 sm:p-5 space-y-3">
-            <div className="font-extrabold text-base sm:text-lg text-emerald-900 flex items-center justify-between">
-              <span>Module 1: Phân Rã Domain DDD</span>
-              <span className="text-emerald-600 text-xs sm:text-sm font-mono font-bold">100%</span>
-            </div>
-            <div className="space-y-2 text-[#3F3F49] pl-3.5 border-l-2 border-emerald-400 font-medium">
-              <div onClick={(e) => { try { (new Function('event', 'e', "selectLesson('1.1 Bounded Contexts', 'video')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex items-center justify-between gap-2 py-1.5 hover:text-[#0E1424] cursor-pointer transition-colors text-xs sm:text-sm">
-                <span className="flex items-center gap-2 min-w-0 truncate"><span className="material-symbols-outlined text-emerald-600 text-base shrink-0">check_circle</span> <span className="truncate">1.1 Bounded Contexts</span></span>
-                <span className="font-mono text-xs text-slate-500 shrink-0 whitespace-nowrap">15:00</span>
-              </div>
-              <div onClick={(e) => { try { (new Function('event', 'e', "selectLesson('1.2 Aggregate Roots', 'video')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex items-center justify-between gap-2 py-1.5 hover:text-[#0E1424] cursor-pointer transition-colors text-xs sm:text-sm">
-                <span className="flex items-center gap-2 min-w-0 truncate"><span className="material-symbols-outlined text-emerald-600 text-base shrink-0">check_circle</span> <span className="truncate">1.2 Aggregate Roots</span></span>
-                <span className="font-mono text-xs text-slate-500 shrink-0 whitespace-nowrap">22:00</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Module 3: In Progress (Active) */}
-          <div className="rounded-2xl border-2 border-[#E5382E] bg-[#FDECEB]/30 p-4.5 sm:p-5 space-y-3">
-            <div className="font-extrabold text-base sm:text-lg text-[#0E1424] flex items-center justify-between">
-              <span>Module 3: Kiến Trúc Microservices</span>
-              <span className="badge badge-red font-mono text-[10px] sm:text-xs font-bold px-2.5 py-0.5">ĐANG HỌC</span>
-            </div>
-            <div className="space-y-2 text-[#17171C] pl-3.5 border-l-2 border-[#E5382E]">
-              <div onClick={(e) => { try { (new Function('event', 'e', "selectLesson('3.1 Nguyên Lý Database-per-Service', 'video')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex items-center justify-between gap-2 py-1.5 hover:text-[#E5382E] cursor-pointer transition-colors text-xs sm:text-sm">
-                <span className="flex items-center gap-2 min-w-0 truncate"><span className="material-symbols-outlined text-emerald-600 text-base shrink-0">check_circle</span> <span className="truncate">3.1 Database-per-Service</span></span>
-                <span className="font-mono text-xs text-slate-500 shrink-0 whitespace-nowrap">18:30</span>
-              </div>
-              <div className="flex items-center justify-between gap-2 py-2.5 px-3.5 bg-white rounded-xl border border-[#FBD8D6] font-bold text-[#E5382E] shadow-xs text-xs sm:text-sm">
-                <span className="flex items-center gap-1.5 min-w-0 truncate"><span className="material-symbols-outlined text-[#E5382E] text-base shrink-0">play_arrow</span> <span className="truncate">3.2 Kiến Trúc Microservices</span></span>
-                <span className="font-mono text-xs text-[#E5382E] shrink-0 whitespace-nowrap ml-auto">28:45</span>
-              </div>
-              
-              {/* 3.3 Locked or Unlocked based on mode */}
-              <div id="lessonItem33" onClick={(e) => { try { (new Function('event', 'e', "handleCurriculumLessonClick('3.3 Event-Driven Microservices với Kafka')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex items-center justify-between gap-2 py-1.5 text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer transition-colors text-xs sm:text-sm">
-                <span className="flex items-center gap-2 min-w-0 truncate">
-                  <span className="material-symbols-outlined text-slate-400 text-base shrink-0 lock-icon">lock</span>
-                  <span className="truncate">3.3 Event-Driven Microservices</span>
+              <div className="text-sm sm:text-base lg:text-lg font-extrabold text-[#0E1424] truncate flex items-center gap-2.5 mt-0.5">
+                <span>{currentLesson.title}</span>
+                <span className="badge badge-red font-mono text-[10px] sm:text-xs px-2.5 py-0.5 shrink-0">
+                  {lessonMode === 'video' ? 'VIDEO VOD' : 'BÀI ĐỌC READING'}
                 </span>
-                <span className="font-mono text-xs text-slate-500 shrink-0 whitespace-nowrap">32:10</span>
               </div>
             </div>
           </div>
 
-          {/* Final Assessment Exam Link (UC-STU-07) */}
-          <div className="rounded-2xl border border-dashed border-[#E5382E] bg-white p-6 sm:p-7 text-center space-y-3.5 shadow-xs">
-            <div className="w-14 h-14 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto shadow-sm">
-              <span className="material-symbols-outlined text-3xl">quiz</span>
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+            <div className="hidden md:flex items-center gap-3 text-xs sm:text-sm font-mono">
+              <span className="text-[#6E6E7A]">Tiến độ khóa học:</span>
+              <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
+                <div className="h-full bg-[#E5382E] rounded-full transition-all duration-500" style={{ width: '65%' }}></div>
+              </div>
+              <span className="text-[#E5382E] font-bold text-sm sm:text-base">65%</span>
             </div>
-            <div className="font-extrabold text-base sm:text-lg text-[#0E1424]">Bài Thi Trắc Nghiệm Cuối Khóa</div>
-            <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">Đạt 80% để nhận Chứng chỉ số cấp bởi StudioLMS.</p>
-            <Link to="/quiz-room" className="tactile-btn inline-block px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
-              Vào Phòng Thi Đánh Giá
+
+            <NotificationCenter
+              variant="default"
+              buttonClassName="tactile-btn relative w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
+              iconClassName="text-2xl text-[#6E6E7A]"
+              badgeSizeClassName="min-w-[20px] h-[20px] text-[11px]"
+            />
+
+            <RoleSwitcher
+              currentRole={SYSTEM_ROLES.STUDENT}
+              buttonLabel="Học viên"
+              buttonClassName="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
+            />
+
+            <Link
+              to={backHomePath}
+              className="tactile-btn px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md transition-all"
+            >
+              Rời Studio
             </Link>
           </div>
+        </div>
+      </header>
 
+      {/* Simulator Toolbar */}
+      <div className="bg-[#F6F8FB] border-b border-[#ECECF1] py-3.5 sm:py-4 text-sm text-[#6E6E7A]">
+        <div className="wrap flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E]">tune</span>
+            <span className="font-bold text-[#0E1424] text-sm sm:text-base">Kiểm thử kịch bản học tập:</span>
+          </div>
+
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm flex-wrap">
+            <button
+              type="button"
+              onClick={() => setLessonMode(prev => prev === 'video' ? 'reading' : 'video')}
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
+            >
+              <span className="material-symbols-outlined text-base text-[#6E6E7A]">
+                {lessonMode === 'video' ? 'article' : 'play_circle'}
+              </span>
+              <span>{lessonMode === 'video' ? 'Chuyển sang Bài Đọc (Reading)' : 'Chuyển sang Video VOD'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSequentialMode(prev => !prev)}
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
+            >
+              <span className="material-symbols-outlined text-base text-[#6E6E7A]">
+                {isSequentialMode ? 'lock' : 'lock_open'}
+              </span>
+              <span>{isSequentialMode ? 'Chế độ: Học Tuần Tự (Sequential)' : 'Chế độ: Tự Do (Flexible)'}</span>
+            </button>
+
+            <span className="text-slate-300 hidden sm:inline">|</span>
+
+            <button
+              type="button"
+              onClick={() => setAutoNextCountdown(5)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span className="material-symbols-outlined text-lg">check_circle</span>
+              <span>Đạt ≥ 90% (Auto-next 5s)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStreamConflictModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span className="material-symbols-outlined text-lg">devices</span>
+              <span>Phát 2 thiết bị</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCourseCompleteModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span className="material-symbols-outlined text-lg">workspace_premium</span>
+              <span>Hoàn Thành 100%</span>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
 
-  </main>
+      {/* Resume Playback Banner */}
+      {showResumeBanner && (
+        <div className="bg-blue-50 text-blue-950 border-b border-blue-200 py-3.5 sm:py-4 text-sm sm:text-base transition-all">
+          <div className="wrap flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3">
+              <span className="material-symbols-outlined text-xl sm:text-2xl text-blue-600">history</span>
+              <span className="font-medium text-blue-900">
+                Hệ thống đồng bộ: Bạn đã xem đến mốc <strong className="font-mono text-[#E5382E] font-bold text-base sm:text-lg">07:12</strong> trong lần học gần nhất.
+              </span>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentTime(432);
+                  setIsPlaying(true);
+                  setShowResumeBanner(false);
+                }}
+                className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-sm hover:bg-[#CC2E25] cursor-pointer shadow-sm"
+              >
+                ▶ Tiếp tục từ 07:12
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentTime(0);
+                  setIsPlaying(true);
+                  setShowResumeBanner(false);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-blue-900 text-sm font-semibold cursor-pointer transition-colors border border-blue-200"
+              >
+                Xem lại từ đầu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
+      {/* Main Workspace */}
+      <main className="flex-1 wrap py-8 lg:py-10 flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
+        {/* Left Column: Player & Tabs */}
+        <div className="w-full lg:w-8/12 xl:w-8/12 space-y-7 min-w-0">
+          {lessonMode === 'video' ? (
+            /* Mode Video */
+            <div className="relative aspect-video rounded-2xl lg:rounded-3xl overflow-hidden bg-[#0A0E17] shadow-2xl border border-slate-800 group">
+              <img
+                src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png"
+                alt="Kiến Trúc Microservices Chịu Tải Cao"
+                className="absolute inset-0 w-full h-full object-cover opacity-35 filter brightness-75 select-none pointer-events-none"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A0E17] via-[#0A0E17]/60 to-transparent"></div>
 
-  
-{/* Mascot Video (Tương tự login.html - Tự động chạy liên tục ở góc dưới phải màn hình khi chuyển sang chế độ tự do) */}
+              {/* Video Play Overlay */}
+              <div className="absolute inset-0 flex items-center justify-center p-6 text-center select-none">
+                <div className="space-y-4">
+                  <div
+                    onClick={handleTogglePlay}
+                    className="w-24 h-24 rounded-3xl bg-white/15 hover:bg-[#E5382E] text-white flex items-center justify-center mx-auto border-2 border-white/25 shadow-2xl backdrop-blur-md cursor-pointer transition-all transform hover:scale-110"
+                  >
+                    <span className="material-symbols-outlined text-5xl">
+                      {isPlaying ? 'pause' : 'play_arrow'}
+                    </span>
+                  </div>
+                  <div className="text-white text-lg sm:text-xl lg:text-2xl font-black font-mono tracking-wider drop-shadow-md">
+                    MICROSERVICES CORE ARCHITECTURE • 1080p 60FPS
+                  </div>
+                  <div className="text-xs sm:text-sm text-slate-300 font-mono flex items-center justify-center gap-3">
+                    <span className="badge badge-red font-mono font-bold text-xs px-2.5 py-1">HLS STREAM</span>
+                    <span>Phiên mã hóa: HLS_4500K_ENC_AES128 • Buffer: 12.4s</span>
+                  </div>
+                </div>
+              </div>
 
-  
-<div id="flexibleModeFloatingVideo" className="flexible-mascot-box hidden" title="BrainZone Flexible Mascot">
-    <video id="flexibleVideoPlayer" src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/VIDEO/flexible.mp4" autoplay="" loop="" muted="" playsInline="" preload="auto" aria-label="Mascot tự do">
-      <source src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/VIDEO/flexible.mp4" type="video/mp4" />
-      <source src="assets/flexible.mp4" type="video/mp4" />
-    </video>
-  </div>
+              {/* Video Error Overlay */}
+              {videoError && (
+                <div className="absolute inset-0 bg-black/90 flex items-center justify-center p-6 text-center z-20">
+                  <div className="space-y-4 max-w-md">
+                    <span className="material-symbols-outlined text-5xl text-rose-500">wifi_off</span>
+                    <div className="text-white font-bold text-lg sm:text-xl">Sự cố đường truyền video (Timeout)</div>
+                    <p className="text-sm text-slate-300 leading-relaxed">Không thể kết nối máy chủ CDN.</p>
+                    <button
+                      type="button"
+                      onClick={() => setVideoError(false)}
+                      className="tactile-btn px-6 py-3 rounded-xl bg-[#E5382E] text-white font-bold text-sm shadow-md cursor-pointer"
+                    >
+                      Tải Lại Video Ngay
+                    </button>
+                  </div>
+                </div>
+              )}
 
+              {/* Video HUD Controls */}
+              <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-5 sm:p-7 space-y-3.5 z-10">
+                {/* Progress bar */}
+                <div
+                  onClick={handleScrubberClick}
+                  className="relative w-full h-2.5 hover:h-3.5 bg-white/30 rounded-full cursor-pointer overflow-hidden transition-all"
+                >
+                  <div
+                    className="h-full bg-[#E5382E] rounded-full transition-all duration-200"
+                    style={{ width: `${(currentTime / duration) * 100}%` }}
+                  ></div>
+                </div>
 
-  
-{/* ================= AUTO-NEXT 5-SECOND COUNTDOWN TOAST (UC-STU-02 Luồng 7 & TH4) ================= */}
+                <div className="flex items-center justify-between text-white text-sm sm:text-base">
+                  <div className="flex items-center gap-3.5 sm:gap-5">
+                    <button
+                      type="button"
+                      onClick={handleTogglePlay}
+                      className="p-1 hover:text-[#E5382E] transition-colors cursor-pointer"
+                      title={isPlaying ? 'Dừng' : 'Phát'}
+                    >
+                      <span className="material-symbols-outlined text-3xl sm:text-4xl">
+                        {isPlaying ? 'pause' : 'play_arrow'}
+                      </span>
+                    </button>
+                    <div className="font-mono text-xs sm:text-sm text-slate-300">
+                      <span className="text-white font-bold text-sm sm:text-base">{formatTime(currentTime)}</span> / {formatTime(duration)}
+                    </div>
+                  </div>
 
-  
-<div id="autoNextCountdownToast" className="hidden fixed bottom-8 left-1/2 -translate-x-1/2 z-[150] bg-[#0E1424] text-white px-6 py-4 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-4 animate-pop-in">
-    <div className="w-11 h-11 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-mono font-bold text-base shrink-0 shadow-md" id="countdownSecondsText">
-      5
-    </div>
-    <div className="text-xs sm:text-sm space-y-0.5">
-      <div className="font-bold text-sm sm:text-base">Đã hoàn thành bài học (≥ 90%)!</div>
-      <div className="text-slate-300">Tự động chuyển sang bài 3.3 sau vài giây nữa...</div>
-    </div>
-    <div className="flex items-center gap-2.5 shrink-0">
-      <button onClick={(e) => { try { (new Function('event', 'e', "cancelAutoNext()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="px-3.5 py-2 rounded-xl border border-slate-600 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-semibold cursor-pointer transition-colors">
-        Hủy Bỏ (TH4)
-      </button>
-      <button onClick={(e) => { try { (new Function('event', 'e', "executeNextLesson()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-md">
-        Chuyển Ngay
-      </button>
-    </div>
-  </div>
+                  <div className="flex items-center gap-3 sm:gap-4">
+                    <button
+                      type="button"
+                      onClick={handleChangeSpeed}
+                      className="font-mono px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+                    >
+                      {playbackSpeed.toFixed(2).replace(/\.00$/, '.0')}x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddNote()}
+                      className="px-4 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-base">bookmark_add</span>
+                      <span>Ghi chú mốc {formatTime(currentTime)}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Mode Reading */
+            <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6 animate-pop-in">
+              <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1]">
+                <div className="flex items-center gap-2.5 text-blue-600">
+                  <span className="material-symbols-outlined text-2xl sm:text-3xl">article</span>
+                  <span className="badge badge-blue font-mono text-xs font-bold px-3 py-1.5">TÀI LIỆU HƯỚNG DẪN KỸ THUẬT</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window.showToast === 'function') {
+                      window.showToast('Hoàn thành bài đọc', 'Đã lưu tiến độ hoàn thành bài viết!', 'success');
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-base">check_circle</span>
+                  <span>Đánh dấu đã đọc</span>
+                </button>
+              </div>
 
+              <div className="prose max-w-none text-base sm:text-lg text-[#3F3F49] space-y-5 leading-relaxed">
+                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0E1424]">
+                  Kiến Trúc Microservices: Phân Rã Dịch Vụ &amp; Quản Trị Hệ Thống Phân Tán
+                </h2>
+                <p>
+                  Khi chuyển đổi hệ sinh thái từ nguyên khối (Monolithic) sang kiến trúc <strong>Microservices</strong>, mục tiêu tối thượng là tối ưu hóa tốc độ phân phối tính năng độc lập, đồng thời giới hạn bán kính chịu ảnh hưởng (Blast Radius).
+                </p>
+                <div className="p-4 rounded-2xl bg-[#0E1424] text-slate-200 font-mono text-xs sm:text-sm overflow-x-auto">
+                  <p className="text-emerald-400">// Database-per-service isolation boundary</p>
+                  <p>Datasource paymentDS = createHikariDataSource("jdbc:postgresql://db-payment:5432/payment");</p>
+                  <p>Datasource orderDS = createHikariDataSource("jdbc:postgresql://db-order:5432/order");</p>
+                </div>
+              </div>
+            </div>
+          )}
 
-  
-{/* ================= LOCKED LESSON WARNING MODAL (UC-STU-04 TH1) ================= */}
+          {/* Interactive Tabs */}
+          <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6">
+            <div className="flex items-center gap-2 border-b border-[#ECECF1] pb-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'overview' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Tổng quan bài học
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('qa')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'qa' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Hỏi đáp Q&amp;A ({qaThreads.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('notes')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'notes' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Ghi chú ({notes.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('attachments')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'attachments' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Tài liệu kèm theo
+              </button>
+            </div>
 
-  
-<div id="lockedLessonModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border border-amber-300 shadow-2xl w-full max-w-md p-7 sm:p-8 space-y-5 animate-pop-in text-center">
-      <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200 shadow-sm">
-        <span className="material-symbols-outlined text-4xl">lock</span>
-      </div>
-      <div className="space-y-1.5">
-        <span className="badge badge-amber font-mono text-[10px] sm:text-xs font-bold px-2.5 py-1">CHẾ ĐỘ HỌC TUẦN TỰ</span>
-        <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424]">Nội Dung Này Đang Bị Khóa</h3>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed" id="lockedLessonModalMsg">
-          Vui lòng hoàn thành bài học 3.2 (đạt ≥ 90% thời lượng xem) để tự động mở khóa nội dung tiếp theo theo đúng lộ trình đào tạo.
-        </p>
-      </div>
-      <div className="pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('lockedLessonModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn w-full py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
-          Quay Lại Học Tiếp Bài Hiện Tại
-        </button>
-      </div>
-    </div>
-  </div>
+            {/* TAB 1: OVERVIEW */}
+            {activeTab === 'overview' && (
+              <div className="space-y-4 text-sm sm:text-base text-[#3F3F49] leading-relaxed">
+                <h3 className="font-extrabold text-lg text-[#0E1424]">Nội dung trọng tâm bài học</h3>
+                <p>
+                  Bài học này đi sâu vào cách thiết kế giao tiếp giữa các Microservices độc lập, sự khác nhau giữa Saga Orchestration và Saga Choreography, và ứng dụng Outbox Pattern để bảo đảm gửi event tin cậy.
+                </p>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm space-y-2">
+                  <div className="font-bold text-[#0E1424]">Yêu cầu cần đạt sau bài học:</div>
+                  <ul className="list-disc pl-5 space-y-1 text-[#555562]">
+                    <li>Hiểu rõ vì sao 2-Phase Commit (2PC) không thể mở rộng ở quy mô lớn.</li>
+                    <li>Triển khai thành công Saga Coordinator với máy trạng thái bền vững.</li>
+                  </ul>
+                </div>
+              </div>
+            )}
 
+            {/* TAB 2: QA FORUM */}
+            {activeTab === 'qa' && (
+              <div className="space-y-6">
+                {/* Ask Form */}
+                <form onSubmit={handleAskQuestion} className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] space-y-3">
+                  <div className="font-bold text-sm text-[#0E1424]">Đặt câu hỏi mới cho bài giảng</div>
+                  <input
+                    type="text"
+                    value={newQuestionForm.title}
+                    onChange={(e) => setNewQuestionForm(prev => ({ ...prev, title: e.target.value }))}
+                    placeholder="Tiêu đề câu hỏi ngắn gọn..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#ECECF1] bg-white text-xs sm:text-sm text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
+                  />
+                  <textarea
+                    rows="3"
+                    value={newQuestionForm.body}
+                    onChange={(e) => setNewQuestionForm(prev => ({ ...prev, body: e.target.value }))}
+                    placeholder="Mô tả chi tiết thắc mắc của bạn..."
+                    className="w-full p-3.5 rounded-xl border border-[#ECECF1] bg-white text-xs sm:text-sm text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
+                  />
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs text-[#6E6E7A] font-mono">Gắn mốc bài giảng: {formatTime(currentTime)}</span>
+                    <button
+                      type="submit"
+                      className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm shadow-xs hover:bg-[#CC2E25] cursor-pointer"
+                    >
+                      Đăng Câu Hỏi
+                    </button>
+                  </div>
+                </form>
 
-  
-{/* ================= SINGLE ACTIVE STREAM CONFLICT MODAL (UC-STU-03 TH3) ================= */}
+                {/* Filter pills */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {['all', 'mine', 'resolved', 'unresolved'].map(f => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setQaFilter(f)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        qaFilter === f ? 'bg-[#E5382E] text-white' : 'bg-slate-100 text-[#0E1424] hover:bg-slate-200'
+                      }`}
+                    >
+                      {f === 'all' && 'Tất cả'}
+                      {f === 'mine' && 'Câu hỏi của tôi'}
+                      {f === 'resolved' && 'Đã giải quyết'}
+                      {f === 'unresolved' && 'Chưa giải quyết'}
+                    </button>
+                  ))}
+                </div>
 
-  
-<div id="streamConflictModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border border-rose-300 shadow-2xl w-full max-w-lg p-7 sm:p-8 space-y-5 animate-pop-in text-center">
-      <div className="w-16 h-16 rounded-full bg-rose-50 text-[#E5382E] flex items-center justify-center mx-auto border border-rose-200 shadow-sm">
-        <span className="material-symbols-outlined text-4xl">cast_connected</span>
-      </div>
+                {/* Threads list */}
+                <div className="space-y-4">
+                  {filteredQa.map(thread => (
+                    <div key={thread.id} className="p-4 sm:p-5 rounded-2xl border border-[#ECECF1] bg-white space-y-3 shadow-2xs">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className={`w-9 h-9 rounded-xl ${thread.avatarBg} text-white flex items-center justify-center font-bold text-xs shrink-0`}>
+                            {thread.avatarText}
+                          </div>
+                          <div>
+                            <div className="font-bold text-xs sm:text-sm text-[#0E1424]">{thread.author}</div>
+                            <div className="text-[11px] text-[#6E6E7A]">{thread.authorRole} • {thread.time}</div>
+                          </div>
+                        </div>
+                        {thread.isMine && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQa(thread.id)}
+                            className="text-slate-400 hover:text-rose-600 text-xs font-semibold cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
 
-      <div className="space-y-1.5">
-        <div className="badge badge-red font-mono text-[10px] sm:text-xs font-bold px-2.5 py-1">PHÁT HIỆN TRÙNG LẶP PHIÊN HỌC</div>
-        <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424]">Phiên Phát Video Bị Tạm Dừng</h3>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-          Tài khoản của bạn vừa bắt đầu xem video trên một thiết bị khác <strong className="text-[#0E1424] font-mono">(IP: 14.232.88.19 • Safari macOS)</strong>. Hệ thống chỉ cho phép duy nhất 1 luồng phát đang hoạt động để bảo vệ bản quyền (BR-STREAM-01).
-        </p>
-      </div>
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-sm sm:text-base text-[#0E1424]">{thread.title}</h4>
+                        <p className="text-xs sm:text-sm text-[#3F3F49] leading-relaxed">{thread.body}</p>
+                      </div>
 
-      <div className="flex items-center gap-3 pt-2">
-        <button
-          onClick={() => {
-            if (typeof window.closeModal === 'function') {
-              window.closeModal('streamConflictModal');
-            }
-            navigate('/student-dashboard');
-          }}
-          className="flex-1 py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer transition-colors"
-        >
-          Về Góc Học Tập
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "resumeStreamHere()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all">
-          Tiếp Tục Tại Đây
-        </button>
-      </div>
-    </div>
-  </div>
+                      {/* Replies */}
+                      {thread.replies && thread.replies.length > 0 && (
+                        <div className="pl-4 border-l-2 border-[#ECECF1] space-y-2.5 pt-2">
+                          {thread.replies.map(rep => (
+                            <div key={rep.id} className="p-3 rounded-xl bg-[#F8FAFC] text-xs space-y-1">
+                              <div className="flex items-center justify-between text-[#6E6E7A]">
+                                <span className="font-bold text-[#0E1424]">{rep.author}</span>
+                                <span>{rep.time}</span>
+                              </div>
+                              <p className="text-[#3F3F49] leading-relaxed">{rep.body}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
+                      {/* Reply form trigger */}
+                      {activeReplyId === thread.id ? (
+                        <div className="pt-2 flex gap-2">
+                          <input
+                            type="text"
+                            value={replyInput}
+                            onChange={(e) => setReplyInput(e.target.value)}
+                            placeholder="Nhập câu trả lời..."
+                            className="flex-1 px-3 py-1.5 rounded-lg border border-[#ECECF1] text-xs text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleReplySubmit(thread.id)}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#E5382E] text-white text-xs font-bold cursor-pointer"
+                          >
+                            Gửi
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActiveReplyId(thread.id)}
+                          className="text-xs font-bold text-[#E5382E] hover:underline cursor-pointer"
+                        >
+                          + Trả lời
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-  
-{/* ================= COURSE 100% COMPLETION CELEBRATION MODAL (UC-STU-10) ================= */}
+            {/* TAB 3: NOTES */}
+            {activeTab === 'notes' && (
+              <div className="space-y-5">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newNoteInput}
+                    onChange={(e) => setNewNoteInput(e.target.value)}
+                    placeholder={`Nhập ghi chú tại mốc ${formatTime(currentTime)}...`}
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAddNote()}
+                    className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs"
+                  >
+                    Lưu Ghi Chú
+                  </button>
+                </div>
 
-  
-<div id="courseCompleteCelebrationModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border-2 border-emerald-400 shadow-2xl w-full max-w-lg p-7 sm:p-8 space-y-6 animate-pop-in text-center">
-      <div className="flex justify-center -mt-2 mb-1">
-        <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-completed.png" alt="Hoàn thành khóa học" className="w-28 h-28 sm:w-36 sm:h-36 object-contain animate-pop-in drop-shadow-md select-none" onError={(e) => { try { (new Function('event', 'e', "this.src='assets/icon-completed.png'")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} />
-      </div>
+                <div className="space-y-3">
+                  {notes.map(note => (
+                    <div key={note.id} className="p-3.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] flex items-start justify-between gap-3 text-xs sm:text-sm">
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentTime(note.seconds);
+                            setIsPlaying(true);
+                          }}
+                          className="font-mono font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-sm">play_circle</span>
+                          <span>{note.time}</span>
+                        </button>
+                        <p className="text-[#3F3F49]">{note.text}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setNotes(prev => prev.filter(n => n.id !== note.id))}
+                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-base">delete</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-      <div className="space-y-1.5">
-        <span className="badge badge-green font-mono text-[10px] sm:text-xs font-bold px-2.5 py-1">XÁC THỰC HOÀN THÀNH 100%</span>
-        <h2 className="text-xl sm:text-2xl font-extrabold text-[#0E1424]">Chúc Mừng Bạn Đã Tốt Nghiệp Khóa Học!</h2>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-          Bạn đã hoàn thành toàn bộ 24 bài giảng và đạt xuất sắc bài kiểm tra trắc nghiệm cuối khóa. Giấy chứng nhận số Ed25519 đã được phát hành thành công.
-        </p>
-      </div>
+            {/* TAB 4: ATTACHMENTS */}
+            {activeTab === 'attachments' && (
+              <div className="space-y-3 text-xs sm:text-sm">
+                {[
+                  { name: 'Slide_Microservices_Architecture_Ch3.pdf', size: '14.8 MB' },
+                  { name: 'CheatSheet_Distributed_Transactions.pdf', size: '2.4 MB' },
+                  { name: 'Docker_Compose_Kafka_Cluster.yml', size: '48 KB' }
+                ].map((att, idx) => (
+                  <div key={idx} className="p-4 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-[#E5382E] text-xl">attach_file</span>
+                      <div>
+                        <div className="font-bold text-[#0E1424]">{att.name}</div>
+                        <div className="text-slate-500 text-xs">{att.size}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof window.showToast === 'function') {
+                          window.showToast('Tải tài liệu', `Đang tải ${att.name}...`, 'success');
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg border border-[#ECECF1] bg-white hover:bg-slate-50 font-bold text-xs cursor-pointer shadow-xs"
+                    >
+                      Tải về
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
 
-      <div className="p-4 sm:p-5 bg-emerald-50/60 rounded-2xl border border-emerald-100 text-xs sm:text-sm font-mono text-emerald-950 space-y-1.5 text-left">
-        <div>Mã chứng nhận: <strong className="text-emerald-700">LMS-CERT-2026-8821</strong></div>
-        <div>Học viên: <strong>Lê Quốc Bảo</strong></div>
-        <div>Trạng thái: <strong>CONFIRMED (Ed25519 Signed)</strong></div>
-      </div>
+        {/* Right Column: Curriculum Syllabus Tree */}
+        <div className="w-full lg:w-4/12 xl:w-4/12 space-y-6 shrink-0 lg:sticky lg:top-24 lg:self-start">
+          <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6">
+            <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1]">
+              <h3 className="font-extrabold text-base sm:text-lg text-[#0E1424]">Đề Cương Bài Giảng</h3>
+              <span className="badge badge-navy font-mono text-[10px] sm:text-xs font-bold px-2.5 py-1">
+                {isSequentialMode ? 'MỞ KHÓA TUẦN TỰ' : 'TỰ DO (FLEXIBLE)'}
+              </span>
+            </div>
 
-      <div className="flex items-center gap-3 pt-2">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('courseCompleteCelebrationModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex-1 py-3 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer transition-colors">
-          Ở Lại Phòng Học
-        </button>
-        <Link to="/certificate-verify?cert=LMS-CERT-2026-8821" className="tactile-btn flex-1 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all">
-          <span className="material-symbols-outlined text-base sm:text-lg">verified</span>
-          <span>Xem &amp; Tải Bằng</span>
-        </Link>
-      </div>
-    </div>
-  </div>
+            <div className="space-y-4 text-sm max-h-[calc(100vh-14rem)] overflow-y-auto custom-scrollbar pr-1">
+              {/* Module 1 */}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4 sm:p-5 space-y-3">
+                <div className="font-extrabold text-sm sm:text-base text-emerald-900 flex items-center justify-between">
+                  <span>Module 1: Phân Rã Domain DDD</span>
+                  <span className="text-emerald-600 font-mono font-bold">100%</span>
+                </div>
+                <div className="space-y-2 text-[#3F3F49] pl-3 border-l-2 border-emerald-400 font-medium text-xs sm:text-sm">
+                  <div
+                    onClick={() => handleLessonClick('1.1 Bounded Contexts', 'video', false)}
+                    className="flex items-center justify-between gap-2 py-1 hover:text-[#0E1424] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
+                      <span className="truncate">1.1 Bounded Contexts</span>
+                    </span>
+                    <span className="font-mono text-slate-400">15:00</span>
+                  </div>
+                  <div
+                    onClick={() => handleLessonClick('1.2 Aggregate Roots', 'video', false)}
+                    className="flex items-center justify-between gap-2 py-1 hover:text-[#0E1424] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
+                      <span className="truncate">1.2 Aggregate Roots</span>
+                    </span>
+                    <span className="font-mono text-slate-400">22:00</span>
+                  </div>
+                </div>
+              </div>
 
+              {/* Module 3: Active */}
+              <div className="rounded-2xl border-2 border-[#E5382E] bg-[#FDECEB]/30 p-4 sm:p-5 space-y-3">
+                <div className="font-extrabold text-sm sm:text-base text-[#0E1424] flex items-center justify-between">
+                  <span>Module 3: Kiến Trúc Microservices</span>
+                  <span className="badge badge-red font-mono text-[10px] font-bold px-2 py-0.5">ĐANG HỌC</span>
+                </div>
+                <div className="space-y-2 text-[#17171C] pl-3 border-l-2 border-[#E5382E] text-xs sm:text-sm">
+                  <div
+                    onClick={() => handleLessonClick('3.1 Database-per-Service', 'video', false)}
+                    className="flex items-center justify-between gap-2 py-1 hover:text-[#E5382E] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
+                      <span className="truncate">3.1 Database-per-Service</span>
+                    </span>
+                    <span className="font-mono text-slate-400">18:30</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-2 px-3 bg-white rounded-xl border border-[#FBD8D6] font-bold text-[#E5382E] shadow-xs">
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-[#E5382E] text-sm">play_arrow</span>
+                      <span className="truncate">3.2 Kiến Trúc Microservices</span>
+                    </span>
+                    <span className="font-mono text-xs">{formatTime(duration)}</span>
+                  </div>
+                  <div
+                    onClick={() => handleLessonClick('3.3 Event-Driven Microservices với Kafka', 'video', isSequentialMode && !isLesson33Unlocked)}
+                    className="flex items-center justify-between gap-2 py-1 text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-slate-400 text-sm">
+                        {isSequentialMode && !isLesson33Unlocked ? 'lock' : 'play_circle'}
+                      </span>
+                      <span className="truncate">3.3 Event-Driven Kafka</span>
+                    </span>
+                    <span className="font-mono text-slate-400">32:10</span>
+                  </div>
+                </div>
+              </div>
 
-  
-{/* Shared Global Modals & JS Components */}
+              {/* Assessment Exam Link */}
+              <div className="rounded-2xl border border-dashed border-[#E5382E] bg-white p-5 text-center space-y-3 shadow-xs">
+                <div className="w-12 h-12 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto">
+                  <span className="material-symbols-outlined text-2xl">quiz</span>
+                </div>
+                <div className="font-bold text-sm text-[#0E1424]">Bài Thi Trắc Nghiệm Cuối Khóa</div>
+                <p className="text-xs text-[#6E6E7A]">Đạt 80% để nhận Chứng chỉ số Ed25519 cấp bởi BrainZone LMS.</p>
+                <Link
+                  to="/quiz-room"
+                  className="tactile-btn inline-block px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-sm cursor-pointer"
+                >
+                  Vào Phòng Thi Đánh Giá
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
 
-  
+      {/* Auto-Next 5-second Overlay */}
+      {autoNextCountdown !== null && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[150] bg-[#0E1424] text-white px-6 py-4 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-4 animate-pop-in">
+          <div className="w-11 h-11 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-mono font-bold text-base shrink-0">
+            {autoNextCountdown}
+          </div>
+          <div className="text-xs sm:text-sm space-y-0.5">
+            <div className="font-bold text-sm">Đã hoàn thành bài học (≥ 90%)!</div>
+            <div className="text-slate-300">Tự động chuyển sang bài 3.3 sau vài giây nữa...</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAutoNextCountdown(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-600 bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+            >
+              Hủy Bỏ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoNextCountdown(null);
+                setCurrentLesson({
+                  id: 'les-3-3',
+                  title: 'Bài 3.3: Event-Driven Microservices với Kafka',
+                  type: 'video',
+                  duration: '32:10'
+                });
+                setIsLesson33Unlocked(true);
+              }}
+              className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer shadow-md"
+            >
+              Chuyển Ngay
+            </button>
+          </div>
+        </div>
+      )}
 
+      {/* Locked Lesson Warning Modal */}
+      {lockedLessonModal.isOpen && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border border-amber-300 shadow-2xl w-full max-w-md p-7 space-y-4 animate-pop-in text-center">
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200">
+              <span className="material-symbols-outlined text-3xl">lock</span>
+            </div>
+            <div className="space-y-1">
+              <span className="badge badge-amber font-mono text-[10px] font-bold px-2.5 py-1">CHẾ ĐỘ HỌC TUẦN TỰ</span>
+              <h3 className="text-base sm:text-lg font-extrabold text-[#0E1424]">Nội Dung Này Đang Bị Khóa</h3>
+              <p className="text-xs text-[#6E6E7A] leading-relaxed">
+                Vui lòng hoàn thành bài 3.2 (đạt ≥ 90% thời lượng xem) để tự động mở khóa nội dung <strong>{lockedLessonModal.title}</strong>.
+              </p>
+            </div>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setLockedLessonModal({ isOpen: false, title: '' })}
+                className="tactile-btn w-full py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer"
+              >
+                Quay Lại Học Tiếp Bài Hiện Tại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
+      {/* Stream Conflict Modal */}
+      {streamConflictModal && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border border-rose-300 shadow-2xl w-full max-w-md p-7 space-y-4 animate-pop-in text-center">
+            <div className="w-14 h-14 rounded-full bg-rose-50 text-[#E5382E] flex items-center justify-center mx-auto border border-rose-200">
+              <span className="material-symbols-outlined text-3xl">cast_connected</span>
+            </div>
+            <div className="space-y-1">
+              <div className="badge badge-red font-mono text-[10px] font-bold px-2 py-0.5">PHÁT HIỆN TRÙNG LẶP PHIÊN HỌC</div>
+              <h3 className="text-base font-extrabold text-[#0E1424]">Phiên Phát Video Bị Tạm Dừng</h3>
+              <p className="text-xs text-[#6E6E7A] leading-relaxed">
+                Tài khoản của bạn vừa bắt đầu xem video trên một thiết bị khác (IP: 14.232.88.19 • Safari macOS). Hệ thống chỉ cho phép 1 luồng phát hoạt động đồng thời.
+              </p>
+            </div>
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStreamConflictModal(false);
+                  navigate('/student-dashboard');
+                }}
+                className="flex-1 py-2.5 rounded-xl border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer"
+              >
+                Về Góc Học Tập
+              </button>
+              <button
+                type="button"
+                onClick={() => setStreamConflictModal(false)}
+                className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer"
+              >
+                Tiếp Tục Tại Đây
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-  
-{/* Learning Studio Interactive Controller */}
-
-  
-
-
-
-
-
+      {/* Course Completed 100% Modal */}
+      {courseCompleteModal && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border-2 border-emerald-400 shadow-2xl w-full max-w-md p-7 space-y-4 animate-pop-in text-center">
+            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
+              <span className="material-symbols-outlined text-4xl">workspace_premium</span>
+            </div>
+            <div className="space-y-1">
+              <span className="badge badge-green font-mono text-[10px] font-bold px-2 py-0.5">HOÀN THÀNH 100%</span>
+              <h2 className="text-lg font-extrabold text-[#0E1424]">Chúc Mừng Bạn Đã Tốt Nghiệp!</h2>
+              <p className="text-xs text-[#6E6E7A] leading-relaxed">
+                Bạn đã hoàn thành toàn bộ 24 bài giảng và đạt điều kiện cấp chứng chỉ số Ed25519.
+              </p>
+            </div>
+            <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 text-xs font-mono text-emerald-950 text-left space-y-1">
+              <div>Mã chứng nhận: <strong className="text-emerald-700">LMS-CERT-2026-8821</strong></div>
+              <div>Trạng thái: <strong>CONFIRMED (Ed25519 Signed)</strong></div>
+            </div>
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setCourseCompleteModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-[#ECECF1] text-xs font-semibold text-[#6E6E7A] cursor-pointer"
+              >
+                Ở Lại Phòng Học
+              </button>
+              <Link
+                to="/certificate-verify?cert=LMS-CERT-2026-8821"
+                className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-sm">verified</span>
+                <span>Xem &amp; Tải Bằng</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

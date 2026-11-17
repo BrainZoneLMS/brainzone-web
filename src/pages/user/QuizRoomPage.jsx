@@ -1,617 +1,747 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
 
+const QUESTIONS_DATA = {
+  1: {
+    title: 'Trong kiến trúc Microservices, ưu điểm nổi bật nhất của Database-per-Service pattern so với Shared Database là gì?',
+    code: `// Database-per-service isolation boundary\nDatasource paymentDS = createHikariDataSource("jdbc:postgresql://db-payment:5432/payment");\nDatasource orderDS = createHikariDataSource("jdbc:postgresql://db-order:5432/order");`,
+    options: [
+      { key: 'A', text: 'Bảo đảm tính đóng gói (encapsulation), loại bỏ phụ thuộc tầng dữ liệu và cho phép từng service scale độc lập.' },
+      { key: 'B', text: 'Tối ưu tốc độ truy vấn SQL do có thể trực tiếp JOIN dữ liệu giữa các bảng của các service khác nhau.' },
+      { key: 'C', text: 'Giảm thiểu chi phí hạ tầng máy chủ vì chỉ cần quản lý duy nhất một instance cơ sở dữ liệu vật lý.' },
+      { key: 'D', text: 'Tự động bảo đảm tính toàn vẹn tham chiếu ACID giữa tất cả các domain services.' }
+    ],
+    correct: 'A',
+    explanation: 'Database-per-Service bảo đảm tính tự chủ (loose coupling & high cohesion) của từng microservice, không bị phụ thuộc vào schema của service khác, giúp việc triển khai và mở rộng không bị nghẽn.'
+  },
+  2: {
+    title: 'Khi triển khai cơ chế chống nghẽn dịch vụ giữa các microservices, thư viện Resilience4j thường sử dụng mẫu thiết kế (Pattern) nào để ngắt dòng gọi khi tỷ lệ lỗi vượt ngưỡng?',
+    code: `// Resilience4j Circuit Breaker Config\nCircuitBreakerConfig config = CircuitBreakerConfig.custom()\n  .failureRateThreshold(50.0f)\n  .waitDurationInOpenState(Duration.ofSeconds(10))\n  .build();`,
+    options: [
+      { key: 'A', text: 'Saga Pattern' },
+      { key: 'B', text: 'Transactional Outbox' },
+      { key: 'C', text: 'Circuit Breaker' },
+      { key: 'D', text: 'CQRS (Command Query Responsibility Segregation)' }
+    ],
+    correct: 'C',
+    explanation: 'Circuit Breaker theo dõi tỷ lệ lỗi của các remote call; khi vượt ngưỡng nó sẽ chuyển sang trạng thái OPEN để chặn các request tiếp theo, tránh gây hiệu ứng sụp đổ dây chuyền (cascading failure).'
+  },
+  3: {
+    title: 'Trong mô hình Saga Pattern dạng Orchestration, khi một bước trung gian (Sub-transaction) của Inventory Service bị lỗi Out-of-Stock, Orchestrator sẽ thực hiện hành động nào sau đây để bảo đảm tính toàn vẹn dữ liệu?',
+    code: `// Orchestrator Compensation Dispatcher\nif (event.status == FAILED) {\n  sagaCoordinator.dispatchCompensation("PaymentService.Refund");\n}`,
+    options: [
+      { key: 'A', text: 'Thực hiện phát lệnh Two-Phase Commit (2PC) rollback lập tức trên toàn bộ các database liên quan.' },
+      { key: 'B', text: 'Gửi các Compensating Transaction ngược chiều tới các service đã thực hiện thành công trước đó (ví dụ: hoàn tiền tại Payment Service).' },
+      { key: 'C', text: 'Xóa sạch toàn bộ event log trên Kafka topic để hệ thống tự động quay lại trạng thái ban đầu.' },
+      { key: 'D', text: 'Bỏ qua bước lỗi và tiếp tục tiến hành xuất hóa đơn giao hàng cho người dùng.' }
+    ],
+    correct: 'B',
+    explanation: 'Trong kiến trúc phân tán microservices, do cơ sở dữ liệu bị phân tách, chúng ta không thể sử dụng giao dịch phân tán 2PC truyền thống vì gây nghẽn và giữ lock kéo dài. Orchestrator phải gửi các Compensating Transaction ngược chiều theo thứ tự đảo ngược để đưa hệ thống về trạng thái nhất quán cuối cùng (Eventual Consistency).'
+  },
+  4: {
+    title: 'Để giải quyết bài toán Dual-Write giữa Database Transaction và Message Broker (RabbitMQ/Kafka), mẫu thiết kế nào bảo đảm dữ liệu không bị thất thoát khi có sự cố mạng?',
+    code: `// Transactional Outbox Pattern\n@Transactional\npublic void completeOrder(Order order) {\n  orderRepository.save(order);\n  outboxRepository.save(new OutboxEvent("ORDER_COMPLETED", order));\n}`,
+    options: [
+      { key: 'A', text: 'Transactional Outbox Pattern kết hợp Debezium CDC hoặc Polling Publisher.' },
+      { key: 'B', text: 'Sử dụng HTTP REST synchronous call trực tiếp từ client.' },
+      { key: 'C', text: 'Tăng timeout kết nối TCP của RabbitMQ lên 60 giây.' },
+      { key: 'D', text: 'Shared Memory giữa hai tiến trình database và broker.' }
+    ],
+    correct: 'A',
+    explanation: 'Transactional Outbox ghi nhận sự kiện vào cùng một Local Database Transaction với entity nghiệp vụ, sau đó background worker hoặc CDC (Change Data Capture) sẽ đẩy tin nhắn lên Broker, bảo đảm tính At-Least-Once Delivery.'
+  },
+  9: {
+    title: 'Khi triển khai Distributed Caching bằng Redis 7 cho hệ thống có lưu lượng đọc cao (High-Read Traffic), giải pháp nào giúp phòng tránh hiện tượng Cache Stampede (Cache Avalanche)?',
+    code: `// Redis Distributed Mutex Lock Key\nString lockKey = "lock:course:" + courseId;\nboolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, "1", 5, TimeUnit.SECONDS);`,
+    options: [
+      { key: 'A', text: 'Xóa toàn bộ Redis key và query trực tiếp vào Database chính.' },
+      { key: 'B', text: 'Tăng kích thước RAM của Redis Cluster lên gấp đôi.' },
+      { key: 'C', text: 'Sử dụng Mutex Distributed Lock (Redlock) kết hợp TTL Jitter (random thêm thời gian hết hạn ngẫu nhiên).' },
+      { key: 'D', text: 'Chuyển toàn bộ dữ liệu Redis sang lưu trữ ở session cookie của client.' }
+    ],
+    correct: 'C',
+    explanation: 'TTL Jitter ngăn chặn việc hàng loạt key cùng hết hạn tại một thời điểm, và Mutex Lock (Redlock) bảo đảm chỉ một worker duy nhất được phép query database để làm mới cache khi key hết hạn, bảo vệ Database không bị quá tải.'
+  },
+  16: {
+    title: 'Trong giao tiếp bất đồng bộ qua RabbitMQ, cơ chế nào bảo đảm tin nhắn không bị mất khi Consumer bị crash đột ngột trong lúc đang xử lý payload?',
+    code: `// RabbitMQ Consumer Manual ACK\nchannel.basicConsume(QUEUE_NAME, false, (consumerTag, message) -> {\n  processBusiness(message);\n  channel.basicAck(message.getEnvelope().getDeliveryTag(), false);\n}, consumerTag -> {});`,
+    options: [
+      { key: 'A', text: 'Sử dụng Manual Acknowledgment (basicAck) sau khi xử lý nghiệp vụ thành công và cấu hình Durable Queue.' },
+      { key: 'B', text: 'Bật chế độ Auto-Ack để RabbitMQ tự động xóa tin nhắn ngay khi vừa gửi tới Consumer.' },
+      { key: 'C', text: 'Sử dụng giao thức UDP thay cho AMQP.' },
+      { key: 'D', text: 'Tắt Dead Letter Exchange (DLX) để tránh chuyển hướng tin nhắn.' }
+    ],
+    correct: 'A',
+    explanation: 'Manual Ack chỉ xác nhận với broker sau khi tác vụ hoàn tất trọn vẹn. Nếu consumer bị crash trước khi ack, tin nhắn sẽ tự động được re-queue hoặc chuyển vào DLQ theo chính sách xử lý lỗi.'
+  }
+};
+
+const TOTAL_QUESTIONS = 20;
+
+function getQuestionData(qNum) {
+  if (QUESTIONS_DATA[qNum]) {
+    return QUESTIONS_DATA[qNum];
+  }
+  return {
+    title: `Câu hỏi ${qNum}: Trong hệ thống phân tán, cơ chế nào bảo đảm tính nhất quán và hiệu năng cho mô hình giao tiếp giữa các services?`,
+    code: `// Microservice Communication Context\n@CircuitBreaker(name = "backendService", fallbackMethod = "fallback")\npublic Response callService() { return remoteClient.fetch(); }`,
+    options: [
+      { key: 'A', text: 'Triển khai Circuit Breaker và Retry Pattern với Exponential Backoff.' },
+      { key: 'B', text: 'Sử dụng kết nối đồng bộ không giới hạn timeout.' },
+      { key: 'C', text: 'Chia sẻ bộ nhớ chung (Shared Memory) giữa các containers.' },
+      { key: 'D', text: 'Bỏ qua kiểm tra lỗi để tối ưu hóa tốc độ truyền tải.' }
+    ],
+    correct: 'A',
+    explanation: 'Cơ chế Circuit Breaker và Retry có Backoff giúp hệ thống đối phó linh hoạt với các lỗi tạm thời (transient faults) của mạng và bảo vệ dịch vụ khỏi hiện tượng quá tải sụp đổ dây chuyền.'
+  };
+}
+
 export default function QuizRoomPage() {
   const navigate = useNavigate();
+  const { submitQuiz } = useAssessment();
 
-  // Hook tích hợp Assessment Service (bài kiểm tra trắc nghiệm, tính giờ và nộp bài)
-  const { quiz, fetchQuiz } = useAssessment();
-  // TODO: Gọi assessmentService.submitQuizAttempt(quizId, answers) khi nộp bài thi
+  // State
+  const [currentQuestionIdx, setCurrentQuestionIdx] = useState(3);
+  const [userAnswers, setUserAnswers] = useState({
+    1: 'A', 2: 'C', 3: 'B', 4: 'A', 5: 'B', 6: 'D', 7: 'A', 8: 'C',
+    9: 'A', 10: 'B', 11: 'A', 12: 'D', 13: 'B', 14: 'C', 15: 'B',
+    16: 'D', 17: 'A', 18: 'C', 19: 'B', 20: 'A'
+  });
+  const [flaggedQuestions, setFlaggedQuestions] = useState(new Set([4]));
+  const [totalSecondsLeft, setTotalSecondsLeft] = useState(24 * 60 + 35);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isReviewMode, setIsReviewMode] = useState(false);
+  const [matrixFilter, setMatrixFilter] = useState('all'); // 'all' | 'unanswered' | 'flagged'
 
+  // Modals
+  const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [isVerdictModalOpen, setIsVerdictModalOpen] = useState(false);
+  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
+
+  // Verdict Stats
+  const [verdictStats, setVerdictStats] = useState({
+    score: 18,
+    accuracy: 90,
+    timeSpent: '20:25',
+    passed: true
+  });
+
+  // Countdown timer
   useEffect(() => {
-    const scriptEl = document.createElement('script');
-    scriptEl.src = '/scripts/QuizRoomPage.js';
-    document.body.appendChild(scriptEl);
-    return () => {
-      scriptEl.remove();
-    };
-  }, []);
+    if (isSubmitted) return;
+    const timer = setInterval(() => {
+      setTotalSecondsLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          handleFinalSubmit();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isSubmitted]);
+
+  const formatTimer = (seconds) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const currentQ = useMemo(() => getQuestionData(currentQuestionIdx), [currentQuestionIdx]);
+
+  const answeredCount = Object.keys(userAnswers).length;
+  const unansweredCount = TOTAL_QUESTIONS - answeredCount;
+  const flaggedCount = flaggedQuestions.size;
+
+  const handleSelectOption = (key) => {
+    if (isReviewMode) return;
+    setUserAnswers(prev => ({ ...prev, [currentQuestionIdx]: key }));
+  };
+
+  const handleToggleFlag = () => {
+    setFlaggedQuestions(prev => {
+      const next = new Set(prev);
+      if (next.has(currentQuestionIdx)) {
+        next.delete(currentQuestionIdx);
+      } else {
+        next.add(currentQuestionIdx);
+      }
+      return next;
+    });
+  };
+
+  const handleFinalSubmit = useCallback(async () => {
+    setIsSubmitConfirmOpen(false);
+    setIsSubmitted(true);
+
+    // Calculate score
+    let correctCount = 0;
+    for (let i = 1; i <= TOTAL_QUESTIONS; i++) {
+      const q = getQuestionData(i);
+      if (userAnswers[i] === q.correct) {
+        correctCount++;
+      }
+    }
+
+    const accuracy = Math.round((correctCount / TOTAL_QUESTIONS) * 100);
+    const passed = accuracy >= 80;
+
+    setVerdictStats({
+      score: correctCount,
+      accuracy,
+      timeSpent: formatTimer(1500 - totalSecondsLeft),
+      passed
+    });
+
+    try {
+      await submitQuiz('quiz-1', userAnswers);
+    } catch {
+      // offline safe
+    }
+
+    setIsVerdictModalOpen(true);
+  }, [userAnswers, totalSecondsLeft, submitQuiz]);
+
+  const handleRetakeExam = () => {
+    setUserAnswers({});
+    setFlaggedQuestions(new Set());
+    setTotalSecondsLeft(25 * 60);
+    setIsSubmitted(false);
+    setIsReviewMode(false);
+    setIsVerdictModalOpen(false);
+    setCurrentQuestionIdx(1);
+    if (typeof window.showToast === 'function') {
+      window.showToast('Bắt đầu làm lại', 'Đã khởi tạo đề thi mới cho lượt làm bài của bạn.', 'info');
+    }
+  };
+
+  // Matrix Filtered Questions
+  const matrixQuestions = useMemo(() => {
+    const list = [];
+    for (let i = 1; i <= TOTAL_QUESTIONS; i++) {
+      if (matrixFilter === 'unanswered' && userAnswers[i]) continue;
+      if (matrixFilter === 'flagged' && !flaggedQuestions.has(i)) continue;
+      list.push(i);
+    }
+    return list;
+  }, [matrixFilter, userAnswers, flaggedQuestions]);
 
   return (
-    <div className="quizroompage-wrapper">
-
-
-  
-{/* ================= TOP FIXED TELEMETRY HEADER ================= */}
-
-  
-<header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs">
-    <div className="wrap min-h-20 py-3 flex items-center justify-between gap-5">
-      
-      {/* Exam Info */}
-      <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-        <Link to="/learn-player" className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs" title="Thoát bài thi">
-          <span className="material-symbols-outlined text-xl sm:text-2xl">arrow_back</span>
-        </Link>
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
-            <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ 80%</span>
-            <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline" id="headerAttemptBadge">LƯỢT LÀM 2/3</span>
-          </div>
-          <h1 className="text-xs sm:text-sm md:text-base font-extrabold text-[#0E1424] truncate tracking-tight">
-            Đánh Giá Cuối Khóa: Kiến Trúc Microservices Chịu Tải Cao
-          </h1>
-        </div>
-      </div>
-
-      {/* Telemetry: Countdown Timer, Attempt History & Submit CTA */}
-      <div className="flex items-center gap-3.5 sm:gap-4 shrink-0">
-        
-        {/* Countdown Timer HUD (UC-STU-07) */}
-        <div id="countdownTimerContainer" className="bg-[#FDECEB] border border-[#FBD8D6] px-4 sm:px-5 py-2.5 rounded-2xl flex items-center gap-2 sm:gap-2.5 transition-all shadow-xs">
-          <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E] animate-pulse">timer</span>
-          <span className="text-xs font-semibold text-[#6E6E7A] hidden md:inline">Thời gian:</span>
-          <span id="countdownTimer" className="font-mono text-sm sm:text-base font-black text-[#E5382E] tracking-tight">24:35</span>
-        </div>
-
-        {/* History Button (UC-STU-08 TH1) */}
-        <button onClick={(e) => { try { (new Function('event', 'e', "openHistoryDrawer()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-3.5 sm:px-4 py-2.5 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs">
-          <span className="material-symbols-outlined text-base sm:text-lg text-blue-600">history</span>
-          <span className="hidden sm:inline">Lịch Sử</span>
-        </button>
-
-        {/* Submit CTA (UC-STU-07 Luồng 6, 7) */}
-        <button id="btnHeaderSubmit" onClick={(e) => { try { (new Function('event', 'e', "openSubmitConfirmModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 sm:px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md cursor-pointer transition-all">
-          Nộp Bài Thi
-        </button>
-      </div>
-
-    </div>
-  </header>
-
-
-
-  
-{/* ================= STATE 1: PRE-EXAM INTRO CARD (UC-STU-07 Luồng chính bước 2, 3) ================= */}
-
-  
-<div id="preExamIntroView" className="hidden flex-1 max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-14 w-full space-y-7 animate-pop-in">
-    <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-sm space-y-7 text-center">
-      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto shadow-inner">
-        <span className="material-symbols-outlined text-3xl sm:text-4xl">quiz</span>
-      </div>
-
-      <div className="space-y-2.5 max-w-2xl mx-auto">
-        <span className="badge badge-red font-mono text-[11px] sm:text-xs px-3 py-0.5">ĐỀ THI TỔNG HỢP CUỐI KHÓA</span>
-        <h2 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-[#0E1424]">Kiểm Tra Đánh Giá Kiến Trúc Microservices</h2>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-          Bài kiểm tra trắc nghiệm chuẩn hóa nhằm thẩm định kiến thức chuyên môn trước khi cấp Giấy chứng nhận số Ed25519.
-        </p>
-      </div>
-
-      {/* Specs Matrix */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 font-mono">
-        <div className="p-3.5 sm:p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">SỐ LƯỢNG</div>
-          <div className="text-sm sm:text-base font-extrabold text-[#0E1424] mt-1">20 Câu hỏi</div>
-        </div>
-        <div className="p-3.5 sm:p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">THỜI GIAN</div>
-          <div className="text-sm sm:text-base font-extrabold text-[#0E1424] mt-1">25 Phút</div>
-        </div>
-        <div className="p-3.5 sm:p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">ĐIỂM ĐỖ</div>
-          <div className="text-sm sm:text-base font-extrabold text-emerald-600 mt-1">≥ 80% (16/20)</div>
-        </div>
-        <div className="p-3.5 sm:p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1]">
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">LƯỢT LÀM LẠI</div>
-          <div className="text-sm sm:text-base font-extrabold text-[#E5382E] mt-1">Lần 2 / 3</div>
-        </div>
-      </div>
-
-      {/* Policy Note (BR-QUIZ-03 & BR-QUIZ-04) */}
-      <div className="p-4 sm:p-5 bg-amber-50/70 border border-amber-200 rounded-2xl text-left text-xs sm:text-sm text-amber-950 space-y-2">
-        <div className="font-bold text-xs sm:text-sm flex items-center gap-2">
-          <span className="material-symbols-outlined text-base text-amber-700">info</span>
-          <span>Quy chế khảo thí &amp; Ghi nhận điểm số:</span>
-        </div>
-        <ul className="list-disc pl-5 space-y-1 text-xs text-amber-900 leading-relaxed">
-          <li><strong>Xáo trộn ngẫu nhiên:</strong> Thứ tự câu hỏi và các phương án lựa chọn được xáo trộn tự động cho mỗi lần làm bài (BR-QUIZ-04).</li>
-          <li><strong>Ghi nhận điểm cao nhất:</strong> Điểm số chính thức của bạn sẽ là điểm số cao nhất trong tất cả các lần thi (BR-QUIZ-03).</li>
-          <li><strong>Thu bài tự động:</strong> Khi đồng hồ đếm ngược về 00:00, bài thi sẽ được tự động nộp ngay lập tức (BR-QUIZ-01).</li>
-        </ul>
-      </div>
-
-      <div className="pt-1">
-        <button onClick={(e) => { try { (new Function('event', 'e', "startExamSession()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-7 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer">
-          Bắt Đầu Làm Bài Thi Ngay
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= STATE 2: ACTIVE EXAM LAYOUT (65/35 SPLIT) ================= */}
-
-  
-<main id="activeExamWorkspace" className="flex-1 max-w-[1640px] mx-auto px-4 sm:px-8 lg:px-12 py-8 lg:py-10 w-full flex flex-col gap-6">
-    
-    {/* Review Mode Notice Banner (When in Review Mode) */}
-    <div id="reviewModeBanner" className="hidden p-4 sm:p-5 bg-blue-50 border border-blue-200 rounded-2xl text-xs sm:text-sm text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-pop-in shadow-xs">
-      <div className="flex items-center gap-3">
-        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white border border-blue-200 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
-          <img src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-completed.png" alt="Hoàn thành" className="w-9 h-9 sm:w-10 sm:h-10 object-contain select-none" />
-        </div>
-        <div>
-          <div className="font-bold text-[#0E1424] text-xs sm:text-sm">Chế Độ Xem Lời Giải &amp; Phân Tích Đáp Án (Đã Nộp Bài)</div>
-          <div className="text-[11px] sm:text-xs text-slate-600">Đang hiển thị đáp án của bạn, đáp án chuẩn và phân tích chuyên sâu của giảng viên.</div>
-        </div>
-      </div>
-      <div className="flex items-center gap-2.5 shrink-0">
-        <button onClick={(e) => { try { (new Function('event', 'e', "openVerdictModalAgain()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-4 py-2.5 bg-white rounded-xl border border-blue-200 font-bold text-xs sm:text-sm text-blue-700 hover:bg-blue-100/60 cursor-pointer flex items-center gap-1.5 shadow-xs">
-          <span className="material-symbols-outlined text-base">fact_check</span>
-          <span>Xem Bảng Điểm</span>
-        </button>
-        <Link to="/student-dashboard" className="tactile-btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 shadow-xs">
-          <span className="material-symbols-outlined text-base">dashboard</span>
-          <span>Về Dashboard</span>
-        </Link>
-      </div>
-    </div>
-
-    {/* 2 Columns Workspace (65/35 Split) - Aligned to exact same top */}
-    <div className="w-full flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
-      
-      {/* Left Column: Question Content & Options (65%) */}
-      <div className="w-full lg:w-2/3">
-        
-        {/* Question Card */}
-        <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-sm space-y-8">
-        
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <span className="font-mono text-xs sm:text-sm font-bold text-[#E5382E] bg-[#FDECEB] px-3.5 py-1.5 rounded-xl border border-[#FBD8D6]" id="questionBadge">
-            CÂU HỎI 03 / 20
-          </span>
-          <label id="markReviewWrapper" className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A] hover:text-[#17171C] cursor-pointer select-none">
-            <input type="checkbox" id="markReviewCheck" onChange={(e) => { try { (new Function('event', 'e', "toggleReviewFlag()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-4 h-4 sm:w-5 sm:h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer" />
-            <span className="font-semibold">Đánh dấu cắm cờ xem lại</span>
-          </label>
-        </div>
-
-        <div className="space-y-4">
-          <h2 className="text-base sm:text-lg lg:text-xl font-bold text-[#0E1424] leading-relaxed" id="questionTitle">
-            Trong mô hình Saga Pattern dạng Orchestration, khi một bước trung gian (Sub-transaction) của Inventory Service bị lỗi Out-of-Stock, Orchestrator sẽ thực hiện hành động nào sau đây để bảo đảm tính toàn vẹn dữ liệu?
-          </h2>
-
-          {/* Technical Code Reference Box */}
-          <div id="questionCodeBox" className="p-4 sm:p-5 bg-[#0E1424] text-slate-200 rounded-2xl font-mono text-xs sm:text-sm leading-relaxed overflow-x-auto shadow-inner">
-            <span className="text-slate-400">// Orchestrator Compensation Dispatcher</span><br />
-            <span className="text-purple-400">if</span> (event.status == <span className="text-rose-400">FAILED</span>) &#123;<br />
-              sagaCoordinator.dispatchCompensation(<span className="text-emerald-400">"PaymentService.Refund"</span>);<br />
-            &#125;
-          </div>
-        </div>
-
-        {/* Answer Options */}
-        <div className="space-y-3.5 text-xs sm:text-sm font-medium" id="answerOptionsContainer">
-          {/* Rendered via JS */}
-        </div>
-
-        {/* Detailed Explanation Box (Only shown in Review Mode after submission) */}
-        <div id="explanationContainer" className="hidden p-5 sm:p-6 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs sm:text-sm text-emerald-950 space-y-2.5 animate-pop-in">
-          <div className="font-bold text-sm sm:text-base flex items-center gap-2 text-emerald-800">
-            <span className="material-symbols-outlined text-lg sm:text-xl">lightbulb</span>
-            <span>Giải Thích Đáp Án Chi Tiết (TS. Nguyễn Hoàng Nam)</span>
-          </div>
-          <p id="explanationText" className="leading-relaxed text-[#3F3F49] text-xs sm:text-sm">
-            <strong>Đáp án chính xác: B.</strong> Trong kiến trúc phân tán microservices, do cơ sở dữ liệu bị phân tách, chúng ta không thể sử dụng giao dịch phân tán 2PC truyền thống vì gây nghẽn và giữ lock kéo dài. Orchestrator phải gửi các Compensating Transaction ngược chiều theo thứ tự đảo ngược để đưa hệ thống về trạng thái nhất quán cuối cùng (Eventual Consistency).
-          </p>
-        </div>
-
-        {/* Navigation Buttons */}
-        <div className="flex items-center justify-between pt-6 border-t border-[#ECECF1] gap-4">
-          <button onClick={(e) => { try { (new Function('event', 'e', "prevQuestion()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnPrevQuestion" className="tactile-btn px-5 py-2.5 rounded-2xl border border-[#ECECF1] bg-white hover:bg-[#F8FAFC] text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs">
-            <span className="material-symbols-outlined text-base sm:text-lg">arrow_back</span>
-            <span>Câu Trước</span>
-          </button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "nextQuestion()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} id="btnNextQuestion" className="tactile-btn px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md flex items-center gap-1.5 cursor-pointer">
-            <span>Câu Kế Tiếp</span>
-            <span className="material-symbols-outlined text-base sm:text-lg">arrow_forward</span>
-          </button>
-        </div>
-
-      </div>
-
-    </div>
-
-    {/* Right Column: Question Jump Matrix & Filter (35%) */}
-    <div className="w-full lg:w-1/3 lg:sticky lg:top-24 self-start">
-      <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-sm space-y-5 max-h-[calc(100vh-7.5rem)] overflow-y-auto custom-scrollbar">
-        
-        {/* Countdown Timer HUD in Question Matrix */}
-        <div id="matrixTimerBox" className="bg-[#FDECEB] border border-[#FBD8D6] p-4 sm:p-5 rounded-2xl flex items-center justify-between shadow-xs transition-all">
-          <div className="flex items-center gap-3">
-            <div id="matrixTimerIconWrap" className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#E5382E] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <span id="matrixTimerIcon" className="material-symbols-outlined text-xl sm:text-2xl animate-pulse">timer</span>
-            </div>
-            <div>
-              <div id="matrixTimerTitle" className="text-xs font-bold text-[#0E1424]">Thời Gian Còn Lại</div>
-              <div id="matrixTimerSub" className="text-[11px] text-[#6E6E7A]">Tự động nộp khi hết giờ</div>
+    <div className="quizroompage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
+      {/* Top Header */}
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs">
+        <div className="wrap min-h-20 py-3 flex items-center justify-between gap-5">
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+            <Link
+              to="/learn-player"
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs"
+              title="Thoát bài thi"
+            >
+              <span className="material-symbols-outlined text-xl sm:text-2xl">arrow_back</span>
+            </Link>
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
+                <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ 80%</span>
+                <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline">LƯỢT LÀM 2/3</span>
+              </div>
+              <h1 className="text-xs sm:text-sm md:text-base font-extrabold text-[#0E1424] truncate tracking-tight">
+                Đánh Giá Cuối Khóa: Kiến Trúc Microservices Chịu Tải Cao
+              </h1>
             </div>
           </div>
-          <span id="matrixCountdownTimer" className="font-mono text-xl sm:text-2xl font-black text-[#E5382E] tracking-tight">24:35</span>
-        </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-extrabold text-sm sm:text-base text-[#0E1424]" id="matrixHeadingTitle">Ma Trận Câu Hỏi (20 Câu)</h3>
-          <span className="font-mono text-[11px] sm:text-xs text-[#E5382E] font-bold px-2.5 py-1 bg-[#FDECEB] rounded-lg" id="matrixProgressCount">14 / 20 ĐÃ LÀM</span>
-        </div>
-
-        {/* 4 State Legend (Taking Exam) */}
-        <div id="matrixLegendTaking" className="grid grid-cols-2 gap-2.5 text-xs text-[#6E6E7A] pt-3 border-t border-[#ECECF1]">
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-[#E5382E] shrink-0"></span>
-            <span>Đã trả lời (14)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded border-2 border-[#E5382E] bg-[#FDECEB] shrink-0"></span>
-            <span>Đang chọn</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-[#F8FAFC] border border-[#ECECF1] shrink-0"></span>
-            <span>Chưa làm (6)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-amber-400 shrink-0"></span>
-            <span>Đã cắm cờ (1)</span>
-          </div>
-        </div>
-
-        {/* Review Mode Legend (After Submission) */}
-        <div id="matrixLegendReview" className="hidden grid grid-cols-2 gap-2.5 text-xs text-[#6E6E7A] pt-3 border-t border-[#ECECF1]">
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-emerald-500 shrink-0"></span>
-            <span>Trả lời đúng (18)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-rose-500 shrink-0"></span>
-            <span>Trả lời sai (2)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded border-2 border-[#0E1424] bg-slate-100 shrink-0"></span>
-            <span>Đang xem</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 rounded bg-[#F8FAFC] border border-[#ECECF1] shrink-0"></span>
-            <span>Bỏ trống</span>
-          </div>
-        </div>
-
-        {/* Matrix Filter Pills (UX-FIRST) */}
-        <div id="matrixFilterBar" className="flex items-center gap-2 pt-1 overflow-x-auto text-xs">
-          <button onClick={(e) => { try { (new Function('event', 'e', "setMatrixFilter('all')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-mfilter="all" className="matrix-filter-pill px-3 py-1.5 rounded-xl font-bold bg-[#E5382E] text-white cursor-pointer shadow-xs">Tất cả (20)</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "setMatrixFilter('unanswered')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-mfilter="unanswered" className="matrix-filter-pill px-3 py-1.5 rounded-xl font-semibold bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1] hover:text-[#17171C] cursor-pointer">Chưa làm (6)</button>
-          <button onClick={(e) => { try { (new Function('event', 'e', "setMatrixFilter('flagged')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} data-mfilter="flagged" className="matrix-filter-pill px-3 py-1.5 rounded-xl font-semibold bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1] hover:text-[#17171C] cursor-pointer">Cắm cờ (1)</button>
-        </div>
-
-        {/* Matrix Grid (20 buttons) */}
-        <div className="grid grid-cols-5 gap-2 font-mono text-xs sm:text-sm pt-2" id="questionMatrixGrid">
-          {/* Rendered via JS */}
-        </div>
-
-        <button id="btnMatrixSubmit" onClick={(e) => { try { (new Function('event', 'e', "openSubmitConfirmModal()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn w-full py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md cursor-pointer transition-all">
-          Nộp Bài
-        </button>
-
-        {/* Link xem chi tiết đáp án dưới cùng ma trận sau khi nộp */}
-        <div id="matrixReviewLinkWrap" className="hidden text-center pt-1.5">
-          <a href="javascript:void(0)" onClick={(e) => { try { (new Function('event', 'e', "toggleReviewMode(true)")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#E5382E] hover:text-[#CC2E25] hover:underline cursor-pointer transition-all group">
-            <span>Xem chi tiết đáp án</span>
-            <span className="font-extrabold group-hover:translate-x-1 transition-transform">→</span>
-          </a>
-        </div>
-
-      </div>
-    </div>
-
-    </div>
-
-  </main>
-
-
-  
-{/* ================= SUBMIT CONFIRMATION MODAL (UC-STU-07 Luồng 7, 8 & TH3) ================= */}
-
-  
-<div id="submitConfirmModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-7 sm:p-9 space-y-5 animate-pop-in text-center">
-      
-      <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200 shadow-xs">
-        <span className="material-symbols-outlined text-3xl sm:text-4xl">assignment_late</span>
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-lg sm:text-xl font-bold text-[#0E1424]">Xác Nhận Nộp Bài Kiểm Tra?</h3>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed" id="submitConfirmSummaryText">
-          Bạn đã hoàn thành <strong className="text-[#0E1424]">14 / 20 câu</strong>. Vẫn còn <strong className="text-[#E5382E]">6 câu chưa trả lời</strong> (các câu bỏ trống sẽ được tính là câu sai).
-        </p>
-      </div>
-
-      <div className="p-3.5 sm:p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-mono text-[#6E6E7A] flex items-center justify-between">
-        <span className="font-sans font-medium">Thời gian còn lại:</span>
-        <span className="font-extrabold text-base sm:text-lg text-[#E5382E]" id="modalRemainingTimer">24:35</span>
-      </div>
-
-      <div className="flex items-center gap-3 pt-1">
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('submitConfirmModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="flex-1 py-3 rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-bold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer">
-          Quay Lại Làm Tiếp
-        </button>
-        <button onClick={(e) => { try { (new Function('event', 'e', "executeFinalSubmit()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm cursor-pointer">
-          Vẫn Nộp Bài Ngay
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* ================= INSTANT GRADING VERDICT MODAL (UC-STU-07 Luồng 9, 10 & TH4) ================= */}
-
-  
-<div id="verdictModal" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border-2 shadow-2xl w-full max-w-xl p-7 sm:p-9 space-y-5 animate-pop-in text-center relative" id="verdictCardBorder">
-      
-      {/* Close button on top right of modal */}
-      <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('verdictModal')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer" title="Đóng">
-        <span className="material-symbols-outlined text-xl sm:text-2xl">close</span>
-      </button>
-
-      {/* Mascot Completed Sticker (Hiển thị khi nộp bài) */}
-      <div id="verdictStickerContainer" className="flex justify-center -mt-1 mb-1">
-        <img id="verdictStickerImg" src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-completed.png" alt="Hoàn thành bài thi!" className="w-32 h-32 sm:w-40 sm:h-40 object-contain animate-pop-in drop-shadow-md select-none" />
-      </div>
-
-      <div className="w-18 h-18 rounded-full hidden items-center justify-center mx-auto shadow-xs" id="verdictIconContainer">
-        <span className="material-symbols-outlined text-3xl sm:text-4xl" id="verdictIcon">verified</span>
-      </div>
-
-      <div className="space-y-1.5">
-        <span className="badge font-mono text-[11px] sm:text-xs px-3 py-0.5" id="verdictBadge">KẾT QUẢ: ĐẠT YÊU CẦU (PASS ≥ 80%)</span>
-        <h2 className="text-xl sm:text-2xl font-extrabold text-[#0E1424]" id="verdictTitle">Chúc Mừng Bạn Đã Hoàn Thành Bài Thi!</h2>
-        <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed" id="verdictDesc">Hệ thống đã ghi nhận và chấm điểm tự động tức thì theo tiêu chuẩn BR-QUIZ-02.</p>
-      </div>
-
-      {/* Score Ring Summary */}
-      <div className="p-5 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 font-mono">
-        <div>
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">ĐIỂM SỐ</div>
-          <div className="text-xl sm:text-2xl font-black text-[#E5382E] mt-1.5" id="verdictScore">18 / 20</div>
-        </div>
-        <div>
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">TỶ LỆ ĐÚNG</div>
-          <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-1.5" id="verdictAccuracy">90%</div>
-        </div>
-        <div>
-          <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase tracking-wider">THỜI GIAN LÀM</div>
-          <div className="text-xl sm:text-2xl font-black text-[#0E1424] mt-1.5" id="verdictTimeSpent">20:25</div>
-        </div>
-      </div>
-
-      {/* Highest Score & Retake Policy Callout (BR-QUIZ-03) */}
-      <div className="p-3.5 sm:p-4 bg-amber-50/60 rounded-2xl border border-amber-200 text-xs text-amber-950 font-medium text-left leading-relaxed">
-        💡 <strong>Điểm số cao nhất được lưu:</strong> <span id="highestScoreRecordedText" className="font-bold">18/20 (90%)</span> • Số lượt làm lại còn lại: <strong id="retakesLeftText">1 lượt</strong>.
-      </div>
-
-      {/* Actions */}
-      <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
-        <button id="btnRetakeAction" onClick={(e) => { try { (new Function('event', 'e', "retakeExam()")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="w-full sm:flex-1 py-3 rounded-2xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] cursor-pointer transition-all">
-          Làm Lại Bài Thi
-        </button>
-        <Link id="btnGetCertAction" to="/student-dashboard" className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all">
-          <span className="material-symbols-outlined text-base sm:text-lg">workspace_premium</span>
-          <span>Nhận Bằng</span>
-        </Link>
-      </div>
-
-      {/* Link xem chi tiết đáp án ở dưới cùng với dấu -> */}
-      <div className="pt-2.5 border-t border-[#ECECF1]/70">
-        <a href="javascript:void(0)" onClick={(e) => { try { (new Function('event', 'e', "closeModal('verdictModal'); toggleReviewMode(true);")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#E5382E] hover:text-[#CC2E25] hover:underline cursor-pointer transition-all group">
-          <span>Xem chi tiết đáp án</span>
-          <span className="font-extrabold group-hover:translate-x-1 transition-transform">→</span>
-        </a>
-      </div>
-
-    </div>
-  </div>
-
-
-  
-{/* ================= ATTEMPT HISTORY DRAWER ================= */}
-
-  
-<div id="historyDrawer" className="lms-modal hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl p-8 sm:p-10 space-y-6 sm:space-y-7 animate-pop-in max-h-[90vh] overflow-y-auto custom-scrollbar">
-      
-      {/* Drawer Header */}
-      <div className="flex items-start justify-between pb-5 border-b border-[#ECECF1]">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] text-[#0E1424] flex items-center justify-center shrink-0 shadow-2xs">
-            <span className="material-symbols-outlined text-2xl">history</span>
-          </div>
-          <div>
-            <h2 className="font-extrabold text-lg sm:text-xl text-[#0E1424]">Lịch Sử Các Lần Làm Bài</h2>
-            <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Kết quả công nhận theo lần điểm cao nhất • Chuẩn đạt ≥ 80%</p>
-          </div>
-        </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('historyDrawer')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="text-slate-400 hover:text-slate-700 p-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer" title="Đóng">
-          <span className="material-symbols-outlined text-xl sm:text-2xl">close</span>
-        </button>
-      </div>
-
-      {/* Quick Summary (3 minimalist cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        {/* Stat 1: Điểm Cao Nhất */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Điểm Cao Nhất</span>
-          <div className="my-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-[#0E1424] font-mono">18<span className="text-base text-[#6E6E7A] font-medium">/20</span></span>
-            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">90% • Đạt</span>
-          </div>
-          <span className="text-xs text-[#6E6E7A]">Vượt chuẩn đỗ (+10%)</span>
-        </div>
-
-        {/* Stat 2: Số Lần Đã Thi */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Số Lần Đã Làm</span>
-          <div className="my-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-[#0E1424] font-mono">2<span className="text-base text-[#6E6E7A] font-medium">/3</span></span>
-            <span className="text-xs font-semibold text-[#6E6E7A]">lượt thi</span>
-          </div>
-          <span className="text-xs text-blue-600 font-medium">Còn lại 1 lượt làm lại</span>
-        </div>
-
-        {/* Stat 3: Thời Gian Nhanh Nhất */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-[#6E6E7A] uppercase tracking-wider">Thời Gian Nhanh Nhất</span>
-          <div className="my-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-[#0E1424] font-mono">20:25</span>
-            <span className="text-xs font-semibold text-[#6E6E7A]">phút</span>
-          </div>
-          <span className="text-xs text-[#6E6E7A]">Thời lượng đề: 25:00</span>
-        </div>
-      </div>
-
-      {/* Attempt Cards List */}
-      <div className="space-y-3.5">
-
-        {/* Attempt #2 (Passed - Best Score) */}
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/20 p-5 sm:p-6 transition-all hover:border-emerald-300 hover:shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="font-extrabold text-base text-[#0E1424]">Lần làm bài 02</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                Điểm cao nhất • Đạt
+          <div className="flex items-center gap-3.5 sm:gap-4 shrink-0">
+            <div className="bg-[#FDECEB] border border-[#FBD8D6] px-4 sm:px-5 py-2.5 rounded-2xl flex items-center gap-2 sm:gap-2.5 shadow-xs">
+              <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E]">timer</span>
+              <span className="text-xs font-semibold text-[#6E6E7A] hidden md:inline">Thời gian:</span>
+              <span className="font-mono text-sm sm:text-base font-black text-[#E5382E] tracking-tight">
+                {formatTimer(totalSecondsLeft)}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#6E6E7A] font-mono">
-              <span className="material-symbols-outlined text-sm text-slate-400">calendar_today</span>
-              <span>18/09/2026 • 20:30</span>
-            </div>
-          </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
-            <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
-              <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Điểm số</div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono mt-0.5">
-                  18<span className="text-base text-[#6E6E7A] font-medium">/20</span>
-                  <span className="text-xs font-bold text-emerald-600 font-sans ml-1.5">(90%)</span>
-                </div>
-              </div>
-              <div className="h-8 w-px bg-[#ECECF1] hidden sm:block"></div>
-              <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Chi tiết câu</div>
-                <div className="text-sm font-semibold text-[#0E1424] mt-1">
-                  <span className="text-emerald-700 font-bold">18 đúng</span> • <span className="text-rose-600 font-bold">2 sai</span>
-                </div>
-              </div>
-              <div className="h-8 w-px bg-[#ECECF1] hidden sm:block"></div>
-              <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Thời gian</div>
-                <div className="text-sm font-semibold text-[#0E1424] mt-1">20 phút 25 giây</div>
-              </div>
-            </div>
-
-            <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('historyDrawer'); toggleReviewMode(true);")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0 shadow-xs">
-              <span className="material-symbols-outlined text-base">fact_check</span>
-              <span>Xem Lời Giải</span>
+            <button
+              type="button"
+              onClick={() => setIsHistoryDrawerOpen(true)}
+              className="tactile-btn px-3.5 sm:px-4 py-2.5 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <span className="material-symbols-outlined text-base sm:text-lg text-blue-600">history</span>
+              <span className="hidden sm:inline">Lịch Sử</span>
             </button>
+
+            {!isSubmitted && (
+              <button
+                type="button"
+                onClick={() => setIsSubmitConfirmOpen(true)}
+                className="tactile-btn px-5 sm:px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md cursor-pointer transition-all"
+              >
+                Nộp Bài Thi
+              </button>
+            )}
           </div>
         </div>
+      </header>
 
-        {/* Attempt #1 (Failed) */}
-        <div className="rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 transition-all hover:border-slate-300 hover:shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="font-extrabold text-base text-[#0E1424]">Lần làm bài 01</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-[#6E6E7A]">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                Chưa đạt
+      {/* Main Workspace */}
+      <main className="flex-1 max-w-[1640px] mx-auto px-4 sm:px-8 lg:px-12 py-8 lg:py-10 w-full flex flex-col gap-6">
+        {/* Review Mode Banner */}
+        {isReviewMode && (
+          <div className="p-4 sm:p-5 bg-blue-50 border border-blue-200 rounded-2xl text-xs sm:text-sm text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-pop-in shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-white border border-blue-200 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-blue-600 text-2xl">fact_check</span>
+              </div>
+              <div>
+                <div className="font-bold text-[#0E1424] text-xs sm:text-sm">Chế Độ Xem Lời Giải &amp; Phân Tích Đáp Án (Đã Nộp Bài)</div>
+                <div className="text-[11px] sm:text-xs text-slate-600">Hiển thị đáp án đã chọn, đáp án chuẩn và phân tích của giảng viên.</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsVerdictModalOpen(true)}
+                className="tactile-btn px-4 py-2.5 bg-white rounded-xl border border-blue-200 font-bold text-xs sm:text-sm text-blue-700 hover:bg-blue-100/60 cursor-pointer flex items-center gap-1.5 shadow-xs"
+              >
+                <span className="material-symbols-outlined text-base">fact_check</span>
+                <span>Xem Bảng Điểm</span>
+              </button>
+              <Link
+                to="/student-dashboard"
+                className="tactile-btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 shadow-xs"
+              >
+                <span className="material-symbols-outlined text-base">dashboard</span>
+                <span>Về Dashboard</span>
+              </Link>
+            </div>
+          </div>
+        )}
+
+        <div className="w-full flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
+          {/* Left Column: Question & Options (65%) */}
+          <div className="w-full lg:w-2/3">
+            <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-sm space-y-8">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <span className="font-mono text-xs sm:text-sm font-bold text-[#E5382E] bg-[#FDECEB] px-3.5 py-1.5 rounded-xl border border-[#FBD8D6]">
+                  CÂU HỎI {String(currentQuestionIdx).padStart(2, '0')} / {TOTAL_QUESTIONS}
+                </span>
+
+                {!isReviewMode && (
+                  <label className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A] hover:text-[#17171C] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={flaggedQuestions.has(currentQuestionIdx)}
+                      onChange={handleToggleFlag}
+                      className="w-4 h-4 sm:w-5 sm:h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                    />
+                    <span className="font-semibold">Đánh dấu cắm cờ xem lại</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <h2 className="text-base sm:text-lg lg:text-xl font-bold text-[#0E1424] leading-relaxed">
+                  {currentQ.title}
+                </h2>
+
+                {currentQ.code && (
+                  <div className="p-4 sm:p-5 bg-[#0E1424] text-slate-200 rounded-2xl font-mono text-xs sm:text-sm leading-relaxed overflow-x-auto shadow-inner">
+                    <pre className="font-mono">{currentQ.code}</pre>
+                  </div>
+                )}
+              </div>
+
+              {/* Options */}
+              <div className="space-y-3.5 text-xs sm:text-sm font-medium">
+                {currentQ.options.map((opt) => {
+                  const isSelected = userAnswers[currentQuestionIdx] === opt.key;
+                  const isCorrect = opt.key === currentQ.correct;
+
+                  let optionClass = 'bg-[#F8FAFC] border-[#ECECF1] hover:border-slate-300 text-[#17171C]';
+
+                  if (isReviewMode) {
+                    if (isCorrect) {
+                      optionClass = 'bg-emerald-50 border-2 border-emerald-500 text-emerald-950 font-bold';
+                    } else if (isSelected && !isCorrect) {
+                      optionClass = 'bg-rose-50 border-2 border-rose-500 text-rose-950 line-through';
+                    }
+                  } else if (isSelected) {
+                    optionClass = 'bg-[#FDECEB] border-2 border-[#E5382E] text-[#E5382E] font-bold shadow-xs';
+                  }
+
+                  return (
+                    <div
+                      key={opt.key}
+                      onClick={() => handleSelectOption(opt.key)}
+                      className={`p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex items-center gap-3.5 ${optionClass}`}
+                    >
+                      <span className="w-8 h-8 rounded-xl font-mono font-bold flex items-center justify-center shrink-0 border border-current">
+                        {opt.key}
+                      </span>
+                      <span className="flex-1 leading-relaxed">{opt.text}</span>
+                      {isReviewMode && isCorrect && (
+                        <span className="material-symbols-outlined text-emerald-600 text-xl">check_circle</span>
+                      )}
+                      {isReviewMode && isSelected && !isCorrect && (
+                        <span className="material-symbols-outlined text-rose-500 text-xl">cancel</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Explanation in Review Mode */}
+              {isReviewMode && (
+                <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs sm:text-sm text-emerald-950 space-y-2.5 animate-pop-in">
+                  <div className="font-bold text-sm sm:text-base flex items-center gap-2 text-emerald-800">
+                    <span className="material-symbols-outlined text-lg sm:text-xl">lightbulb</span>
+                    <span>Giải Thích Đáp Án Chi Tiết</span>
+                  </div>
+                  <p className="leading-relaxed text-[#3F3F49] text-xs sm:text-sm">
+                    {currentQ.explanation}
+                  </p>
+                </div>
+              )}
+
+              {/* Question Navigation */}
+              <div className="flex items-center justify-between pt-6 border-t border-[#ECECF1] gap-4">
+                <button
+                  type="button"
+                  disabled={currentQuestionIdx === 1}
+                  onClick={() => setCurrentQuestionIdx(prev => Math.max(1, prev - 1))}
+                  className="tactile-btn px-5 py-2.5 rounded-2xl border border-[#ECECF1] bg-white hover:bg-[#F8FAFC] disabled:opacity-40 text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <span className="material-symbols-outlined text-base sm:text-lg">arrow_back</span>
+                  <span>Câu Trước</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentQuestionIdx === TOTAL_QUESTIONS}
+                  onClick={() => setCurrentQuestionIdx(prev => Math.min(TOTAL_QUESTIONS, prev + 1))}
+                  className="tactile-btn px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] disabled:opacity-40 text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Câu Kế Tiếp</span>
+                  <span className="material-symbols-outlined text-base sm:text-lg">arrow_forward</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Question Jump Matrix & Filter (35%) */}
+          <div className="w-full lg:w-1/3 lg:sticky lg:top-24 self-start">
+            <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-sm space-y-5 max-h-[calc(100vh-7.5rem)] overflow-y-auto custom-scrollbar">
+              <div className="bg-[#FDECEB] border border-[#FBD8D6] p-4 sm:p-5 rounded-2xl flex items-center justify-between shadow-xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#E5382E] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <span className="material-symbols-outlined text-xl sm:text-2xl">timer</span>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-[#0E1424]">Thời Gian Còn Lại</div>
+                    <div className="text-[11px] text-[#6E6E7A]">Tự động nộp khi hết giờ</div>
+                  </div>
+                </div>
+                <span className="font-mono text-xl sm:text-2xl font-black text-[#E5382E] tracking-tight">
+                  {formatTimer(totalSecondsLeft)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold text-sm sm:text-base text-[#0E1424]">
+                  Ma Trận Câu Hỏi ({TOTAL_QUESTIONS} Câu)
+                </h3>
+                <span className="font-mono text-[11px] sm:text-xs text-[#E5382E] font-bold px-2.5 py-1 bg-[#FDECEB] rounded-lg">
+                  {answeredCount} / {TOTAL_QUESTIONS} ĐÃ LÀM
+                </span>
+              </div>
+
+              {/* Filter pills */}
+              <div className="flex items-center gap-2 pt-1 overflow-x-auto text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMatrixFilter('all')}
+                  className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors ${
+                    matrixFilter === 'all' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  }`}
+                >
+                  Tất cả ({TOTAL_QUESTIONS})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMatrixFilter('unanswered')}
+                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer transition-colors ${
+                    matrixFilter === 'unanswered' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  }`}
+                >
+                  Chưa làm ({unansweredCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMatrixFilter('flagged')}
+                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer transition-colors ${
+                    matrixFilter === 'flagged' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  }`}
+                >
+                  Cắm cờ ({flaggedCount})
+                </button>
+              </div>
+
+              {/* Jump Buttons Grid */}
+              <div className="grid grid-cols-5 gap-2.5 pt-2">
+                {matrixQuestions.map((qNum) => {
+                  const isCurrent = currentQuestionIdx === qNum;
+                  const isAnswered = Boolean(userAnswers[qNum]);
+                  const isFlagged = flaggedQuestions.has(qNum);
+                  const isCorrect = isReviewMode && (userAnswers[qNum] === getQuestionData(qNum).correct);
+
+                  let btnClass = 'bg-[#F8FAFC] border-[#ECECF1] text-[#6E6E7A] hover:bg-slate-100';
+
+                  if (isReviewMode) {
+                    btnClass = isCorrect ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white';
+                  } else if (isCurrent) {
+                    btnClass = 'bg-[#FDECEB] border-2 border-[#E5382E] text-[#E5382E] font-bold';
+                  } else if (isFlagged) {
+                    btnClass = 'bg-amber-400 text-white font-bold';
+                  } else if (isAnswered) {
+                    btnClass = 'bg-[#E5382E] text-white font-bold';
+                  }
+
+                  return (
+                    <button
+                      key={qNum}
+                      type="button"
+                      onClick={() => setCurrentQuestionIdx(qNum)}
+                      className={`h-11 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${btnClass}`}
+                    >
+                      {String(qNum).padStart(2, '0')}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Submit Button in Matrix Panel */}
+              {!isSubmitted && (
+                <div className="pt-3 border-t border-[#ECECF1]">
+                  <button
+                    type="button"
+                    onClick={() => setIsSubmitConfirmOpen(true)}
+                    className="tactile-btn w-full py-3.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all"
+                  >
+                    Nộp Bài Khảo Thí
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* ================= MODAL: SUBMIT CONFIRMATION ================= */}
+      {isSubmitConfirmOpen && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-7 sm:p-9 space-y-6 animate-pop-in text-center">
+            <div className="w-16 h-16 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto shadow-xs">
+              <span className="material-symbols-outlined text-3xl">send</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424]">Xác Nhận Nộp Bài Thi Sát Hạch?</h3>
+              <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
+                Sau khi nộp bài, hệ thống sẽ chấm điểm tự động và khóa bài làm. Bạn có thể xem lại lời giải chi tiết ngay sau đó.
+              </p>
+            </div>
+
+            <div className="p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 font-mono text-xs">
+              <div>
+                <div className="text-[11px] text-[#6E6E7A]">ĐÃ TRẢ LỜI</div>
+                <div className="text-base font-bold text-[#E5382E] mt-0.5">{answeredCount} Câu</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#6E6E7A]">CHƯA LÀM</div>
+                <div className="text-base font-bold text-[#0E1424] mt-0.5">{unansweredCount} Câu</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#6E6E7A]">CẮM CỜ</div>
+                <div className="text-base font-bold text-amber-600 mt-0.5">{flaggedCount} Câu</div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsSubmitConfirmOpen(false)}
+                className="flex-1 py-3 rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-bold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer"
+              >
+                Quay Lại Làm Tiếp
+              </button>
+              <button
+                type="button"
+                onClick={handleFinalSubmit}
+                className="tactile-btn flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm cursor-pointer"
+              >
+                Xác Nhận Nộp Bài
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: INSTANT GRADING VERDICT ================= */}
+      {isVerdictModalOpen && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border-2 border-emerald-400 shadow-2xl w-full max-w-xl p-7 sm:p-9 space-y-5 animate-pop-in text-center relative">
+            <button
+              type="button"
+              onClick={() => setIsVerdictModalOpen(false)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-xl">close</span>
+            </button>
+
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <span className="material-symbols-outlined text-4xl">verified</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="badge badge-green font-mono text-[11px] px-3 py-0.5">
+                KẾT QUẢ: {verdictStats.passed ? 'ĐẠT YÊU CẦU (PASS ≥ 80%)' : 'CHƯA ĐẠT (FAIL < 80%)'}
               </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#0E1424]">
+                {verdictStats.passed ? 'Chúc Mừng Bạn Đã Vượt Qua Kỳ Thi!' : 'Rất Tiếc, Bạn Chưa Đạt Chuẩn!'}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
+                Hệ thống đã chấm điểm tự động tức thì theo tiêu chuẩn khảo thí BrainZone LMS.
+              </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#6E6E7A] font-mono">
-              <span className="material-symbols-outlined text-sm text-slate-400">calendar_today</span>
-              <span>14/09/2026 • 14:15</span>
-            </div>
-          </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
-            <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
+            <div className="p-5 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 font-mono">
               <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Điểm số</div>
-                <div className="text-2xl sm:text-3xl font-black text-rose-600 font-mono mt-0.5">
-                  13<span className="text-base text-[#6E6E7A] font-medium">/20</span>
-                  <span className="text-xs font-bold text-rose-600 font-sans ml-1.5">(65%)</span>
+                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">ĐIỂM SỐ</div>
+                <div className="text-xl sm:text-2xl font-black text-[#E5382E] mt-1.5">
+                  {verdictStats.score} / {TOTAL_QUESTIONS}
                 </div>
               </div>
-              <div className="h-8 w-px bg-[#ECECF1] hidden sm:block"></div>
               <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Chi tiết câu</div>
-                <div className="text-sm font-semibold text-[#0E1424] mt-1">
-                  <span className="text-emerald-700 font-bold">13 đúng</span> • <span className="text-rose-600 font-bold">7 sai</span>
+                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">TỶ LỆ ĐÚNG</div>
+                <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-1.5">
+                  {verdictStats.accuracy}%
                 </div>
               </div>
-              <div className="h-8 w-px bg-[#ECECF1] hidden sm:block"></div>
               <div>
-                <div className="text-[11px] font-semibold text-[#6E6E7A] uppercase tracking-wider">Thời gian</div>
-                <div className="text-sm font-semibold text-[#0E1424] mt-1">24 phút 10 giây</div>
+                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">THỜI GIAN</div>
+                <div className="text-xl sm:text-2xl font-black text-[#0E1424] mt-1.5">
+                  {verdictStats.timeSpent}
+                </div>
               </div>
             </div>
 
-            <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('historyDrawer'); toggleReviewMode(true);")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-5 py-2.5 bg-[#F8FAFC] hover:bg-slate-100 text-[#0E1424] border border-[#ECECF1] rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0">
-              <span className="material-symbols-outlined text-base">visibility</span>
-              <span>Xem Lại</span>
-            </button>
+            <div className="p-3.5 bg-amber-50/60 rounded-2xl border border-amber-200 text-xs text-amber-950 font-medium text-left leading-relaxed">
+              💡 <strong>Điểm số cao nhất được lưu:</strong> {verdictStats.score}/20 ({verdictStats.accuracy}%) • Số lượt làm lại còn lại: 1 lượt.
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleRetakeExam}
+                className="w-full sm:flex-1 py-3 rounded-2xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] cursor-pointer"
+              >
+                Làm Lại Bài Thi
+              </button>
+              <Link
+                to="/certificate-verify?cert=LMS-CERT-2026-8821"
+                className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-base">workspace_premium</span>
+                <span>Nhận Chứng Chỉ</span>
+              </Link>
+            </div>
+
+            <div className="pt-2 border-t border-[#ECECF1]/70">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsVerdictModalOpen(false);
+                  setIsReviewMode(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#E5382E] hover:underline cursor-pointer"
+              >
+                <span>Xem chi tiết đáp án &amp; lời giải</span>
+                <span>→</span>
+              </button>
+            </div>
           </div>
         </div>
+      )}
 
-      </div>
+      {/* ================= DRAWER: ATTEMPT HISTORY ================= */}
+      {isHistoryDrawerOpen && (
+        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl p-8 sm:p-10 space-y-6 animate-pop-in max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <div className="flex items-start justify-between pb-5 border-b border-[#ECECF1]">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] text-[#0E1424] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-2xl">history</span>
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-lg sm:text-xl text-[#0E1424]">Lịch Sử Các Lần Làm Bài</h2>
+                  <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Kết quả công nhận theo lần điểm cao nhất • Chuẩn đạt ≥ 80%</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsHistoryDrawerOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-2 rounded-xl cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-xl sm:text-2xl">close</span>
+              </button>
+            </div>
 
-      {/* Footer Note & Close */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#ECECF1]">
-        <div className="flex items-center gap-2 text-xs text-[#6E6E7A]">
-          <span className="material-symbols-outlined text-base text-[#0E1424]">info</span>
-          <span>Bạn vẫn còn <strong>1 lượt làm bài</strong> nếu muốn cải thiện kết quả.</span>
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/20 p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-base text-[#0E1424]">Lần làm bài 02 (Điểm cao nhất • Đạt)</div>
+                  <span className="text-xs font-mono text-slate-500">18/09/2026 • 20:30</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="font-mono text-2xl font-black text-emerald-700">18 / 20 (90%)</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHistoryDrawerOpen(false);
+                      setIsReviewMode(true);
+                    }}
+                    className="tactile-btn px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-xs cursor-pointer"
+                  >
+                    Xem Lời Giải
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#ECECF1] bg-white p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-base text-[#0E1424]">Lần làm bài 01 (Chưa đạt)</div>
+                  <span className="text-xs font-mono text-slate-500">14/09/2026 • 14:15</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="font-mono text-2xl font-black text-rose-600">13 / 20 (65%)</div>
+                  <span className="text-xs text-[#6E6E7A]">24 phút 10 giây</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-4 border-t border-[#ECECF1]">
+              <button
+                type="button"
+                onClick={() => setIsHistoryDrawerOpen(false)}
+                className="px-6 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-xs cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
         </div>
-        <button onClick={(e) => { try { (new Function('event', 'e', "closeModal('historyDrawer')")).call(e.currentTarget, e, e); } catch (err) { console.error(err); } }} className="tactile-btn px-6 py-2.5 rounded-xl bg-[#0E1424] hover:bg-slate-800 text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs transition-all">
-          Đóng
-        </button>
-      </div>
-    </div>
-  </div>
-
-
-  
-{/* Shared Global Modals & JS Components */}
-
-  
-
-
-
-  
-{/* Quiz Room Controller (UC-STU-07 & UC-STU-08) */}
-
-  
-
-
-
-
-
+      )}
     </div>
   );
 }
