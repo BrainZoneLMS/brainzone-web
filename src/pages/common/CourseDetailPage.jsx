@@ -254,35 +254,35 @@ export default function CourseDetailPage() {
       {/* Main Container */}
       <main className="wrap py-8 sm:py-12 space-y-10 flex-1">
         {/* Course Header Banner */}
-        <section className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-xs space-y-6">
-          <div className="flex flex-col lg:flex-row gap-8 items-start justify-between">
-            <div className="space-y-4 max-w-2xl">
+        <section className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-8 lg:gap-10 xl:gap-12 items-start">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="badge badge-red font-mono text-xs font-bold px-3 py-1">MICROSERVICES</span>
                 <span className="badge badge-amber font-mono text-xs font-bold px-3 py-1">CHUYÊN SÂU (ADVANCED)</span>
                 <span className="text-xs text-[#6E6E7A] font-mono">MÃ KHÓA HỌC: #CRS-8821</span>
               </div>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0E1424] tracking-tight leading-tight">
-                Thiết Kế Kiến Trúc Microservices Chịu Tải Cao (High-Throughput)
+                {course.title}
               </h1>
-              <p className="text-sm sm:text-base text-[#555562] leading-relaxed">
-                Làm chủ phân rã Domain-Driven Design, xử lý Transaction phân tán bằng Saga Orchestration, Transactional Outbox Pattern và Event-Driven với Apache Kafka quy mô Enterprise.
+              <p className="text-sm sm:text-base text-[#555562] leading-relaxed max-w-2xl">
+                {course.desc}
               </p>
 
               {/* Meta stats */}
-              <div className="flex flex-wrap items-center gap-y-2 gap-x-6 text-xs sm:text-sm font-medium text-[#6E6E7A] pt-2">
+              <div className="flex flex-wrap items-center gap-y-2.5 gap-x-6 text-xs sm:text-sm font-medium text-[#6E6E7A] pt-2">
                 <span className="flex items-center gap-1.5 text-amber-500 font-bold">
                   <span className="material-symbols-outlined text-base">star</span>
-                  <span className="text-[#0E1424]">4.9</span>
-                  <span className="text-[#6E6E7A] font-normal">(1,420 đánh giá)</span>
+                  <span className="text-[#0E1424]">{course.rating}</span>
+                  <span className="text-[#6E6E7A] font-normal">({course.reviews?.toLocaleString('en-US') || '1,420'} đánh giá)</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-[#E5382E]">groups</span>
-                  <span>14,820 kỹ sư theo học</span>
+                  <span>{course.enrolled?.toLocaleString('en-US') || '14,820'} kỹ sư theo học</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-[#E5382E]">schedule</span>
-                  <span>48 giờ video VOD • 14 bài Lab</span>
+                  <span>{course.hours || 48} giờ video VOD • 14 bài Lab</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-emerald-600">verified</span>
@@ -292,45 +292,53 @@ export default function CourseDetailPage() {
             </div>
 
             {/* Price & Action Box */}
-            <div className="w-full lg:w-80 bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl p-6 space-y-4 shrink-0">
-              <div className="space-y-1">
-                <span className="text-xs font-semibold text-[#6E6E7A]">Học phí trọn gói khóa học</span>
-                <div className="flex items-baseline gap-2 font-mono">
-                  <span className="text-2xl sm:text-3xl font-extrabold text-[#E5382E]">2,490,000 đ</span>
-                  <span className="text-sm text-slate-400 line-through">4,500,000 đ</span>
+            <div className="w-full bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl p-7 sm:p-8 space-y-5 shadow-xs">
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-[#6E6E7A] tracking-wide">Học phí trọn gói khóa học</span>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="text-2xl sm:text-3xl font-extrabold text-[#E5382E] tracking-tight whitespace-nowrap">
+                    {course.price > 0 ? `${course.price.toLocaleString('vi-VN')} đ` : 'Miễn phí'}
+                  </span>
+                  {course.price > 0 && (
+                    <span className="text-sm sm:text-base text-slate-400 line-through whitespace-nowrap">
+                      4,500,000 đ
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleEnrollClick}
-                className="tactile-btn w-full py-3.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95"
-              >
-                <span className="material-symbols-outlined text-xl">
-                  {isEnrolled ? 'play_arrow' : 'shopping_cart_checkout'}
-                </span>
-                <span>{isEnrolled ? 'Vào Học Ngay' : 'Ghi Danh Khóa Học'}</span>
-              </button>
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleEnrollClick}
+                  className="tactile-btn w-full py-3.5 px-6 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2.5 cursor-pointer transition-transform active:scale-95"
+                >
+                  <span className="material-symbols-outlined text-xl">
+                    {isEnrolled ? 'play_arrow' : 'shopping_cart_checkout'}
+                  </span>
+                  <span>{isEnrolled ? 'Vào Học Ngay' : 'Ghi Danh Khóa Học'}</span>
+                </button>
 
-              <Link
-                to="/learn-player?preview=1"
-                className="tactile-btn w-full py-3 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-lg text-[#E5382E]">play_circle</span>
-                <span>Học Thử Video Mẫu (Miễn phí)</span>
-              </Link>
+                <Link
+                  to="/learn-player?preview=1"
+                  className="tactile-btn w-full py-3 px-6 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-lg text-[#E5382E]">play_circle</span>
+                  <span>Học Thử Video Mẫu (Miễn phí)</span>
+                </Link>
+              </div>
 
-              <div className="pt-2 border-t border-[#ECECF1] text-xs text-[#6E6E7A] space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">check</span>
+              <div className="pt-3 border-t border-[#ECECF1] text-xs sm:text-sm text-[#555562] space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
                   <span>Quyền truy cập video VOD trọn đời</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">check</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
                   <span>Tài liệu &amp; 14 bài Lab Docker/K8s</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">check</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
                   <span>Cấp chứng chỉ Ed25519 khi đạt chuẩn</span>
                 </div>
               </div>
