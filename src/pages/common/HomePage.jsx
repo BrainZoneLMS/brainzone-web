@@ -1,25 +1,25 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
-import { CourseCard, InstructorCard, StatCard } from '../../components/cards';
 import '../../styles/home.css';
 import { useCourses } from '../../hooks';
 
 // =========================================================================
-// DATASETS CHO HOMEPAGE (Dữ liệu tĩnh tiêu chuẩn & fallback từ Course Service)
+// SPARKLE ICON & DATASETS (Đồng bộ chuẩn 100% với CSS & Thiết kế gốc)
 // =========================================================================
 
-const STATS_DATA = [
-  { title: 'Kỹ sư theo học', value: '14,820', icon: 'groups', iconColor: 'text-brand-500', subText: 'Từ 200+ doanh nghiệp công nghệ' },
-  { title: 'Đánh giá trung bình', value: '4.9/5.0', icon: 'star', iconColor: 'text-amber-500', subText: 'Từ 1,420 đánh giá học viên' },
-  { title: 'Khóa học & Lab', value: '12 Khóa • 180+ Lab', icon: 'terminal', iconColor: 'text-blue-500', subText: 'Thực chiến trên Docker & K8s' }
-];
-
-const FEATURES_DATA = [
-  { icon: 'movie', title: 'Video VOD chuẩn Studio', desc: 'Học mọi lúc với bài giảng độ nét cao, thu âm chuyên nghiệp và giáo trình thực tế.' },
-  { icon: 'science', title: '180+ bài Lab thực hành', desc: 'Thực hành Transaction phân tán, Saga Orchestration, Outbox Pattern và Event Sourcing.' },
-  { icon: 'verified', title: 'Chứng chỉ số Ed25519', desc: 'Cấp chứng chỉ mật mã bất biến, xác minh tính toàn vẹn trực tuyến tại cổng CA.' }
-];
+function SparkleIcon({ className = '', style = {} }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={`w-6 h-6 text-[#E5382E] inline-block shrink-0 ${className}`}
+      style={style}
+      fill="currentColor"
+    >
+      <path d="M12 0c.8 6.5 4.5 10.2 12 12-7.5 1.8-11.2 5.5-12 12-.8-6.5-4.5-10.2-12-12C7.5 10.2 11.2 6.5 12 0z" />
+    </svg>
+  );
+}
 
 const CERTS_DATA = [
   {
@@ -69,6 +69,13 @@ const INSTRUCTORS_DATA = [
     avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-3.png'
   }
 ];
+
+const INSTRUCTORS_MAP = {
+  nam: INSTRUCTORS_DATA[0],
+  duc: INSTRUCTORS_DATA[1],
+  thanh: INSTRUCTORS_DATA[2],
+  bao: INSTRUCTORS_DATA[3]
+};
 
 const REVIEWS_DATA = [
   {
@@ -124,12 +131,19 @@ const INITIAL_COURSES = [
   { id: 'c-12', title: 'Clean Architecture & Modular Monolith Transition Strategy', desc: 'Phương pháp tái cấu trúc ứng dụng Monolith sang kiến trúc module độc lập trước khi tách Service.', c: 'microservices', cl: 'CLEAN ARCHITECTURE', d: 'INT', h: 18, i: 'thanh', instructor: 'KS. Đinh Thị Nguyệt Thanh', r: 4.8, rv: 910, en: 9150, p: 1790000, img: COURSE_IMAGES['c-12'] }
 ];
 
+const DIFF_LABELS = {
+  ADV: 'Chuyên sâu',
+  INT: 'Trung cấp',
+  BEG: 'Nền tảng',
+  ALL: 'Mọi cấp độ'
+};
+
 export default function HomePage() {
   const location = useLocation();
   const { fetchCourses } = useCourses();
 
-  // Active view synced with URL hash
-  const [activeView, setActiveView] = useState('home'); // 'home' | 'courses'
+  // Active view synced with URL hash: 'home' | 'courses'
+  const [activeView, setActiveView] = useState('home');
   const [currentSlide, setCurrentSlide] = useState(0);
 
   // Filters State
@@ -143,6 +157,7 @@ export default function HomePage() {
   const [isListView, setIsListView] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [isSimulatedError, setIsSimulatedError] = useState(false);
+  const [favs, setFavs] = useState({});
 
   const PAGE_SIZE = 6;
 
@@ -165,14 +180,16 @@ export default function HomePage() {
     fetchCourses({ page: 0, size: 20 }).catch(() => {});
   }, [fetchCourses]);
 
-  // Quick search pill click
+  const toggleFav = (id) => {
+    setFavs(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const handleQuickSearch = (keyword) => {
     setSearchQuery(keyword);
     setCurrentPage(1);
     setActiveView('courses');
   };
 
-  // Reset all filters
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedCat('all');
@@ -190,7 +207,6 @@ export default function HomePage() {
     if (isSimulatedError) return [];
 
     return INITIAL_COURSES.filter(c => {
-      // Query search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchTitle = c.title.toLowerCase().includes(q);
@@ -198,22 +214,17 @@ export default function HomePage() {
         const matchInst = (c.instructor || '').toLowerCase().includes(q);
         if (!matchTitle && !matchDesc && !matchInst) return false;
       }
-      // Category
       if (selectedCat !== 'all' && c.c !== selectedCat) return false;
-      // Difficulty
       if (selectedDiff !== 'all') {
         const diffMap = { advanced: 'ADV', intermediate: 'INT', beginner: 'BEG' };
         if (c.d !== diffMap[selectedDiff]) return false;
       }
-      // Duration
       if (selectedDur !== 'all') {
         if (selectedDur === 'short' && c.h >= 15) return false;
         if (selectedDur === 'medium' && (c.h < 15 || c.h > 35)) return false;
         if (selectedDur === 'long' && c.h <= 35) return false;
       }
-      // Instructor
       if (selectedInst !== 'all' && c.i !== selectedInst) return false;
-      // Price
       if (selectedPrice === 'paid' && c.p === 0) return false;
       if (selectedPrice === 'free' && c.p > 0) return false;
 
@@ -228,7 +239,6 @@ export default function HomePage() {
     });
   }, [searchQuery, selectedCat, selectedDiff, selectedDur, selectedInst, selectedPrice, selectedSort, isSimulatedError]);
 
-  // Paginated slice
   const totalPages = Math.ceil(filteredCourses.length / PAGE_SIZE) || 1;
   const paginatedCourses = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE;
@@ -254,272 +264,400 @@ export default function HomePage() {
         {/* ================================================= */}
         {activeView === 'home' && (
           <div id="view-home" className="view on">
-            {/* Hero Section */}
+            
+            {/* 1. HERO SECTION */}
             <section className="py-12 lg:py-16">
-              <div className="wrap grid lg:grid-cols-2 gap-10 items-center">
+              <div className="wrap grid lg:grid-cols-2 gap-10 lg:gap-12 items-center">
+                {/* Cột trái: Tiêu đề & Giới thiệu */}
                 <div className="space-y-6">
-                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-50 border border-brand-100 text-brand-500 text-xs sm:text-sm font-bold uppercase">
-                    <span className="w-2 h-2 rounded-full bg-brand-500"></span>
-                    Tiêu chuẩn đào tạo kiến trúc phần mềm thực chiến
+                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FDECEB] border border-[#FBD8D6] text-[#E5382E] text-xs sm:text-sm font-semibold">
+                    <span className="w-2 h-2 rounded-full bg-[#E5382E]"></span>
+                    Nền tảng đào tạo kiến trúc phần mềm chuyên sâu
                   </span>
-                  <h1 className="text-[36px] sm:text-[48px] lg:text-[54px] font-extrabold text-navy-900 tracking-tight leading-[1.15]">
+
+                  <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#0E1424] tracking-tight leading-[1.15]">
                     Nâng tầm kiến trúc hệ thống với các khóa học chuẩn Enterprise.
                   </h1>
+
                   <p className="text-base sm:text-lg text-[#6E6E7A] leading-relaxed max-w-xl">
                     Làm chủ Microservices, High-Throughput Distributed Transactions, Kafka Event Streaming và Cloud Native. Trải nghiệm học tập với video VOD chuẩn Studio và cấp chứng chỉ số Ed25519 bất biến.
                   </p>
+
                   <div className="flex flex-wrap gap-3.5">
                     <button
                       type="button"
-                      onClick={() => setActiveView('courses')}
-                      className="tactile-btn btn-primary text-base px-6 py-3 cursor-pointer"
+                      onClick={() => {
+                        setActiveView('courses');
+                        setTimeout(() => {
+                          const ds = document.getElementById('danh-sach');
+                          if (ds) ds.scrollIntoView({ behavior: 'smooth' });
+                        }, 50);
+                      }}
+                      className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm transition-all cursor-pointer"
                     >
-                      Khám phá 12 khóa học chuyên sâu <span className="material-symbols-outlined text-lg">arrow_forward</span>
+                      <span>Khám phá 12 khóa học chuyên sâu</span>
+                      <span className="material-symbols-outlined text-lg">arrow_forward</span>
                     </button>
-                    <Link to="/course-detail?id=c-01" className="tactile-btn btn-secondary text-base px-6 py-3">
+                    <Link
+                      to="/course-detail?id=c-01"
+                      className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-[#ECECF1] bg-white text-[#17171C] font-semibold text-sm sm:text-base hover:bg-slate-50 transition-all cursor-pointer"
+                    >
                       Học thử bài giảng mẫu
                     </Link>
                   </div>
-                  <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs sm:text-sm text-[#3F3F49] font-medium">
+
+                  <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs sm:text-sm text-[#3F3F49] font-medium pt-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-green-600 text-lg">check_circle</span>
-                      Video VOD chuẩn Studio
+                      <span className="material-symbols-outlined text-emerald-600 text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                      <span>Mentor đồng hành</span>
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-green-600 text-lg">check_circle</span>
-                      180+ bài Lab thực hành
+                      <span className="material-symbols-outlined text-emerald-600 text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                      <span>180+ bài Lab thực tế</span>
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-green-600 text-lg">check_circle</span>
-                      Chứng chỉ số Ed25519
+                      <span className="material-symbols-outlined text-emerald-600 text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                      <span>Chứng chỉ số Ed25519</span>
                     </span>
                   </div>
                 </div>
 
-                <div className="relative pb-8">
-                  <Link
-                    to="/learn-player?preview=1"
-                    className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative"
-                    title="Học thử video bài giảng SOA"
-                  >
+                {/* Cột phải: Ảnh Hero & Badge nổi */}
+                <div className="relative pb-6">
+                  <div className="ph rounded-3xl aspect-[4/3] shadow-xl overflow-hidden block relative border border-[#ECECF1]">
                     <img
                       src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/SOA.png"
                       alt="Hero SOA"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-105"
+                      className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-navy-900/35 group-hover/vid:bg-navy-900/20 transition-colors flex items-center justify-center">
-                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/90 group-hover/vid:bg-brand-500 text-brand-500 group-hover/vid:text-white flex items-center justify-center shadow-2xl backdrop-blur-md transition-all transform group-hover/vid:scale-110">
-                        <span className="material-symbols-outlined text-4xl sm:text-5xl ml-1" style={{ fontVariationSettings: "'FILL' 1" }}>
-                          play_arrow
-                        </span>
-                      </div>
-                    </div>
-                    <div className="absolute top-3.5 left-3.5 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy-900/80 backdrop-blur text-white text-xs font-semibold shadow-md">
-                      <span className="material-symbols-outlined text-xs sm:text-sm text-brand-400">pause</span>
-                      <span>Đang dừng • 08:45</span>
-                    </div>
-                  </Link>
-
-                  <div className="absolute -top-3 right-4 bg-white rounded-xl shadow-lg px-4 py-2.5 z-10 border border-[#ECECF1]">
-                    <div className="font-extrabold text-xl sm:text-2xl font-mono text-navy-900">14,820</div>
-                    <div className="text-xs text-[#6E6E7A]">Kỹ sư theo học</div>
+                    <div className="absolute inset-0 bg-[#0E1424]/10 pointer-events-none"></div>
                   </div>
 
+                  {/* Badge nổi 1 (Góc trên phải) */}
+                  <div className="absolute -top-3 right-4 bg-white rounded-2xl shadow-lg px-4 py-3 z-10 border border-[#ECECF1]">
+                    <div className="font-extrabold text-xl sm:text-2xl font-mono text-[#0E1424]">14,820+</div>
+                    <div className="text-xs text-[#6E6E7A] font-medium">Kỹ sư theo học</div>
+                  </div>
+
+                  {/* Badge nổi 2: Live Workshop (Góc dưới trái) */}
                   <Link
                     to="/learn-player?preview=1"
-                    className="absolute bottom-0 left-6 bg-white rounded-xl shadow-lg p-3.5 flex items-center gap-3.5 max-w-[280px] border border-[#ECECF1]"
+                    className="absolute -bottom-2 left-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-lg p-3.5 flex items-center gap-3.5 max-w-[300px] border border-[#ECECF1] group hover:border-[#E5382E]/40 transition-all cursor-pointer"
+                    title="Xem video học thử"
                   >
-                    <span className="w-10 h-10 rounded-lg bg-brand-50 text-brand-500 flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-xl">play_circle</span>
+                    <span className="w-10 h-10 rounded-full bg-[#E5382E] text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                      <span className="material-symbols-outlined text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>play_arrow</span>
                     </span>
-                    <span>
-                      <span className="block text-[10px] sm:text-xs font-bold text-brand-500">HỌC THỬ MIỄN PHÍ • 08:45</span>
-                      <span className="block text-xs sm:text-sm font-bold text-navy-900 leading-snug">Mô hình kiến trúc SOA với Dr. John</span>
-                    </span>
+                    <div>
+                      <span className="block text-[10px] font-bold text-[#E5382E] tracking-wider uppercase">LIVE WORKSHOP • 08:45</span>
+                      <span className="block text-xs sm:text-sm font-bold text-[#0E1424] leading-snug">Thiết kế hệ thống chịu tải cao</span>
+                    </div>
                   </Link>
                 </div>
               </div>
             </section>
 
-            {/* Stats Section */}
-            <section className="py-14 bg-[#F6F8FB]">
+            {/* 2. STATS SECTION (Chương trình đào tạo chất lượng cao) */}
+            <section className="py-14 bg-white">
               <div className="wrap">
-                <div className="relative text-center mb-10">
-                  <h2 className="sec-title text-2xl sm:text-3xl font-extrabold text-navy-900">
-                    Chuẩn đào tạo kiến trúc phần mềm thực chiến
-                  </h2>
+                <div className="relative text-center mb-12">
+                  <div className="relative inline-block">
+                    <SparkleIcon className="absolute -left-8 -top-3 w-6 h-6" />
+                    <SparkleIcon className="absolute -right-8 -top-3 w-6 h-6" />
+                    <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                      <span className="hl">Chương trình đào tạo</span><br />
+                      <span className="hl">chất lượng cao</span>
+                    </h2>
+                  </div>
                 </div>
-                <div className="grid md:grid-cols-3 gap-5">
-                  {STATS_DATA.map((st, i) => (
-                    <StatCard
-                      key={i}
-                      title={st.title}
-                      value={st.value}
-                      icon={st.icon}
-                      iconColor={st.iconColor}
-                      subText={st.subText}
-                      className="border-slate-200"
-                    />
-                  ))}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* Thẻ 1: 14,820+ Kỹ sư */}
+                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
+                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+                    <div className="relative">
+                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
+                        14,820<span className="text-3xl sm:text-4xl font-bold">+</span>
+                      </div>
+                      <div className="mt-4 text-xl font-bold text-teal-ink">
+                        Kỹ sư theo học
+                      </div>
+                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+                        Từ 200+ doanh nghiệp công nghệ &amp; ngân hàng
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Thẻ 2: 4.9/5.0 Đánh giá */}
+                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
+                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+                    <div className="relative">
+                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
+                        4.9<span className="text-3xl sm:text-4xl font-bold text-[#E5382E]/80">/5.0</span>
+                      </div>
+                      <div className="mt-4 text-xl font-bold text-teal-ink">
+                        Đánh giá trung bình
+                      </div>
+                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+                        Từ 1,420 đánh giá học viên hoàn thành khóa
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Thẻ 3: 12+ Khóa • 180+ Lab */}
+                  <div className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md">
+                    <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
+                    <div className="relative">
+                      <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none">
+                        12<span className="text-3xl sm:text-4xl font-bold">+</span>
+                      </div>
+                      <div className="mt-4 text-xl font-bold text-teal-ink">
+                        Khóa học &amp; 180+ bài Lab
+                      </div>
+                      <p className="mt-1 text-xs sm:text-sm text-[#555562]">
+                        Thực chiến chuyên sâu trên Docker &amp; Kubernetes
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
 
-            {/* Split: Problem Solving & Features */}
-            <section className="py-16">
+            {/* 3. CAPSTONE & PROBLEM SOLVING SECTION */}
+            <section className="py-16 bg-white">
               <div className="wrap grid lg:grid-cols-2 gap-12 items-center">
+                {/* Cột trái: Ảnh Capstone có badge góc dưới */}
                 <div className="relative">
-                  <Link
-                    to="/learn-player?preview=1"
-                    className="group/vid ph rounded-2xl aspect-[4/3] shadow-xl overflow-hidden block cursor-pointer relative"
-                    title="Học thử video bài giảng Microservices"
-                  >
+                  <div className="ph rounded-3xl aspect-[4/3] shadow-xl overflow-hidden block relative border border-[#ECECF1]">
                     <img
                       src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png"
-                      alt="Khóa học tiêu biểu Microservices"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-105"
+                      alt="Lớp học thực chiến"
+                      className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-navy-900/35 group-hover/vid:bg-navy-900/20 transition-colors flex items-center justify-center">
-                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/90 group-hover/vid:bg-brand-500 text-brand-500 group-hover/vid:text-white flex items-center justify-center shadow-2xl backdrop-blur-md transition-all transform group-hover/vid:scale-110">
-                        <span className="material-symbols-outlined text-4xl sm:text-5xl ml-1" style={{ fontVariationSettings: "'FILL' 1" }}>
-                          play_arrow
-                        </span>
-                      </div>
-                    </div>
-                    <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy-900/80 backdrop-blur text-white text-xs font-semibold shadow-md">
-                      <span className="material-symbols-outlined text-xs sm:text-sm text-brand-400">pause</span>
-                      <span>Đang dừng • 06:30</span>
-                    </div>
-                  </Link>
-                  <div className="absolute bottom-4 left-4 bg-navy-900/90 text-white rounded-xl p-3.5 max-w-[240px] pointer-events-none shadow-lg backdrop-blur-sm">
-                    <div className="text-[10px] sm:text-xs font-bold text-[#F6ABA6]">KHÓA HỌC TIÊU BIỂU</div>
-                    <div className="text-xs sm:text-sm font-bold leading-snug mt-1">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
+                    <div className="absolute inset-0 bg-[#0E1424]/10 pointer-events-none"></div>
+                  </div>
+                  {/* Badge nổi dưới đáy ảnh */}
+                  <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-xs bg-[#0E1424]/90 backdrop-blur text-white p-3.5 rounded-2xl border border-white/10 shadow-lg">
+                    <span className="block text-[10px] font-mono font-bold text-brand-400 uppercase tracking-wider">CAPSTONE PROJECT</span>
+                    <span className="block text-xs sm:text-sm font-bold mt-0.5">Thiết kế nền tảng thương mại điện tử 1 triệu người dùng</span>
                   </div>
                 </div>
 
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-brand-500 uppercase">
-                    <span className="w-6 h-0.5 bg-brand-500"></span>
-                    Vì sao chọn BrainZone
+                {/* Cột phải: Nội dung Vì sao chọn BrainZone */}
+                <div className="space-y-6">
+                  <div className="space-y-3">
+                    <div className="text-xs font-mono font-bold text-[#E5382E] uppercase tracking-wider">
+                      — VÌ SAO CHỌN BRAINZONE
+                    </div>
+                    <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0E1424] leading-snug">
+                      Học để giải quyết vấn đề, không chỉ để biết khái niệm
+                    </h2>
+                    <p className="text-sm sm:text-base text-[#6E6E7A] leading-relaxed">
+                      Mỗi khóa học là một hành trình chuyển hóa từ kiến thức nền tảng đến năng lực đưa ra quyết định kỹ thuật có trách nhiệm trong môi trường sản xuất thực tế.
+                    </p>
                   </div>
-                  <h2 className="text-2xl sm:text-[32px] lg:text-[36px] font-extrabold text-[#0E1424] leading-[1.35]">
-                    Làm chủ Microservices, Kafka Event Streaming và Cloud Native.
-                  </h2>
-                  <p className="text-sm sm:text-base text-[#6E6E7A] leading-relaxed">
-                    Trải nghiệm học tập với video VOD chuẩn Studio và cấp chứng chỉ số Ed25519 bất biến.
-                  </p>
-                  <div className="space-y-3 pt-2">
-                    {FEATURES_DATA.map((feat, idx) => (
-                      <div key={idx} className="p-4 rounded-xl border border-[#ECECF1] bg-white flex items-start gap-3.5 shadow-2xs">
-                        <div className="w-10 h-10 rounded-lg bg-brand-50 text-brand-500 flex items-center justify-center shrink-0">
-                          <span className="material-symbols-outlined text-xl">{feat.icon}</span>
-                        </div>
-                        <div>
-                          <h4 className="text-sm sm:text-base font-bold text-navy-900">{feat.title}</h4>
-                          <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5 leading-relaxed">{feat.desc}</p>
-                        </div>
+
+                  <div className="space-y-3.5 pt-1">
+                    <div className="flex items-center gap-4 bg-[#F8FAFC] rounded-2xl p-4 border border-[#ECECF1] hover:bg-slate-50 transition-colors">
+                      <span className="w-11 h-11 rounded-xl bg-white text-[#E5382E] shadow-2xs flex items-center justify-center shrink-0 border border-[#ECECF1]">
+                        <span className="material-symbols-outlined text-2xl">movie</span>
+                      </span>
+                      <div>
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424]">Video VOD chuẩn Studio</div>
+                        <div className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Học mọi lúc với bài giảng độ nét cao, thu âm chuyên nghiệp và giáo trình thực tế.</div>
                       </div>
-                    ))}
+                    </div>
+
+                    <div className="flex items-center gap-4 bg-[#F8FAFC] rounded-2xl p-4 border border-[#ECECF1] hover:bg-slate-50 transition-colors">
+                      <span className="w-11 h-11 rounded-xl bg-white text-[#E5382E] shadow-2xs flex items-center justify-center shrink-0 border border-[#ECECF1]">
+                        <span className="material-symbols-outlined text-2xl">science</span>
+                      </span>
+                      <div>
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424]">180+ bài Lab thực hành</div>
+                        <div className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Thực hành Transaction phân tán, Saga Orchestration, Outbox Pattern và Event Sourcing.</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 bg-[#F8FAFC] rounded-2xl p-4 border border-[#ECECF1] hover:bg-slate-50 transition-colors">
+                      <span className="w-11 h-11 rounded-xl bg-white text-[#E5382E] shadow-2xs flex items-center justify-center shrink-0 border border-[#ECECF1]">
+                        <span className="material-symbols-outlined text-2xl">verified</span>
+                      </span>
+                      <div>
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424]">Chứng chỉ số Ed25519</div>
+                        <div className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">Cấp chứng chỉ mật mã bất biến, xác minh tính toàn vẹn trực tuyến tại cổng CA.</div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* Certificates Showcase */}
-            <section className="py-14 bg-[#F6F8FB]">
+            {/* 4. CERTIFICATES SHOWCASE (Các chương trình có thể phù hợp với bạn) */}
+            <section className="py-16 bg-white">
               <div className="wrap">
-                <div className="relative text-center mb-9">
-                  <h2 className="sec-title text-2xl sm:text-3xl font-extrabold text-navy-900">
-                    Chứng chỉ số Ed25519 bất biến dành cho bạn
+                <div className="relative text-center mb-10">
+                  <SparkleIcon className="w-6 h-6 mx-auto mb-2 text-[#E5382E]" />
+                  <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                    <span className="hl">Các chương trình</span><br />
+                    <span className="hl">có thể phù hợp với bạn</span>
                   </h2>
-                  <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
-                    Mỗi chứng chỉ được ký điện tử bằng khóa riêng bí mật, lưu trữ bất biến và cho phép nhà tuyển dụng đối soát trực tuyến.
-                  </p>
                 </div>
-                <div className="grid md:grid-cols-3 gap-6">
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {CERTS_DATA.map((c, i) => (
-                    <div key={i} className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs space-y-3 group hover:border-brand-200 transition-all">
-                      <div className="rounded-xl overflow-hidden aspect-[4/3] bg-slate-100 border border-slate-200">
-                        <img src={c.img} alt={c.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                    <Link
+                      key={i}
+                      to="/certificate-verify"
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all flex flex-col"
+                    >
+                      <div className="ph aspect-[16/10] overflow-hidden bg-slate-100 relative">
+                        <img
+                          src={c.img}
+                          alt={c.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
                       </div>
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-mono font-bold text-brand-500 uppercase">{c.topic}</div>
-                        <h4 className="text-sm sm:text-base font-bold text-navy-900 line-clamp-1">{c.title}</h4>
+                      <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-[#FDECEB] text-[#E5382E]">
+                              {c.topic}
+                            </span>
+                            <span className="material-symbols-outlined text-emerald-600 text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>
+                              verified
+                            </span>
+                          </div>
+                          <h3 className="text-base font-bold text-[#0E1424] mt-2 group-hover:text-[#E5382E] transition-colors line-clamp-1">
+                            {c.title}
+                          </h3>
+                        </div>
+                        <div className="text-xs text-[#6E6E7A] pt-1">
+                          Cấp bởi BrainZone • Xác minh trực tuyến
+                        </div>
                       </div>
-                      <Link
-                        to="/certificate-verify"
-                        className="text-xs font-bold text-[#E5382E] hover:underline flex items-center gap-1 pt-1"
-                      >
-                        <span>Thẩm định chứng chỉ mẫu</span>
-                        <span className="material-symbols-outlined text-sm">arrow_forward</span>
-                      </Link>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               </div>
             </section>
 
-            {/* Testimonials Carousel */}
-            <section className="py-16">
+            {/* 5. TESTIMONIALS CAROUSEL (Được đánh giá cao bởi hàng ngàn sinh viên) */}
+            <section className="py-16 bg-white">
               <div className="wrap max-w-4xl mx-auto">
-                <div className="relative text-center mb-9">
-                  <h2 className="sec-title text-2xl sm:text-3xl font-extrabold text-navy-900">
-                    Được đánh giá cao bởi hàng ngàn học viên
-                  </h2>
+                <div className="relative text-center mb-10">
+                  <div className="relative inline-block">
+                    <SparkleIcon className="absolute -left-8 -top-3 w-6 h-6" />
+                    <SparkleIcon className="absolute -right-8 -top-3 w-6 h-6" />
+                    <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                      <span className="hl">Được đánh giá cao</span><br />
+                      <span className="hl">bởi hàng ngàn sinh viên</span>
+                    </h2>
+                  </div>
                 </div>
-                <div className="relative bg-[#F8FAFC] border border-[#ECECF1] rounded-3xl p-8 sm:p-10 shadow-xs">
+
+                <div className="relative px-2 sm:px-4">
+                  {/* Thẻ trượt lớn tông màu Teal */}
+                  <div className="bg-teal-soft rounded-3xl p-8 sm:p-14 border border-teal-line/50 md:grid md:grid-cols-[1fr_240px] gap-8 items-center relative shadow-sm">
+                    {/* Phần nội dung trích dẫn bên trái */}
+                    <div>
+                      <div className="text-7xl leading-none text-teal-ink/30 font-serif h-10 select-none">“</div>
+                      <div className="text-xl sm:text-2xl font-extrabold text-teal-ink">
+                        <span className="uline">{REVIEWS_DATA[currentSlide].name}</span>
+                      </div>
+                      <div className="text-xs font-semibold text-[#0B4B52]/70 mt-1">
+                        {REVIEWS_DATA[currentSlide].role}
+                      </div>
+                      <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#3F3F49]">
+                        {REVIEWS_DATA[currentSlide].comment}
+                      </p>
+                    </div>
+
+                    {/* Phần ảnh đại diện tròn có badge đánh giá đỏ bên phải */}
+                    <div className="relative mx-auto mt-6 md:mt-0 flex justify-center">
+                      <div className="ph w-44 h-44 sm:w-52 sm:h-52 rounded-full border-4 border-white shadow-md overflow-hidden shrink-0">
+                        <img
+                          src={REVIEWS_DATA[currentSlide].avatar}
+                          alt={REVIEWS_DATA[currentSlide].name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      {/* Huy hiệu đỏ nổi hình tròn */}
+                      <div className="absolute -bottom-2 -right-2 w-18 h-18 rounded-full bg-[#E5382E] text-white flex flex-col items-center justify-center shadow-lg p-2 border-2 border-white">
+                        <b className="text-xl leading-none font-mono font-black">{REVIEWS_DATA[currentSlide].rating}</b>
+                        <span className="text-[8px] sm:text-[9px] font-bold mt-0.5 tracking-tighter uppercase">ĐÁNH GIÁ</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Nút điều hướng Trước / Sau */}
                   <button
                     type="button"
                     onClick={handlePrevSlide}
-                    className="absolute -left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#0E1424] text-white flex items-center justify-center hover:bg-slate-800 shadow-md cursor-pointer transition-transform active:scale-95"
+                    className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-2 sm:-translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
+                    aria-label="Đánh giá trước"
                   >
                     <span className="material-symbols-outlined text-xl">chevron_left</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleNextSlide}
-                    className="absolute -right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#0E1424] text-white flex items-center justify-center hover:bg-slate-800 shadow-md cursor-pointer transition-transform active:scale-95"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-2 sm:translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
+                    aria-label="Đánh giá tiếp theo"
                   >
                     <span className="material-symbols-outlined text-xl">chevron_right</span>
                   </button>
 
-                  <div className="space-y-6 text-center">
-                    <div className="flex justify-center text-amber-500 text-lg">
-                      {'★'.repeat(5)}
-                    </div>
-                    <p className="text-base sm:text-lg text-[#3F3F49] leading-relaxed italic max-w-2xl mx-auto">
-                      "{REVIEWS_DATA[currentSlide].comment}"
-                    </p>
-                    <div className="flex items-center justify-center gap-3 pt-2">
-                      <img
-                        src={REVIEWS_DATA[currentSlide].avatar}
-                        alt={REVIEWS_DATA[currentSlide].name}
-                        className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-xs"
-                      />
-                      <div className="text-left">
-                        <div className="font-bold text-sm sm:text-base text-[#0E1424]">
-                          {REVIEWS_DATA[currentSlide].name}
-                        </div>
-                        <div className="text-xs text-[#6E6E7A]">
-                          {REVIEWS_DATA[currentSlide].role}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Dots */}
-                  <div className="flex justify-center gap-2 mt-6">
-                    {REVIEWS_DATA.map((_, idx) => (
+                  {/* Thanh chấm chỉ số Slide */}
+                  <div className="flex items-center justify-center gap-2 mt-6">
+                    {REVIEWS_DATA.map((_, i) => (
                       <button
-                        key={idx}
+                        key={i}
                         type="button"
-                        onClick={() => setCurrentSlide(idx)}
+                        onClick={() => setCurrentSlide(i)}
                         className={`h-2 rounded-full transition-all cursor-pointer ${
-                          currentSlide === idx ? 'w-8 bg-[#E5382E]' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                          i === currentSlide ? 'w-6 bg-[#E5382E]' : 'w-2 bg-slate-300 hover:bg-slate-400'
                         }`}
+                        aria-label={`Slide ${i + 1}`}
                       />
                     ))}
                   </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 6. INSTRUCTORS SHOWCASE */}
+            <section className="py-16 bg-[#F6F8FB]">
+              <div className="wrap">
+                <div className="relative text-center mb-10">
+                  <h2 className="sec-title text-3xl sm:text-4xl font-extrabold text-[#0B4B52] leading-tight">
+                    <span className="hl">Đội ngũ chuyên gia</span><br />
+                    <span className="hl">thực chiến hàng đầu</span>
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#6E6E7A] mt-2 max-w-xl mx-auto">
+                    Các Solution Architect và Tech Lead với nhiều năm trực tiếp thiết kế, vận hành hệ thống phân tán chịu tải lớn tại các tập đoàn công nghệ.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {INSTRUCTORS_DATA.map(t => (
+                    <div
+                      key={t.key}
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg transition-all"
+                    >
+                      <div className="ph aspect-[4/5] overflow-hidden bg-slate-100">
+                        <img
+                          src={t.avatar}
+                          alt={t.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                      </div>
+                      <div className="p-4 space-y-1">
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424]">{t.name}</div>
+                        <div className="text-xs sm:text-sm font-semibold text-[#E5382E]">{t.title}</div>
+                        <div className="text-xs text-[#6E6E7A]">{t.bio}</div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
@@ -590,26 +728,6 @@ export default function HomePage() {
                       </div>
                     </Link>
                   </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Instructors Showcase */}
-            <section className="pb-14">
-              <div className="wrap">
-                <div className="text-center mb-10">
-                  <h2 className="sec-title text-2xl sm:text-3xl font-extrabold text-navy-900">
-                    Đội ngũ giảng viên tại BrainZone
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {INSTRUCTORS_DATA.map(inst => (
-                    <InstructorCard
-                      key={inst.key}
-                      instructor={inst}
-                      variant="grid"
-                    />
-                  ))}
                 </div>
               </div>
             </section>
@@ -803,6 +921,7 @@ export default function HomePage() {
                       className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                         !isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-100'
                       }`}
+                      title="Dạng lưới"
                     >
                       <span className="material-symbols-outlined text-xl">grid_view</span>
                     </button>
@@ -812,6 +931,7 @@ export default function HomePage() {
                       className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                         isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-100'
                       }`}
+                      title="Dạng danh sách"
                     >
                       <span className="material-symbols-outlined text-xl">view_list</span>
                     </button>
@@ -862,15 +982,94 @@ export default function HomePage() {
                 </div>
               )}
 
-              {/* Course Cards Container */}
+              {/* Native Grid / List Articles */}
               {!isSimulatedError && paginatedCourses.length > 0 && (
-                <div className={isListView ? 'space-y-4' : 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6'}>
-                  {paginatedCourses.map(course => (
-                    <CourseCard
-                      key={course.id}
-                      course={course}
-                      className="border-[#ECECF1]"
-                    />
+                <div id="courseGrid" className={isListView ? 'list space-y-4' : 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6'}>
+                  {paginatedCourses.map(c => (
+                    <article
+                      key={c.id}
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden flex flex-col shadow-xs hover:shadow-lg transition-all"
+                    >
+                      {/* Thumbnail + Cấp độ + Nút yêu thích */}
+                      <div className="ph aspect-video relative overflow-hidden bg-slate-100">
+                        <img
+                          src={c.img}
+                          alt={c.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <span className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-white/95 text-xs sm:text-sm font-extrabold text-[#E5382E] shadow-sm">
+                          {DIFF_LABELS[c.d] || c.d}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            toggleFav(c.id);
+                          }}
+                          className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white shadow-sm flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+                          aria-label="Yêu thích khóa học"
+                        >
+                          <span
+                            className={`material-symbols-outlined text-lg ${favs[c.id] ? 'text-[#E5382E]' : 'text-[#6E6E7A]'}`}
+                            style={{ fontVariationSettings: favs[c.id] ? "'FILL' 1" : "'FILL' 0" }}
+                          >
+                            favorite
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Nội dung thông tin khóa học */}
+                      <div className="p-6 flex-1 flex flex-col gap-3">
+                        <div className="text-xs sm:text-sm font-extrabold text-[#E5382E] uppercase tracking-wider">
+                          {c.cl}
+                        </div>
+
+                        <h3 className="text-lg sm:text-xl font-bold text-[#0E1424] leading-snug line-clamp-2">
+                          <Link to={`/course-detail?id=${c.id}`} className="hover:text-[#E5382E] transition-colors">
+                            {c.title}
+                          </Link>
+                        </h3>
+
+                        <p className="text-sm sm:text-base text-[#6E6E7A] line-clamp-2 leading-relaxed">
+                          {c.desc}
+                        </p>
+
+                        <div className="flex items-center gap-2.5 text-sm sm:text-base text-[#17171C]">
+                          <span className="inst-avatar ph w-7 h-7 sm:w-8 sm:h-8 rounded-full shrink-0 overflow-hidden">
+                            <img
+                              src={INSTRUCTORS_MAP[c.i]?.avatar || INSTRUCTORS_DATA[0].avatar}
+                              alt=""
+                              className="w-full h-full object-cover"
+                            />
+                          </span>
+                          <span className="font-semibold">{c.instructor}</span>
+                        </div>
+
+                        <div className="flex items-center gap-4 text-sm sm:text-base text-[#6E6E7A] font-medium">
+                          <span className="flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-lg sm:text-xl">schedule</span>
+                            {c.h} giờ
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-amber-500 text-lg sm:text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
+                            {c.r?.toFixed(1)} ({c.rv?.toLocaleString()})
+                          </span>
+                        </div>
+
+                        <div className="mt-auto pt-4 border-t border-[#ECECF1] flex items-center justify-between">
+                          <span className={`text-xl sm:text-2xl font-black font-mono ${c.p ? 'text-[#0E1424]' : 'text-emerald-600'}`}>
+                            {c.p ? `${c.p.toLocaleString('en-US')} đ` : 'MIỄN PHÍ'}
+                          </span>
+                          <Link
+                            to={`/course-detail?id=${c.id}`}
+                            className="w-11 h-11 rounded-xl bg-[#FDECEB] text-[#E5382E] hover:bg-[#E5382E] hover:text-white flex items-center justify-center transition-colors shadow-xs"
+                            title="Xem chi tiết khóa học"
+                          >
+                            <span className="material-symbols-outlined text-xl">arrow_forward</span>
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
                   ))}
                 </div>
               )}
@@ -919,6 +1118,24 @@ export default function HomePage() {
           </div>
         )}
       </main>
+
+      {/* Floating Search Button (Kính lúp góc phải) */}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveView('courses');
+          setTimeout(() => {
+            const ds = document.getElementById('danh-sach');
+            if (ds) ds.scrollIntoView({ behavior: 'smooth' });
+          }, 50);
+        }}
+        id="btnFloatSearch"
+        className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-[#E5382E] hover:bg-[#CC2E25] active:scale-95 text-white flex items-center justify-center shadow-xl hover:shadow-2xl transition-all transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-red-100 group cursor-pointer"
+        title="Tìm kiếm khóa học"
+        aria-label="Tìm kiếm khóa học"
+      >
+        <span className="material-symbols-outlined text-3xl group-hover:rotate-12 transition-transform">search</span>
+      </button>
 
       {/* Global Footer */}
       <footer id="lien-he" className="bg-navy-900 text-slate-300 text-sm">
