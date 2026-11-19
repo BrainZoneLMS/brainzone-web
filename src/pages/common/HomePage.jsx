@@ -410,7 +410,7 @@ const DIFF_LABELS = {
 
 export default function HomePage() {
   const location = useLocation();
-  const { fetchCourses } = useCourses();
+  const { courses, fetchCourses } = useCourses();
 
   // Active view synced with URL hash: 'home' | 'courses'
   const [activeView, setActiveView] = useState('home');
@@ -472,11 +472,34 @@ export default function HomePage() {
     setIsSimulatedError(false);
   };
 
+  // Lấy danh sách khóa học thật từ Backend Microservice (fallback dữ liệu demo nếu trống)
+  const rawCourses = useMemo(() => {
+    if (courses && courses.length > 0) {
+      return courses.map((c) => ({
+        id: c.id,
+        title: c.title,
+        desc: c.headline || c.description || c.desc || '',
+        c: (c.category || c.categoryName || 'microservices').toLowerCase(),
+        cl: (c.category || c.categoryName || 'MICROSERVICES').toUpperCase(),
+        d: c.level === 'BEGINNER' ? 'BEG' : c.level === 'INTERMEDIATE' ? 'INT' : 'ADV',
+        h: c.totalDuration ? Math.round(c.totalDuration / 3600) : (c.durationHours || c.h || 24),
+        i: (c.instructorName || c.instructor || 'nam').toLowerCase().replace(/\s+/g, ''),
+        instructor: c.instructorName || c.instructor || 'Giảng viên BrainZone',
+        r: c.rating || c.averageRating || 4.9,
+        rv: c.reviewCount || c.reviewsCount || 120,
+        en: c.enrollmentCount || c.studentsCount || 1200,
+        p: c.price !== undefined ? c.price : 2490000,
+        img: c.thumbnailUrl || c.coverUrl || COURSE_IMAGES['c-01']
+      }));
+    }
+    return INITIAL_COURSES;
+  }, [courses]);
+
   // Filter & sort logic
   const filteredCourses = useMemo(() => {
     if (isSimulatedError) return [];
 
-    return INITIAL_COURSES.filter(c => {
+    return rawCourses.filter(c => {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchTitle = c.title.toLowerCase().includes(q);

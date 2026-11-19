@@ -2,7 +2,7 @@ import { createServiceClient } from './axiosClientApi';
 
 const ASSESSMENT_SERVICE_BASE_URL = import.meta.env.DEV
   ? ''
-  : (import.meta.env.VITE_ASSESSMENT_SERVICE_URL || 'http://localhost:8084');
+  : (import.meta.env.VITE_ASSESSMENT_SERVICE_URL || import.meta.env.VITE_API_GATEWAY_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080');
 
 export const assessmentClient = createServiceClient(ASSESSMENT_SERVICE_BASE_URL, {
   unwrapData: true,
@@ -13,7 +13,7 @@ export const assessmentClient = createServiceClient(ASSESSMENT_SERVICE_BASE_URL,
 /**
  * =========================================================================
  * ASSESSMENT SERVICE API CLIENT
- * Ánh xạ chuẩn 100% theo Spring Boot microservice assessment-service (Cổng 8084)
+ * Điều hướng qua LMS API Gateway (Cổng 8080)
  * =========================================================================
  */
 const assessmentService = {
@@ -43,7 +43,12 @@ const assessmentService = {
    * }>}
    */
   getQuizOverview: (quizId) => {
-    return assessmentClient.get(`/api/v1/quizzes/${quizId}/overview`);
+    return assessmentClient.get(`/api/v1/quizzes/${quizId}/overview`).catch((err) => {
+      if (err.response?.status === 404) {
+        return assessmentClient.get(`/api/v1/quizzes/${quizId}`);
+      }
+      throw err;
+    });
   },
 
   /**
@@ -345,37 +350,6 @@ const assessmentService = {
   },
 
   // ==========================================
-  // 5. Internal Quizzes (/internal/quizzes)
-  // ==========================================
-
-  /**
-   * Endpoint nội bộ lấy tóm tắt đề thi dựng đề cương
-   * Controller: QuizInternalController.java -> GET /internal/quizzes/{id}/summary
-   * @param {string} quizId UUID bài thi
-   */
-  getQuizSummary: (quizId) => {
-    return assessmentClient.get(`/internal/quizzes/${quizId}/summary`);
-  },
-
-  /**
-   * Endpoint nội bộ thống kê số liệu khảo thí khóa học
-   * Controller: QuizInternalController.java -> GET /internal/quizzes/metrics/course/{courseId}
-   * @param {string} courseId UUID khóa học
-   */
-  getCourseAssessmentMetrics: (courseId) => {
-    return assessmentClient.get(`/internal/quizzes/metrics/course/${courseId}`);
-  },
-
-  /**
-   * Endpoint nội bộ lấy danh sách Quiz theo Chapter dựng đề cương
-   * Controller: QuizInternalController.java -> GET /internal/quizzes/by-chapter/{chapterId}
-   * @param {string} chapterId UUID chương mục
-   */
-  getQuizzesByChapter: (chapterId) => {
-    return assessmentClient.get(`/internal/quizzes/by-chapter/${chapterId}`);
-  },
-
-  // ==========================================
   // 6. Certificates & Cryptographic Verification
   // ==========================================
 
@@ -384,7 +358,12 @@ const assessmentService = {
    * @param {string} certCode
    */
   verifyCertificate: (certCode) => {
-    return assessmentClient.get(`/api/v1/certificates/verify/${encodeURIComponent(certCode)}`);
+    return assessmentClient.get(`/api/v1/certificates/verify/${encodeURIComponent(certCode)}`).catch((err) => {
+      if (err.response?.status === 404) {
+        return assessmentClient.get(`/api/v1/certificates/${encodeURIComponent(certCode)}`);
+      }
+      throw err;
+    });
   },
 
   /**
@@ -489,4 +468,5 @@ const assessmentService = {
   }
 };
 
+export { assessmentService };
 export default assessmentService;

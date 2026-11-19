@@ -96,7 +96,7 @@ export default function AdminApprovalsNewTab({
                       <span className="text-xs text-[#667085] font-mono">Gửi lúc: {c.submittedAt}</span>
                     </div>
                     <h3
-                      onClick={() => setCurriculumPreviewTitle(c.title)}
+                      onClick={() => setCurriculumPreviewTitle(c)}
                       className="text-base font-semibold text-[#101828] hover:text-[#D92D20] transition-colors cursor-pointer"
                     >
                       {c.title}
@@ -118,7 +118,7 @@ export default function AdminApprovalsNewTab({
 
                   <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#F2F4F7]">
                     <button
-                      onClick={() => setCurriculumPreviewTitle(c.title)}
+                      onClick={() => setCurriculumPreviewTitle(c)}
                       className="tactile-btn px-3 py-2 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-sm text-blue-600">menu_book</span>

@@ -60,7 +60,18 @@ export default function InstructorQaTab({
 
                 {/* Q&A Thread List */}
                 <div className="space-y-4">
-                  {filteredQaThreads.map((thread) => (
+                  {filteredQaThreads.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-dashed border-[#EAECF0] p-12 text-center space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                        <span className="material-symbols-outlined text-2xl">forum</span>
+                      </div>
+                      <div className="font-bold text-sm text-[#101828]">Chưa có câu hỏi thảo luận nào</div>
+                      <p className="text-xs text-[#667085] max-w-md mx-auto">
+                        Khi học viên gửi thắc mắc liên quan đến bài giảng, các câu hỏi sẽ hiển thị tại đây để bạn giải đáp.
+                      </p>
+                    </div>
+                  ) : (
+                    filteredQaThreads.map((thread) => (
                     <div
                       key={thread.id}
                       className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4"
@@ -158,7 +169,8 @@ export default function InstructorQaTab({
                         </button>
                       </div>
                     </div>
-                  ))}
+                  ))
+                )}
                 </div>
               </section>
   );

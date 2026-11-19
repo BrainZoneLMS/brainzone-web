@@ -1,9 +1,46 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import courseService from '../../../api/course-service';
 
-export default function CurriculumPreviewModal({ isOpen, courseTitle, onClose }) {
+export default function CurriculumPreviewModal({ isOpen, courseTitle, courseId, onClose }) {
   const [activeModule, setActiveModule] = useState(0);
   const [isPlayingDemo, setIsPlayingDemo] = useState(false);
   const [selectedVideo, setSelectedVideo] = useState('1.1');
+  const [backendCurriculum, setBackendCurriculum] = useState(null);
+  const [isLoadingCurriculum, setIsLoadingCurriculum] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setBackendCurriculum(null);
+      setIsLoadingCurriculum(false);
+      return;
+    }
+
+    if (courseId) {
+      setIsLoadingCurriculum(true);
+      courseService.getCurriculum(courseId)
+        .then((res) => {
+          const data = res?.data || res;
+          const chapters = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
+          if (Array.isArray(chapters) && chapters.length > 0) {
+            setBackendCurriculum(chapters.map((chap, idx) => ({
+              module: chap.title || `Phần ${idx + 1}: ${chap.name || 'Module'}`,
+              duration: chap.durationText || `${chap.lessons?.length || 0} bài học`,
+              lessons: (chap.lessons || []).map((les, lIdx) => ({
+                id: les.id || `${idx + 1}.${lIdx + 1}`,
+                title: les.title || `Bài ${idx + 1}.${lIdx + 1}`,
+                duration: les.duration || '15:00',
+                type: les.type || 'vod',
+                status: 'verified'
+              }))
+            })));
+          }
+        })
+        .catch((err) => {
+          console.warn('[CurriculumPreviewModal] getCurriculum fallback:', err.message);
+        })
+        .finally(() => setIsLoadingCurriculum(false));
+    }
+  }, [isOpen, courseId]);
 
   const title = courseTitle || 'Đề cương chi tiết khóa học';
 
@@ -246,9 +283,17 @@ export default function CurriculumPreviewModal({ isOpen, courseTitle, onClose })
 
           {/* Syllabus Modules List */}
           <div className="space-y-3">
-            <h4 className="font-bold text-sm text-[#101828]">Chi Tiết Từng Phần Giảng Dạy</h4>
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-sm text-[#101828]">Chi Tiết Từng Phần Giảng Dạy</h4>
+              {isLoadingCurriculum && (
+                <span className="text-[11px] text-[#667085] flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded-full border border-[#D92D20] border-t-transparent animate-spin"></span>
+                  Đang đồng bộ đề cương từ backend...
+                </span>
+              )}
+            </div>
             
-            {syllabusData.map((sec, idx) => (
+            {(backendCurriculum && backendCurriculum.length > 0 ? backendCurriculum : syllabusData).map((sec, idx) => (
               <div
                 key={idx}
                 className="border border-[#EAECF0] rounded-xl overflow-hidden bg-white shadow-xs transition-all"

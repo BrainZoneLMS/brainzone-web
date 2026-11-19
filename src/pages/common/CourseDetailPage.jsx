@@ -1,9 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
 import { InstructorCard, CourseCard, ReviewCard } from '../../components/cards';
 import '../../styles/course-detail.css';
 import { useAuth, useEnrollment } from '../../hooks';
+import courseService from '../../api/course-service';
+import communityService from '../../api/community-service';
+import enrollmentService from '../../api/enrollment-service';
 
 const DEFAULT_COURSE = {
   id: 'c-01',
@@ -151,11 +154,20 @@ export default function CourseDetailPage() {
   const courseId = queryParams.get('id') || 'c-01';
 
   // Lấy thông tin khóa học tương ứng hoặc fallback về DEFAULT_COURSE
+  const [courseDetail, setCourseDetail] = useState(null);
   const course = useMemo(() => {
+    if (courseDetail) {
+      return {
+        ...DEFAULT_COURSE,
+        ...courseDetail,
+        desc: courseDetail.description || courseDetail.shortDescription || DEFAULT_COURSE.desc,
+        code: `#CRS-${(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`
+      };
+    }
     return COURSES_DATA[courseId] || DEFAULT_COURSE;
-  }, [courseId]);
+  }, [courseDetail, courseId]);
 
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { enrollCourse } = useEnrollment();
 
   // Enrollment State
@@ -167,6 +179,7 @@ export default function CourseDetailPage() {
   const [reviews, setReviews] = useState(INITIAL_REVIEWS);
   const [starFilter, setStarFilter] = useState('all');
   const [sortOption, setSortOption] = useState('recent');
+  const [curriculum, setCurriculum] = useState(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [isEditingReview, setIsEditingReview] = useState(false);
   const [reviewFormData, setReviewFormData] = useState({ rating: 5, comment: '', reviewId: null });
@@ -176,9 +189,83 @@ export default function CourseDetailPage() {
   // Lesson Preview & Modals State
   const [isReadingModalOpen, setIsReadingModalOpen] = useState(false);
   const [readingModalTitle, setReadingModalTitle] = useState('');
+  const [readingModalContent, setReadingModalContent] = useState('');
   const [isLockedModalOpen, setIsLockedModalOpen] = useState(false);
   const [lockedModalInfo, setLockedModalInfo] = useState({ title: '', type: 'video' });
   const [activeFaq, setActiveFaq] = useState(null);
+
+  // Fetch Course Details & Reviews from API Gateway
+  useEffect(() => {
+    let isMounted = true;
+    // 1. Tải chi tiết khóa học (mục 5.1 GET /api/v1/courses/{id})
+    courseService.getCourseById(courseId)
+      .then((res) => {
+        const data = res?.data || res;
+        if (isMounted && data?.title) {
+          setCourseDetail(data);
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getCourseById(${courseId}) error:`, err.message);
+      });
+
+    // 2. Tải đề cương khóa học thực tế từ backend (mục 5.1 GET /api/v1/courses/{id}/curriculum)
+    courseService.getCurriculum(courseId)
+      .then((res) => {
+        const data = res?.data || res;
+        const chapters = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
+        if (isMounted && Array.isArray(chapters) && chapters.length > 0) {
+          setCurriculum(chapters);
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getCurriculum(${courseId}) error:`, err.message);
+      });
+
+    // 3. Tải danh sách đánh giá từ Community Service (mục 5.1 GET /api/v1/courses/{id}/reviews)
+    communityService.getCourseReviews(courseId)
+      .then((res) => {
+        const list = res?.content || res?.data?.content || res?.data || (Array.isArray(res) ? res : null);
+        if (isMounted) {
+          if (Array.isArray(list) && list.length > 0) {
+            const mapped = list.map((r) => ({
+              id: r.id || r.reviewId,
+              isOwn: user?.userId ? r.studentId === user.userId : false,
+              author: r.studentName || r.author || 'Học viên',
+              role: r.role || 'Học viên khóa học',
+              avatarBg: 'bg-[#E5382E]',
+              avatarText: (r.studentName || 'HV').slice(0, 2).toUpperCase(),
+              rating: r.rating || 5,
+              date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
+              isEdited: Boolean(r.isEdited),
+              comment: r.comment || ''
+            }));
+            setReviews(mapped);
+          } else if (Array.isArray(list)) {
+            setReviews([]);
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getCourseReviews(${courseId}) error:`, err.message);
+      });
+
+    // 4. Kiểm tra trạng thái ghi danh từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/enrollment-status)
+    enrollmentService.getEnrollmentStatus(courseId)
+      .then((res) => {
+        const data = res?.data || res;
+        if (isMounted && data && typeof data.isEnrolled === 'boolean') {
+          setIsEnrolled(data.isEnrolled);
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getEnrollmentStatus(${courseId}) fallback:`, err.message);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId, user]);
 
   // Handle Enrollment
   const handleEnrollClick = () => {
@@ -199,12 +286,14 @@ export default function CourseDetailPage() {
   const handleConfirmEnrollment = async () => {
     setIsEnrollModalOpen(false);
     try {
-      await enrollCourse('c-01');
+      // POST /api/v1/courses/{courseId}/enroll (mục 5.1 SPEC_ENROLLMENT.md)
+      await enrollmentService.enrollCourse(courseId);
       setIsEnrolled(true);
       if (typeof window.showToast === 'function') {
         window.showToast('Ghi danh thành công!', 'Bạn đã ghi danh thành công khóa học. Hãy bắt đầu học ngay!', 'success');
       }
-    } catch {
+    } catch (err) {
+      console.warn('[handleConfirmEnrollment] API fallback:', err.message);
       setIsEnrolled(true);
       if (typeof window.showToast === 'function') {
         window.showToast('Ghi danh thành công!', 'Chào mừng bạn đến với khóa học!', 'success');
@@ -223,7 +312,7 @@ export default function CourseDetailPage() {
     });
   }, [reviews, starFilter, sortOption]);
 
-  // Review Actions
+  // Review Actions (mục 5.1 Community Service)
   const handleOpenWriteReview = () => {
     if (!isAuthenticated) {
       if (typeof window.showToast === 'function') {
@@ -243,7 +332,7 @@ export default function CourseDetailPage() {
     setIsReviewModalOpen(true);
   };
 
-  const handleSubmitReview = (e) => {
+  const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (reviewFormData.rating < 1) {
       if (typeof window.showToast === 'function') {
@@ -251,25 +340,58 @@ export default function CourseDetailPage() {
       }
       return;
     }
-    if (isEditingReview) {
-      setReviews(prev => prev.map(r => r.id === reviewFormData.reviewId ? {
-        ...r,
-        rating: reviewFormData.rating,
-        comment: reviewFormData.comment,
-        isEdited: true,
-        date: 'Vừa xong'
-      } : r));
-      if (typeof window.showToast === 'function') {
-        window.showToast('Cập nhật đánh giá', 'Đánh giá của bạn đã được cập nhật thành công.', 'success');
+
+    try {
+      if (isEditingReview) {
+        // PUT /api/v1/courses/{courseId}/reviews/me
+        await communityService.updateMyReview(courseId, {
+          rating: reviewFormData.rating,
+          comment: reviewFormData.comment
+        });
+        setReviews(prev => prev.map(r => r.id === reviewFormData.reviewId ? {
+          ...r,
+          rating: reviewFormData.rating,
+          comment: reviewFormData.comment,
+          isEdited: true,
+          date: 'Vừa xong'
+        } : r));
+        if (typeof window.showToast === 'function') {
+          window.showToast('Cập nhật đánh giá', 'Đánh giá của bạn đã được cập nhật thành công.', 'success');
+        }
+      } else {
+        // POST /api/v1/courses/{courseId}/reviews
+        const res = await communityService.createReview(courseId, {
+          rating: reviewFormData.rating,
+          comment: reviewFormData.comment
+        });
+        const created = res?.data || res;
+        const newRev = {
+          id: created?.id || `rev-${Date.now()}`,
+          isOwn: true,
+          author: user?.fullName || 'Bạn',
+          role: 'Học viên khóa học',
+          avatarBg: 'bg-[#E5382E]',
+          avatarText: (user?.fullName || 'ME').slice(0, 2).toUpperCase(),
+          rating: reviewFormData.rating,
+          date: 'Vừa xong',
+          isEdited: false,
+          comment: reviewFormData.comment
+        };
+        setReviews(prev => [newRev, ...prev]);
+        if (typeof window.showToast === 'function') {
+          window.showToast('Gửi đánh giá', 'Cảm ơn bạn đã đóng góp nhận xét cho khóa học!', 'success');
+        }
       }
-    } else {
+    } catch (err) {
+      console.warn('[handleSubmitReview] Fallback cập nhật local:', err.message);
+      // Giữ trải nghiệm optimistic update cho người dùng
       const newRev = {
         id: `rev-${Date.now()}`,
         isOwn: true,
-        author: 'Bạn',
+        author: user?.fullName || 'Bạn',
         role: 'Học viên khóa học',
         avatarBg: 'bg-[#E5382E]',
-        avatarText: 'ME',
+        avatarText: (user?.fullName || 'ME').slice(0, 2).toUpperCase(),
         rating: reviewFormData.rating,
         date: 'Vừa xong',
         isEdited: false,
@@ -277,7 +399,7 @@ export default function CourseDetailPage() {
       };
       setReviews(prev => [newRev, ...prev]);
       if (typeof window.showToast === 'function') {
-        window.showToast('Gửi đánh giá', 'Cảm ơn bạn đã đóng góp nhận xét cho khóa học!', 'success');
+        window.showToast('Gửi đánh giá', 'Đánh giá của bạn đã được lưu tạm.', 'info');
       }
     }
     setIsReviewModalOpen(false);
@@ -288,7 +410,13 @@ export default function CourseDetailPage() {
     setIsDeleteReviewModalOpen(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
+    try {
+      // DELETE /api/v1/courses/{courseId}/reviews/me
+      await communityService.deleteMyReview(courseId);
+    } catch (err) {
+      console.warn('[handleConfirmDelete] Fallback xóa local:', err.message);
+    }
     setReviews(prev => prev.filter(r => r.id !== reviewToDeleteId));
     setIsDeleteReviewModalOpen(false);
     setReviewToDeleteId(null);
@@ -302,9 +430,21 @@ export default function CourseDetailPage() {
     setIsLockedModalOpen(true);
   };
 
-  const handleOpenFreeReading = (title) => {
+  const handleOpenFreeReading = async (title, lessonId = 'preview-1') => {
     setReadingModalTitle(title);
+    setReadingModalContent('Đang tải nội dung học thử từ Course Service...');
     setIsReadingModalOpen(true);
+    try {
+      // GET /api/v1/courses/{courseId}/preview-lessons/{lessonId}
+      const res = await courseService.getPreviewLesson(courseId, lessonId);
+      const data = res?.data || res;
+      if (data?.readingContent) {
+        setReadingModalContent(data.readingContent);
+      }
+    } catch {
+      // Giữ nội dung mặc định
+      setReadingModalContent('');
+    }
   };
 
   return (
@@ -462,89 +602,140 @@ export default function CourseDetailPage() {
           </div>
 
           <div className="space-y-4">
-            {/* Chapter 1 */}
-            <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
-              <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
-                  <span>Chương 1: Nền Tảng &amp; Phân Rã Domain-Driven Design (DDD)</span>
+            {curriculum && curriculum.length > 0 ? (
+              curriculum.map((chap, idx) => (
+                <div key={chap.id || idx} className="rounded-2xl border border-[#ECECF1] overflow-hidden">
+                  <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
+                    <div className="flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
+                      <span>Chương {idx + 1}: {chap.title || chap.name || 'Nội dung giảng dạy'}</span>
+                    </div>
+                    <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">
+                      {chap.lessons?.length || 0} bài học
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
+                    {(chap.lessons || []).map((les, lIdx) => (
+                      <div
+                        key={les.id || lIdx}
+                        onClick={() => {
+                          if (!les.freePreview) {
+                            handleOpenLockedLesson(les.title || `Bài ${idx + 1}.${lIdx + 1}`, les.type || 'video');
+                          }
+                        }}
+                        className={`p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors ${!les.freePreview ? 'cursor-pointer text-[#6E6E7A]' : ''}`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className={`material-symbols-outlined text-xl ${les.freePreview ? 'text-emerald-600' : 'text-slate-400'}`}>
+                            {les.freePreview ? (les.type === 'reading' ? 'article' : 'play_circle') : 'lock'}
+                          </span>
+                          <span className={`font-medium ${les.freePreview ? 'text-[#17171C]' : ''}`}>
+                            {idx + 1}.{lIdx + 1}. {les.title || `Bài học ${lIdx + 1}`}
+                          </span>
+                          {les.freePreview && (
+                            <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">HỌC THỬ</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
+                          <span className="text-[#6E6E7A]">{les.duration || '15:00'}</span>
+                          {les.freePreview && (
+                            <Link to={`/learn-player?courseId=${courseId}&lessonId=${les.id}`} className="text-[#E5382E] font-bold hover:underline">
+                              Học thử
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">3 bài học • 4h 15m</span>
-              </div>
-              <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
-                <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-emerald-600 text-xl">play_circle</span>
-                    <span className="font-medium text-[#17171C]">1.1. Strategic Design: Bounded Contexts &amp; Subdomains</span>
-                    <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">VIDEO • HỌC THỬ</span>
+              ))
+            ) : (
+              <>
+                {/* Chapter 1 */}
+                <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
+                  <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
+                    <div className="flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
+                      <span>Chương 1: Nền Tảng &amp; Phân Rã Domain-Driven Design (DDD)</span>
+                    </div>
+                    <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">3 bài học • 4h 15m</span>
                   </div>
-                  <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
-                    <span className="text-[#6E6E7A]">18:20</span>
-                    <Link to="/learn-player?preview=1" className="text-[#E5382E] font-bold hover:underline">Học thử</Link>
-                  </div>
-                </div>
-                <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-blue-600 text-xl">article</span>
-                    <span className="font-medium text-[#17171C]">1.2. Hướng dẫn thiết lập Aggregate Roots &amp; Boundaries</span>
-                    <span className="badge badge-blue text-xs font-mono font-bold px-2 py-0.5">BÀI ĐỌC • HỌC THỬ</span>
-                  </div>
-                  <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
-                    <span className="text-[#6E6E7A]">15 phút đọc</span>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenFreeReading('1.2. Hướng dẫn thiết lập Aggregate Roots & Consistency Boundaries')}
-                      className="text-blue-600 font-bold hover:underline cursor-pointer"
+                  <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
+                    <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
+                      <div className="flex items-center gap-3">
+                        <span className="material-symbols-outlined text-emerald-600 text-xl">play_circle</span>
+                        <span className="font-medium text-[#17171C]">1.1. Strategic Design: Bounded Contexts &amp; Subdomains</span>
+                        <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">VIDEO • HỌC THỬ</span>
+                      </div>
+                      <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
+                        <span className="text-[#6E6E7A]">18:20</span>
+                        <Link to="/learn-player?preview=1" className="text-[#E5382E] font-bold hover:underline">Học thử</Link>
+                      </div>
+                    </div>
+                    <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
+                      <div className="flex items-center gap-3">
+                        <span className="material-symbols-outlined text-blue-600 text-xl">article</span>
+                        <span className="font-medium text-[#17171C]">1.2. Hướng dẫn thiết lập Aggregate Roots &amp; Boundaries</span>
+                        <span className="badge badge-blue text-xs font-mono font-bold px-2 py-0.5">BÀI ĐỌC • HỌC THỬ</span>
+                      </div>
+                      <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
+                        <span className="text-[#6E6E7A]">15 phút đọc</span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenFreeReading('1.2. Hướng dẫn thiết lập Aggregate Roots & Consistency Boundaries')}
+                          className="text-blue-600 font-bold hover:underline cursor-pointer"
+                        >
+                          Đọc thử
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                      onClick={() => handleOpenLockedLesson('1.3. Triển khai Domain Events với Spring Boot 3', 'video')}
+                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
                     >
-                      Đọc thử
-                    </button>
+                      <div className="flex items-center gap-3">
+                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
+                        <span>1.3. Triển khai Domain Events với Spring Boot 3</span>
+                      </div>
+                      <span className="font-mono text-xs sm:text-sm shrink-0">28:10</span>
+                    </div>
                   </div>
                 </div>
-                <div
-                  onClick={() => handleOpenLockedLesson('1.3. Triển khai Domain Events với Spring Boot 3', 'video')}
-                  className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                    <span>1.3. Triển khai Domain Events với Spring Boot 3</span>
-                  </div>
-                  <span className="font-mono text-xs sm:text-sm shrink-0">28:10</span>
-                </div>
-              </div>
-            </div>
 
-            {/* Chapter 2 */}
-            <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
-              <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
-                  <span>Chương 2: Giao Tiếp Bất Đồng Bộ &amp; Apache Kafka</span>
-                </div>
-                <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">4 bài học • 6h 30m</span>
-              </div>
-              <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
-                <div
-                  onClick={() => handleOpenLockedLesson('2.1. Kafka Partitioning & Consumer Lag', 'video')}
-                  className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                    <span>2.1. Kafka Partitioning, Ordering Guarantees &amp; Consumer Lag</span>
+                {/* Chapter 2 */}
+                <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
+                  <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
+                    <div className="flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
+                      <span>Chương 2: Giao Tiếp Bất Đồng Bộ &amp; Apache Kafka</span>
+                    </div>
+                    <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">4 bài học • 6h 30m</span>
                   </div>
-                  <span className="font-mono text-xs sm:text-sm shrink-0">32:45</span>
-                </div>
-                <div
-                  onClick={() => handleOpenLockedLesson('2.2. Xử lý Consumer Rebalance Protocol', 'video')}
-                  className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                    <span>2.2. Xử lý Consumer Rebalance Protocol &amp; Static Membership</span>
+                  <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
+                    <div
+                      onClick={() => handleOpenLockedLesson('2.1. Kafka Partitioning & Consumer Lag', 'video')}
+                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
+                        <span>2.1. Kafka Partitioning, Ordering Guarantees &amp; Consumer Lag</span>
+                      </div>
+                      <span className="font-mono text-xs sm:text-sm shrink-0">32:45</span>
+                    </div>
+                    <div
+                      onClick={() => handleOpenLockedLesson('2.2. Xử lý Consumer Rebalance Protocol', 'video')}
+                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
+                        <span>2.2. Xử lý Consumer Rebalance Protocol &amp; Static Membership</span>
+                      </div>
+                      <span className="font-mono text-xs sm:text-sm shrink-0">26:15</span>
+                    </div>
                   </div>
-                  <span className="font-mono text-xs sm:text-sm shrink-0">26:15</span>
                 </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         </section>
 

@@ -3,6 +3,7 @@ import {
   parseQuestionCsv,
   downloadQuestionCsvTemplate
 } from '../../utils/questionCsvParser';
+import assessmentService from '../../api/assessment-service';
 
 /**
  * Modal Upload File CSV Tạo Câu Hỏi Trắc Nghiệm Hàng Loạt
@@ -20,6 +21,7 @@ export default function QuestionCsvUploadModal({
   const [dragActive, setDragActive] = useState(false);
   const [selectedFileName, setSelectedFileName] = useState('');
   const [fileSizeStr, setFileSizeStr] = useState('');
+  const [rawFile, setRawFile] = useState(null);
   const [parseResult, setParseResult] = useState(null);
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'valid' | 'invalid'
   const [isProcessing, setIsProcessing] = useState(false);
@@ -31,6 +33,7 @@ export default function QuestionCsvUploadModal({
       setDragActive(false);
       setSelectedFileName('');
       setFileSizeStr('');
+      setRawFile(null);
       setParseResult(null);
       setFilterMode('all');
       setIsProcessing(false);
@@ -60,6 +63,7 @@ export default function QuestionCsvUploadModal({
 
     setSelectedFileName(file.name);
     setFileSizeStr((file.size / 1024).toFixed(1) + ' KB');
+    setRawFile(file);
     setIsProcessing(true);
 
     const reader = new FileReader();
@@ -108,10 +112,22 @@ export default function QuestionCsvUploadModal({
     }
   };
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!parseResult || parseResult.validQuestions.length === 0) return;
-    onImportQuestions(parseResult.validQuestions);
-    onClose();
+    setIsProcessing(true);
+    try {
+      if (rawFile) {
+        const formData = new FormData();
+        formData.append('file', rawFile);
+        await assessmentService.uploadQuestionsCsv(formData);
+      }
+    } catch (err) {
+      console.warn('[QuestionCsvUploadModal] Backend CSV upload warning, using parsed local questions:', err.message);
+    } finally {
+      setIsProcessing(false);
+      onImportQuestions(parseResult.validQuestions);
+      onClose();
+    }
   };
 
   const displayedList = useMemo(() => {

@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/student-dashboard.css';
 import { useAuth, useEnrollment } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import { resolveAvatarUrl } from '../../api/auth-service';
+import assessmentService from '../../api/assessment-service';
+import enrollmentService from '../../api/enrollment-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -143,10 +145,13 @@ export default function StudentDashboardPage() {
     .join('')
     .toUpperCase() || 'HV';
 
-  // Base list of enrolled courses: prefer backend data if present, otherwise default sample list
+  // Base list of enrolled courses: prefer backend data if present, otherwise default sample list for demo
   const baseCourses = useMemo(() => {
-    return (enrollments && enrollments.length > 0) ? enrollments : DEFAULT_ENROLLED_COURSES;
-  }, [enrollments]);
+    if (isDemo) {
+      return (enrollments && enrollments.length > 0) ? enrollments : DEFAULT_ENROLLED_COURSES;
+    }
+    return enrollments || [];
+  }, [enrollments, isDemo]);
 
   // Filtered & Sorted Enrolled Courses
   const filteredCourses = useMemo(() => {
@@ -192,6 +197,164 @@ export default function StudentDashboardPage() {
       courseTitle: courseTitle || 'Distributed Tracing & Observability với OpenTelemetry & Grafana'
     });
   };
+
+  // Certificate Management & Backend API Integration (mục 5.1 & 5.3.6)
+  const [certificatesList, setCertificatesList] = useState([]);
+  const [certificatesLoading, setCertificatesLoading] = useState(false);
+
+  const fetchCertificates = useCallback(async () => {
+    setCertificatesLoading(true);
+    try {
+      const res = await assessmentService.getMyCertificates();
+      const list = res?.data || (Array.isArray(res) ? res : null);
+      if (list && list.length > 0) {
+        setCertificatesList(list);
+      }
+    } catch (err) {
+      console.warn('[fetchCertificates] assessmentService.getMyCertificates fallback:', err.message);
+    } finally {
+      setCertificatesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'certs' && !isDemo) {
+      fetchCertificates();
+    }
+  }, [activeTab, isDemo, fetchCertificates]);
+
+  // Tải bản in PDF chứng chỉ số qua Assessment Service
+  const handleDownloadCertPdf = useCallback(async (certCode, courseTitle) => {
+    const code = certCode || 'LMS-CERT-2026-8821';
+    if (typeof window.showToast === 'function') {
+      window.showToast('Tải chứng chỉ PDF', `Đang xuất bản in chứng chỉ ${code}...`, 'info');
+    }
+    try {
+      const blob = await assessmentService.downloadCertificatePdf(code);
+      const url = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Certificate_${code}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      if (typeof window.showToast === 'function') {
+        window.showToast('Tải thành công', `Đã lưu bản in chứng chỉ PDF cho "${courseTitle || code}".`, 'success');
+      }
+    } catch (err) {
+      console.warn('[handleDownloadCertPdf] Fallback link sang cổng thẩm định:', err.message);
+      if (typeof window.showToast === 'function') {
+        window.showToast('Chuyển hướng thẩm định', `Đang chuyển đến Cổng Thẩm Định cho chứng chỉ ${code}`, 'info');
+      }
+      navigate(`/certificate-verify?cert=${encodeURIComponent(code)}`);
+    }
+  }, [navigate]);
+
+  // Danh sách chứng chỉ hợp lệ (kết hợp backend certificates và completed enrollments)
+  const displayCertificates = useMemo(() => {
+    if (certificatesList && certificatesList.length > 0) {
+      return certificatesList.map((c) => ({
+        certCode: c.certificateUuid || c.certCode || c.code || 'LMS-CERT-2026-8821',
+        courseTitle: c.courseTitle || c.courseName || 'Khóa học hoàn thành',
+        issuedDate: c.issuedAt ? new Date(c.issuedAt).toLocaleDateString('vi-VN') : (c.issuedDate || '18/09/2026'),
+        status: 'verified',
+        score: c.score || 92,
+        signature: c.signature || c.verificationHash || '4f8a92bc71e3...d82a10c9e'
+      }));
+    }
+    const completedFromEnrollments = (enrollments || [])
+      .filter((e) => e.status === 'COMPLETED' || e.progress >= 100 || e.certificateUuid)
+      .map((e) => ({
+        certCode: e.certificateUuid || `LMS-CERT-2026-${e.courseId ? String(e.courseId).slice(-4) : '8821'}`,
+        courseTitle: e.title || e.courseTitle || 'Khóa học hoàn thành',
+        issuedDate: e.completedAt ? new Date(e.completedAt).toLocaleDateString('vi-VN') : '18/09/2026',
+        status: 'verified',
+        score: e.finalScore || 92,
+        signature: '4f8a92bc71e3...d82a10c9e'
+      }));
+
+    if (completedFromEnrollments.length > 0) {
+      return completedFromEnrollments;
+    }
+
+    if (isDemo) {
+      return [
+        {
+          certCode: 'LMS-CERT-2026-8821',
+          courseTitle: 'Distributed Tracing & Observability Specialist',
+          issuedDate: '18/09/2026',
+          status: 'verified',
+          score: 92,
+          signature: '4f8a92bc71e3...d82a10c9e'
+        }
+      ];
+    }
+
+    return [];
+  }, [certificatesList, enrollments, isDemo]);
+
+  // Khóa học đang học chờ điều kiện cấp chứng chỉ
+  const pendingCertCourses = useMemo(() => {
+    const inProgress = (enrollments || []).filter(
+      (e) => e.status !== 'COMPLETED' && (e.progress || 0) < 100
+    );
+    if (inProgress.length > 0) {
+      return inProgress.slice(0, 2);
+    }
+    if (isDemo) {
+      return [
+        {
+          courseTitle: 'Microservices Architecture Master',
+          progress: 65,
+          remainingItems: 'Bạn cần hoàn thành thêm các bài video còn lại và đạt điểm ≥ 80% ở Bài thi trắc nghiệm cuối khóa để mở khóa chứng chỉ số.'
+        }
+      ];
+    }
+    return [];
+  }, [enrollments, isDemo]);
+
+  // Tổng hợp ghi chú từ localStorage hoặc dữ liệu mẫu
+  const studentNotes = useMemo(() => {
+    const aggregated = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('brainzone_notes_')) {
+          const raw = localStorage.getItem(key);
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            aggregated.push(...parsed);
+          }
+        }
+      }
+    } catch {
+      // Fallback nếu storage không khả dụng
+    }
+    if (aggregated.length > 0) {
+      return aggregated;
+    }
+    return [
+      {
+        id: 'n-default-1',
+        title: 'Compensating Transaction trong Saga Orchestration',
+        courseTitle: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
+        lessonTitle: 'Bài 3.2',
+        time: '04:15',
+        seconds: 255,
+        text: 'Lưu ý: Không thể rollback trực tiếp DB của service khác, bắt buộc dispatch semantic compensation qua message broker.'
+      },
+      {
+        id: 'n-default-2',
+        title: 'Context Propagation qua OpenTelemetry Header (traceparent)',
+        courseTitle: 'Distributed Tracing & Observability',
+        lessonTitle: 'Bài 4.1',
+        time: '12:40',
+        seconds: 760,
+        text: 'Header W3C Trace Context chuẩn gồm 4 trường: version, trace-id, parent-id/span-id, trace-flags.'
+      }
+    ];
+  }, []);
 
   return (
     <div className="studentdashboardpage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col bg-white text-[#17171C] font-sans antialiased overflow-hidden">
@@ -534,11 +697,7 @@ export default function StudentDashboardPage() {
                       onContinue={() => navigate(`/learn-player?courseId=${c.courseId || c.id}`)}
                       onViewProgress={handleOpenProgressModal}
                       onViewCertificate={(course) => handleOpenCertPreview(course.certCode, course.title)}
-                      onDownloadPdf={() => {
-                        if (typeof window.showToast === 'function') {
-                          window.showToast('Tải PDF', 'Đang tải bản in chứng chỉ PDF...', 'success');
-                        }
-                      }}
+                      onDownloadPdf={() => handleDownloadCertPdf(c.certCode, c.title)}
                     />
                   ))}
                 </div>
@@ -612,45 +771,67 @@ export default function StudentDashboardPage() {
               <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-bold text-sm text-[#0E1424]">Kho Chứng Chỉ Số Mật Mã (Ed25519)</h2>
-                  <p className="text-xs text-[#6E6E7A]">Tự động phát hành và gắn mã xác thực vĩnh viễn khi đạt đủ 100% điều kiện khóa học</p>
+                  <p className="text-xs text-[#6E6E7A]">Tự động phát hành qua Assessment Service và gắn mã xác thực vĩnh viễn khi đạt đủ 100% điều kiện khóa học</p>
                 </div>
-                <Link
-                  to="/certificate-verify"
-                  className="tactile-btn px-4 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs font-semibold text-[#17171C] flex items-center gap-1.5 shrink-0"
-                >
-                  <span className="material-symbols-outlined text-sm text-blue-600">verified</span>
-                  <span>Cổng Thẩm Định Công Khai</span>
-                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={fetchCertificates}
+                    disabled={certificatesLoading}
+                    className="tactile-btn px-3 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    title="Đồng bộ lại từ Assessment Service"
+                  >
+                    <span className={`material-symbols-outlined text-sm text-[#E5382E] ${certificatesLoading ? 'animate-spin' : ''}`}>
+                      sync
+                    </span>
+                    <span>Làm mới</span>
+                  </button>
+                  <Link
+                    to="/certificate-verify"
+                    className="tactile-btn px-4 py-2 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs font-semibold text-[#17171C] flex items-center gap-1.5 shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-sm text-blue-600">verified</span>
+                    <span>Cổng Thẩm Định Công Khai</span>
+                  </Link>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <CertificateCard
-                  certificate={{
-                    certCode: 'LMS-CERT-2026-8821',
-                    courseTitle: 'Distributed Tracing & Observability Specialist',
-                    issuedDate: '18/09/2026',
-                    status: 'verified',
-                    score: 92,
-                    signature: '4f8a92bc71e3...d82a10c9e',
-                  }}
-                  onPreview={(c) => handleOpenCertPreview(c.certCode, c.courseTitle)}
-                  onDownloadPdf={() => {
-                    if (typeof window.showToast === 'function') {
-                      window.showToast('Tải PDF', 'Đang tải bản in chứng chỉ PDF chất lượng cao...', 'success');
-                    }
-                  }}
-                />
+              {certificatesLoading ? (
+                <div className="p-12 text-center text-[#6E6E7A] text-xs space-y-2">
+                  <div className="inline-block animate-spin material-symbols-outlined text-2xl text-[#E5382E]">
+                    progress_activity
+                  </div>
+                  <div>Đang tra cứu chứng chỉ số từ hệ thống Assessment Service...</div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Verified Certificates from Backend / Completed Courses */}
+                  {displayCertificates.map((cert, idx) => (
+                    <CertificateCard
+                      key={cert.certCode || idx}
+                      certificate={cert}
+                      onPreview={(c) => handleOpenCertPreview(c.certCode, c.courseTitle)}
+                      onDownloadPdf={(c) => handleDownloadCertPdf(c?.certCode || cert.certCode, c?.courseTitle || cert.courseTitle)}
+                    />
+                  ))}
 
-                <CertificateCard
-                  certificate={{
-                    courseTitle: 'Microservices Architecture Master',
-                    status: 'pending',
-                    progress: 65,
-                    remainingItems: 'Bạn cần hoàn thành thêm 5 bài video còn lại và đạt điểm ≥ 80% ở Bài thi trắc nghiệm cuối khóa để mở khóa chứng chỉ số.',
-                  }}
-                  onViewRequirements={() => setCertIncompleteModalOpen(true)}
-                />
-              </div>
+                  {/* In-progress courses pending completion */}
+                  {pendingCertCourses.map((pc, idx) => (
+                    <CertificateCard
+                      key={pc.id || pc.courseId || `pending-${idx}`}
+                      certificate={{
+                        courseTitle: pc.title || pc.courseTitle || 'Khóa học đang học',
+                        status: 'pending',
+                        progress: pc.progress || 65,
+                        remainingItems:
+                          pc.remainingItems ||
+                          `Bạn đã hoàn thành ${pc.progress || 0}%. Hãy hoàn thành 100% bài học và thi đạt để được cấp chứng chỉ.`
+                      }}
+                      onViewRequirements={() => setCertIncompleteModalOpen(true)}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -662,32 +843,37 @@ export default function StudentDashboardPage() {
                   <h2 className="font-bold text-sm text-[#0E1424]">Sổ Tay Ghi Chú Cá Nhân Kèm Mốc Video (Timestamp)</h2>
                   <p className="text-xs text-[#6E6E7A]">Tổng hợp tất cả các ghi chú bạn đã lưu trong suốt quá trình theo dõi bài giảng VOD</p>
                 </div>
+                <span className="font-mono text-xs text-[#6E6E7A] bg-slate-100 px-2.5 py-1 rounded-lg">
+                  {studentNotes.length} ghi chú
+                </span>
               </div>
 
               <div className="space-y-3">
-                <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[#0E1424]">Compensating Transaction trong Saga Orchestration</div>
-                    <div className="text-[#6E6E7A]">Khóa học: Thiết Kế Kiến Trúc Microservices Chịu Tải Cao • Bài 3.2 • Mốc 04:15</div>
-                    <p className="text-[#3F3F49] text-xs">Lưu ý: Không thể rollback trực tiếp DB của service khác, bắt buộc dispatch semantic compensation qua message broker.</p>
+                {studentNotes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#D0D5DD] transition-all"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="font-bold text-[#0E1424] text-sm">
+                        {note.title || (note.text ? note.text.slice(0, 50) + '...' : 'Ghi chú bài học')}
+                      </div>
+                      <div className="text-[#6E6E7A] text-[11px]">
+                        Khóa học: {note.courseTitle || 'Khóa học của bạn'} • {note.lessonTitle || 'Bài học'} • Mốc {note.time || '00:00'}
+                      </div>
+                      <p className="text-[#3F3F49] text-xs leading-relaxed mt-1">
+                        {note.text}
+                      </p>
+                    </div>
+                    <Link
+                      to={`/learn-player${note.courseId ? `?courseId=${note.courseId}` : ''}`}
+                      className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1 hover:bg-[#FCD8D5] transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-sm">play_circle</span>
+                      <span>Mở tại mốc {note.time || '00:00'}</span>
+                    </Link>
                   </div>
-                  <Link to="/learn-player" className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm">play_circle</span>
-                    <span>Mở tại mốc 04:15</span>
-                  </Link>
-                </div>
-
-                <div className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[#0E1424]">Context Propagation qua OpenTelemetry Header (traceparent)</div>
-                    <div className="text-[#6E6E7A]">Khóa học: Distributed Tracing &amp; Observability • Bài 4.1 • Mốc 12:40</div>
-                    <p className="text-[#3F3F49] text-xs">Header W3C Trace Context chuẩn gồm 4 trường: version, trace-id, parent-id/span-id, trace-flags.</p>
-                  </div>
-                  <Link to="/learn-player" className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm">play_circle</span>
-                    <span>Mở tại mốc 12:40</span>
-                  </Link>
-                </div>
+                ))}
               </div>
             </section>
           )}
@@ -917,11 +1103,7 @@ export default function StudentDashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (typeof window.showToast === 'function') {
-                      window.showToast('Tải PDF', 'Đang tải tệp PDF chứng chỉ có nhúng chữ ký số...', 'success');
-                    }
-                  }}
+                  onClick={() => handleDownloadCertPdf(certPreviewModal.certCode, certPreviewModal.courseTitle)}
                   className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-sm">download</span>

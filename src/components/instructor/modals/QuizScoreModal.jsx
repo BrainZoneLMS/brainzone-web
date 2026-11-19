@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MOCK_STUDENT_ATTEMPTS } from '../instructorMockData';
 import assessmentService from '../../../api/assessment-service';
+import { useAuth } from '../../../hooks';
 
 export default function QuizScoreModal({
   isOpen,
@@ -8,6 +9,8 @@ export default function QuizScoreModal({
   setIsQuizScoreModalOpen = onClose,
   selectedQuizDetail
 }) {
+  const { user } = useAuth();
+  const isDemo = Boolean(user?.isDemo);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -37,10 +40,11 @@ export default function QuizScoreModal({
 
   if (!isOpen) return null;
 
-  const averageScore = analytics?.averageScore ?? 87.0;
-  const passRate = analytics?.passRatePercent ?? 80.0;
-  const totalAttempts = analytics?.totalAttempts ?? 5;
+  const averageScore = analytics?.averageScore ?? (isDemo ? 87.0 : 0);
+  const passRate = analytics?.passRatePercent ?? (isDemo ? 80.0 : 0);
+  const totalAttempts = analytics?.totalAttempts ?? (isDemo ? 5 : 0);
   const hardestQuestions = analytics?.hardestQuestions || [];
+  const attemptsList = analytics?.attempts || (isDemo ? MOCK_STUDENT_ATTEMPTS : []);
 
   return (
         <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
@@ -102,27 +106,33 @@ export default function QuizScoreModal({
             <div className="space-y-2">
               <div className="text-xs font-bold text-[#344054]">Danh sách bài thi vừa nộp:</div>
               <div className="space-y-2">
-                {MOCK_STUDENT_ATTEMPTS.map((att, i) => (
-                  <div
-                    key={i}
-                    className="p-3 rounded-xl border border-[#EAECF0] flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-[#101828]">{att.student}</div>
-                      <div className="text-[11px] text-[#667085]">{att.email} • {att.time}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className={`font-mono font-bold text-sm ${att.pass ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        {att.score} / 100
-                      </div>
-                      <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full border ${
-                        att.pass ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
-                      }`}>
-                        {att.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}
-                      </span>
-                    </div>
+                {attemptsList.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-[#667085] bg-slate-50/60 rounded-xl border border-dashed border-[#EAECF0]">
+                    Chưa có lượt nộp bài nào cho bài thi này.
                   </div>
-                ))}
+                ) : (
+                  attemptsList.map((att, i) => (
+                    <div
+                      key={i}
+                      className="p-3 rounded-xl border border-[#EAECF0] flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-[#101828]">{att.student}</div>
+                        <div className="text-[11px] text-[#667085]">{att.email} • {att.time}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className={`font-mono font-bold text-sm ${att.pass ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {att.score} / 100
+                        </div>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full border ${
+                          att.pass ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
+                        }`}>
+                          {att.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>

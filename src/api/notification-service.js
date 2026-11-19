@@ -2,18 +2,18 @@ import { createServiceClient, resolveSessionIdentity } from './axiosClientApi';
 
 /**
  * =========================================================================
- * Notification Service API (Port mặc định 8086)
+ * Notification Service API (Điều hướng qua LMS API Gateway - Cổng 8080)
  * Nguồn đặc tả: notification-service (NotificationController & NotificationMetricsController)
  *
  * Trong môi trường Vite Dev (`import.meta.env.DEV`), request đi qua proxy cùng origin
- * (`/api/v1/notifications`, `/internal/notifications` -> http://localhost:8086) để tránh CORS
+ * (`/api/v1/notifications` -> http://localhost:8080) để tránh CORS
  * và luôn đính kèm header định danh `X-User-Id` hợp lệ.
  * =========================================================================
  */
 
 const NOTIFICATION_SERVICE_BASE_URL = import.meta.env.DEV
   ? ''
-  : (import.meta.env.VITE_NOTIFICATION_SERVICE_URL || 'http://localhost:8086');
+  : (import.meta.env.VITE_NOTIFICATION_SERVICE_URL || import.meta.env.VITE_API_GATEWAY_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080');
 
 export const notificationClient = createServiceClient(NOTIFICATION_SERVICE_BASE_URL, {
   unwrapData: true,

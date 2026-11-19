@@ -52,16 +52,20 @@ export const tokenStorage = {
 };
 
 /**
- * Base Axios Client Instance
- * Mặc định trỏ về Auth Service (cổng 8081 cấu hình trong file .env)
+ * LMS API Gateway Base URL (Cổng: 8080)
+ * Điểm tiếp nhận Ingress tập trung duy nhất cho toàn bộ hệ thống Microservices
  */
-export const AUTH_SERVICE_BASE_URL =
-  import.meta.env.VITE_AUTH_SERVICE_URL ||
+export const API_GATEWAY_URL =
+  import.meta.env.VITE_API_GATEWAY_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:8081';
+  import.meta.env.VITE_AUTH_SERVICE_URL ||
+  'http://localhost:8080';
+
+// Tương thích ngược với các module cũ
+export const AUTH_SERVICE_BASE_URL = API_GATEWAY_URL;
 
 const axiosClientApi = axios.create({
-  baseURL: AUTH_SERVICE_BASE_URL,
+  baseURL: import.meta.env.DEV ? '' : API_GATEWAY_URL,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
@@ -159,9 +163,13 @@ export const attachAuthResponseInterceptor = (clientInstance, options = {}) => {
         }
 
         try {
-          // Thực hiện Token Rotation theo chuẩn backend AuthController
+          // Thực hiện Token Rotation qua API Gateway theo chuẩn backend AuthController
+          const refreshEndpoint = import.meta.env.DEV
+            ? '/api/v1/auth/refresh-token'
+            : `${API_GATEWAY_URL}/api/v1/auth/refresh-token`;
+
           const refreshResponse = await axios.post(
-            `${AUTH_SERVICE_BASE_URL}/api/v1/auth/refresh-token`,
+            refreshEndpoint,
             { refreshToken },
             {
               headers: {
@@ -289,17 +297,22 @@ export const getUserIdentityHeaders = () => {
 };
 
 /**
- * Factory helper: Tạo Axios client riêng cho từng microservice độc lập (Courses: 8082, Enrollment: 8083, Notification: 8086,...)
+ * Factory helper: Tạo Axios client gọi qua LMS API Gateway (Cổng 8080)
  * Kế thừa cơ chế tự động gắn Bearer Token, header định danh Gateway (X-User-Id, X-User-Roles),
  * tự động unwrap data và tự động xử lý xoay vòng token khi gặp lỗi 401.
- * @param {string} serviceBaseUrl
+ * @param {string} [serviceBaseUrl]
  * @param {{ unwrapData?: boolean, attachIdentityHeaders?: boolean, enableAuthRefresh?: boolean }} [options]
  */
 export const createServiceClient = (serviceBaseUrl, options = {}) => {
   const { unwrapData = true, attachIdentityHeaders = true, enableAuthRefresh = true } = options;
 
+  const defaultBaseUrl = import.meta.env.DEV ? '' : API_GATEWAY_URL;
+  const resolvedBaseUrl = serviceBaseUrl !== undefined && serviceBaseUrl !== ''
+    ? serviceBaseUrl
+    : defaultBaseUrl;
+
   const client = axios.create({
-    baseURL: serviceBaseUrl !== undefined ? serviceBaseUrl : AUTH_SERVICE_BASE_URL,
+    baseURL: resolvedBaseUrl,
     timeout: 30000,
     headers: {
       'Content-Type': 'application/json',

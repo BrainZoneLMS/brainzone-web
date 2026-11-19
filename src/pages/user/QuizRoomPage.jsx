@@ -133,12 +133,8 @@ export default function QuizRoomPage() {
 
   // State
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(1);
-  const [userAnswers, setUserAnswers] = useState({
-    1: 'A', 2: 'C', 3: 'B', 4: 'A', 5: 'B', 6: 'D', 7: 'A', 8: 'C',
-    9: 'A', 10: 'B', 11: 'A', 12: 'D', 13: 'B', 14: 'C', 15: 'B',
-    16: 'D', 17: 'A', 18: 'C', 19: 'B', 20: 'A'
-  });
-  const [flaggedQuestions, setFlaggedQuestions] = useState(new Set([4]));
+  const [userAnswers, setUserAnswers] = useState({});
+  const [flaggedQuestions, setFlaggedQuestions] = useState(new Set());
   const [totalSecondsLeft, setTotalSecondsLeft] = useState(25 * 60);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isReviewMode, setIsReviewMode] = useState(false);
@@ -151,10 +147,10 @@ export default function QuizRoomPage() {
 
   // Verdict Stats
   const [verdictStats, setVerdictStats] = useState({
-    score: 18,
-    accuracy: 90,
-    timeSpent: '20:25',
-    passed: true
+    score: 0,
+    accuracy: 0,
+    timeSpent: '00:00',
+    passed: false
   });
 
   // Total questions count (dynamic or fallback)
@@ -166,39 +162,42 @@ export default function QuizRoomPage() {
 
     // 1. Fetch Quiz Overview (API: GET /api/v1/quizzes/{id}/overview)
     fetchQuiz(quizId).then((overview) => {
-      if (isMounted && overview && overview.title) {
+      const data = overview?.data || overview;
+      if (isMounted && data && data.title) {
         setQuizMeta((prev) => ({
           ...prev,
-          title: overview.title || prev.title,
-          passingScorePercent: overview.passingScorePercent || prev.passingScorePercent,
-          durationMinutes: overview.durationMinutes || prev.durationMinutes,
-          totalQuestions: overview.totalQuestions || prev.totalQuestions,
-          maxRetakes: overview.maxRetakes ?? prev.maxRetakes,
-          remainingRetakes: overview.remainingRetakes ?? prev.remainingRetakes,
-          attemptsUsed: overview.attemptsUsed ?? prev.attemptsUsed,
-          hasPassed: overview.hasPassed ?? prev.hasPassed
+          title: data.title || prev.title,
+          passingScorePercent: data.passingScorePercent || prev.passingScorePercent,
+          durationMinutes: data.durationMinutes || prev.durationMinutes,
+          totalQuestions: data.totalQuestions || prev.totalQuestions,
+          maxRetakes: data.maxRetakes ?? prev.maxRetakes,
+          remainingRetakes: data.remainingRetakes ?? prev.remainingRetakes,
+          attemptsUsed: data.attemptsUsed ?? prev.attemptsUsed,
+          hasPassed: data.hasPassed ?? prev.hasPassed
         }));
       }
     });
 
     // 2. Start Exam Attempt (API: POST /api/v1/quizzes/{id}/start)
     startQuiz(quizId).then((res) => {
-      if (isMounted && res && res.questions && res.questions.length > 0) {
-        setActiveAttemptId(res.attemptId);
-        if (res.remainingSeconds) {
-          setTotalSecondsLeft(res.remainingSeconds);
-        } else if (res.durationMinutes) {
-          setTotalSecondsLeft(res.durationMinutes * 60);
+      const payload = res?.data || res;
+      const questionsList = payload?.questions || (Array.isArray(payload) ? payload : null);
+      if (isMounted && questionsList && questionsList.length > 0) {
+        setActiveAttemptId(payload.attemptId || payload.id);
+        if (payload.remainingSeconds) {
+          setTotalSecondsLeft(payload.remainingSeconds);
+        } else if (payload.durationMinutes) {
+          setTotalSecondsLeft(payload.durationMinutes * 60);
         }
-        const mapped = res.questions.map((q, idx) => ({
-          id: q.questionId,
+        const mapped = questionsList.map((q, idx) => ({
+          id: q.questionId || q.id,
           qNum: idx + 1,
-          title: q.questionText,
-          code: null,
-          options: (q.answers || []).map((ans, aIdx) => ({
+          title: q.questionText || q.title || q.content,
+          code: q.codeSnippet || q.code || null,
+          options: (q.answers || q.options || []).map((ans, aIdx) => ({
             key: ['A', 'B', 'C', 'D', 'E'][aIdx] || String(aIdx + 1),
-            text: ans.answerText,
-            answerId: ans.answerId
+            text: ans.answerText || ans.text || ans.content,
+            answerId: ans.answerId || ans.id
           })),
           points: q.points || 1.0,
           correct: null,

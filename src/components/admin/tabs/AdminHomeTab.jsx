@@ -5,7 +5,9 @@ import HomeDistributionChart from '../charts/HomeDistributionChart';
 export default function AdminHomeTab({
   handleNavTab,
   setActiveTab = handleNavTab,
-  approvalNewCourses = []
+  approvalNewCourses = [],
+  approvalUpdateCourses = [],
+  metrics = null
 }) {
   return (
       <section id="paneHome" className="space-y-6">
@@ -55,7 +57,7 @@ export default function AdminHomeTab({
                 </div>
                 <div className="mt-4">
                   <div className="text-xs text-[#475467] font-medium">Chờ cập nhật</div>
-                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatPendingUpdate">02</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatPendingUpdate">{String(approvalUpdateCourses.length).padStart(2, '0')}</div>
                   <p className="text-xs text-[#667085] mt-1">Bản nháp sửa đổi song song v1.3</p>
                 </div>
               </div>
@@ -102,7 +104,7 @@ export default function AdminHomeTab({
                 </div>
                 <div className="mt-4">
                   <div className="text-xs text-[#475467] font-medium">Học viên online</div>
-                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatOnlineUsers">1,842</div>
+                  <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatOnlineUsers">{metrics?.totalUsers ? Number(metrics.totalUsers).toLocaleString('vi-VN') : '1,842'}</div>
                   <p className="text-xs text-[#667085] mt-1">+14.2% so với hôm qua • 418 đang thi Quiz</p>
                 </div>
               </div>

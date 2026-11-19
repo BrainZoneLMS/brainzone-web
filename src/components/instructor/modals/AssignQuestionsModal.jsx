@@ -5,6 +5,7 @@ export default function AssignQuestionsModal({
   isOpen,
   onClose,
   setIsAssignQuestionsModalOpen = onClose,
+  courseId,
   courseData,
   assignQuizModuleIndex,
   questionBank,
@@ -21,8 +22,8 @@ export default function AssignQuestionsModal({
       const validUuids = selectedQuestionIdsForQuiz.filter((id) => /^[0-9a-fA-F-]{36}$/.test(id));
       if (validUuids.length > 0) {
         await assessmentService.createQuiz({
-          courseId: '11111111-1111-1111-1111-111111111111',
-          chapterId: '22222222-2222-2222-2222-222222222222',
+          courseId: courseId || '11111111-1111-1111-1111-111111111111',
+          chapterId: currentModule?.id || '22222222-2222-2222-2222-222222222222',
           title: currentModule?.title || 'Bài thi trắc nghiệm',
           durationMinutes: 15,
           passingScorePercent: 70,

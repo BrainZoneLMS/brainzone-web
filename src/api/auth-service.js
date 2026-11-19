@@ -19,7 +19,7 @@ export const resolveAvatarUrl = (avatar) => {
   ) {
     return trimmed;
   }
-  const cleanBase = (AUTH_SERVICE_BASE_URL || 'http://localhost:8081').replace(/\/+$/, '');
+  const cleanBase = (AUTH_SERVICE_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '');
   if (trimmed.startsWith('/')) {
     return `${cleanBase}${trimmed}`;
   }
@@ -29,7 +29,7 @@ export const resolveAvatarUrl = (avatar) => {
     const minioBucket = import.meta.env?.VITE_MINIO_BUCKET || 'lms-docs';
     return `${minioEndpoint}/${minioBucket}/${trimmed}`;
   }
-  return `${cleanBase}/api/v1/user/avatar/${trimmed}`;
+  return `${cleanBase}/api/v1/users/avatar/${trimmed}`;
 };
 
 /**
@@ -202,10 +202,10 @@ export const userController = {
    */
   getMe: async () => {
     try {
-      return await axiosClientApi.get('/api/v1/user/me');
+      return await axiosClientApi.get('/api/v1/users/me');
     } catch (err) {
       if (err?.response?.status === 404) {
-        return await axiosClientApi.get('/api/v1/users/me');
+        return await axiosClientApi.get('/api/v1/user/me');
       }
       throw err;
     }
@@ -213,7 +213,7 @@ export const userController = {
 
   /**
    * Cập nhật hồ sơ cá nhân của người dùng hiện tại (họ tên, số điện thoại, tiểu sử, avatarObjectKey)
-   * Gửi PATCH /api/v1/user/me lưu trực tiếp vào cơ sở dữ liệu Auth Service
+   * Gửi PATCH /api/v1/users/me lưu trực tiếp vào cơ sở dữ liệu Auth Service
    * @param {{ fullName?: string, userName?: string, bio?: string, phoneNumber?: string, phone?: string, avatarObjectKey?: string }} data
    * @returns {Promise<any>} ApiResponse<UserResponse>
    */
@@ -250,10 +250,10 @@ export const userController = {
     }
 
     try {
-      return await axiosClientApi.patch('/api/v1/user/me', payload);
+      return await axiosClientApi.patch('/api/v1/users/me', payload);
     } catch (err) {
       if (err?.response?.status === 404) {
-        return await axiosClientApi.patch('/api/v1/users/me', payload);
+        return await axiosClientApi.patch('/api/v1/user/me', payload);
       }
       throw err;
     }
@@ -261,7 +261,7 @@ export const userController = {
 
   /**
    * Sinh Pre-signed URL để client tải trực tiếp ảnh đại diện lên MinIO S3 (DES-SRV-01 §6.4)
-   * POST /api/v1/user/me/avatar/presigned-url (hoặc /me/avatar/upload-url)
+   * POST /api/v1/users/me/avatar/presigned-url (hoặc /me/avatar/upload-url)
    * @param {{ filename?: string, contentType?: string }} data
    * @returns {Promise<any>} ApiResponse<AvatarPresignedUrlResponse>
    */
@@ -271,10 +271,10 @@ export const userController = {
       contentType: data.contentType || 'image/png'
     };
     try {
-      return await axiosClientApi.post('/api/v1/user/me/avatar/presigned-url', payload);
+      return await axiosClientApi.post('/api/v1/users/me/avatar/presigned-url', payload);
     } catch (err) {
       if (err?.response?.status === 404) {
-        return await axiosClientApi.post('/api/v1/users/me/avatar/presigned-url', payload);
+        return await axiosClientApi.post('/api/v1/user/me/avatar/presigned-url', payload);
       }
       throw err;
     }
@@ -369,10 +369,10 @@ export const userController = {
       }
     };
     try {
-      return await axiosClientApi.post('/api/v1/user/me/avatar', formData, config);
+      return await axiosClientApi.post('/api/v1/users/me/avatar', formData, config);
     } catch (err) {
       if (err?.response?.status === 404) {
-        return await axiosClientApi.post('/api/v1/users/me/avatar', formData, config);
+        return await axiosClientApi.post('/api/v1/user/me/avatar', formData, config);
       }
       throw err;
     }
@@ -392,7 +392,7 @@ export const userController = {
   },
 
   /**
-   * Đổi mật khẩu của chính người dùng hiện tại thông qua JWT token (POST /api/v1/user/me/change-password)
+   * Đổi mật khẩu của chính người dùng hiện tại thông qua JWT token (POST /api/v1/users/me/change-password)
    * Phù hợp chuẩn REST của UserController trong auth-service (không yêu cầu userId)
    * @param {{ currentPassword: string, newPassword: string, confirmPassword?: string }} data
    * @returns {Promise<any>} HTTP 204 No Content
@@ -404,10 +404,10 @@ export const userController = {
       confirmPassword: data.confirmPassword || data.newPassword
     };
     try {
-      return await axiosClientApi.post('/api/v1/user/me/change-password', payload);
+      return await axiosClientApi.post('/api/v1/users/me/change-password', payload);
     } catch (err) {
       if (err?.response?.status === 404) {
-        return await axiosClientApi.post('/api/v1/users/me/change-password', payload);
+        return await axiosClientApi.post('/api/v1/user/me/change-password', payload);
       }
       throw err;
     }
@@ -446,8 +446,15 @@ export const adminController = {
    * @param {{ roles: string[] }} data - Ví dụ: ["ROLE_STUDENT", "ROLE_INSTRUCTOR"]
    * @returns {Promise<any>} HTTP 204 No Content
    */
-  updateUserRoles: (userId, data) => {
-    return axiosClientApi.put(`/api/v1/admin/${userId}/roles`, data);
+  updateUserRoles: async (userId, data) => {
+    try {
+      return await axiosClientApi.put(`/api/v1/admin/users/${userId}/roles`, data);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.put(`/api/v1/admin/${userId}/roles`, data);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -456,8 +463,15 @@ export const adminController = {
    * @param {{ status: 'ACTIVE' | 'LOCKED' | 'PENDING_VERIFICATION', reason?: string }} data
    * @returns {Promise<any>} ApiResponse<Void>
    */
-  updateUserStatus: (userId, data) => {
-    return axiosClientApi.patch(`/api/v1/admin/${userId}/status`, data);
+  updateUserStatus: async (userId, data) => {
+    try {
+      return await axiosClientApi.patch(`/api/v1/admin/users/${userId}/status`, data);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.patch(`/api/v1/admin/${userId}/status`, data);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -465,8 +479,15 @@ export const adminController = {
    * @param {string} userId
    * @returns {Promise<any>} ApiResponse<Void>
    */
-  deleteUser: (userId) => {
-    return axiosClientApi.delete(`/api/v1/admin/delete/${userId}`);
+  deleteUser: async (userId) => {
+    try {
+      return await axiosClientApi.delete(`/api/v1/admin/users/${userId}`);
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        return await axiosClientApi.delete(`/api/v1/admin/delete/${userId}`);
+      }
+      throw err;
+    }
   },
 
   /**
