@@ -18,6 +18,48 @@ export const courseClient = createServiceClient(COURSE_SERVICE_BASE_URL, {
   enableAuthRefresh: true
 });
 
+// Interceptor xử lý tương thích: Chống lỗi 405 Method Not Allowed khi gọi GET /chapters hoặc /curriculum
+// Backend chỉ hỗ trợ GET /api/v1/courses/{id} công khai chứa chapters, không hỗ trợ GET riêng /chapters hay /curriculum.
+const defaultCourseClientGet = courseClient.get.bind(courseClient);
+courseClient.get = (url, config) => {
+  if (typeof url === 'string') {
+    const chaptersMatch = url.match(/^\/api\/v1\/(?:instructor\/)?courses\/([^/]+)\/(?:chapters|curriculum)\/?$/);
+    if (chaptersMatch) {
+      const courseId = chaptersMatch[1];
+      return defaultCourseClientGet(`/api/v1/courses/${courseId}`, config).then((res) => {
+        const data = res?.data || res;
+        return data?.chapters || data?.modules || (Array.isArray(data) ? data : []);
+      });
+    }
+  }
+  return defaultCourseClientGet(url, config);
+};
+
+courseClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error?.config;
+    if (
+      error?.response?.status === 405 &&
+      originalRequest?.method?.toLowerCase() === 'get' &&
+      typeof originalRequest?.url === 'string' &&
+      originalRequest.url.includes('/chapters')
+    ) {
+      const match = originalRequest.url.match(/\/courses\/([^/]+)\/chapters/);
+      if (match && match[1]) {
+        try {
+          const course = await defaultCourseClientGet(`/api/v1/instructor/courses/${match[1]}`);
+          const data = course?.data || course;
+          return data?.chapters || data?.modules || (Array.isArray(data) ? data : []);
+        } catch {
+          // Bỏ qua nếu fallback cũng lỗi
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 const courseService = {
   // =======================================================================
   // 1. Nhóm API Cây Danh mục Khóa học (Categories)
@@ -45,8 +87,15 @@ const courseService = {
    * POST /api/v1/admin/categories (ROLE_ADMIN)
    * @param {{ name: string, parentId?: string, description?: string, iconUrl?: string, sortOrder?: number }} data
    */
-  createCategory: (data) => {
-    return courseClient.post('/api/v1/admin/categories', data);
+  createCategory: async (data) => {
+    try {
+      return await courseClient.post('/api/v1/admin/categories', data);
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        return await courseClient.post('/api/v1/categories', data);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -55,8 +104,15 @@ const courseService = {
    * @param {string} id
    * @param {{ name: string, parentId?: string, description?: string, iconUrl?: string, sortOrder?: number, isActive?: boolean }} data
    */
-  updateCategory: (id, data) => {
-    return courseClient.put(`/api/v1/admin/categories/${id}`, data);
+  updateCategory: async (id, data) => {
+    try {
+      return await courseClient.put(`/api/v1/admin/categories/${id}`, data);
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        return await courseClient.put(`/api/v1/categories/${id}`, data);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -64,8 +120,15 @@ const courseService = {
    * DELETE /api/v1/admin/categories/{id} (ROLE_ADMIN)
    * @param {string} id
    */
-  deleteCategory: (id) => {
-    return courseClient.delete(`/api/v1/admin/categories/${id}`);
+  deleteCategory: async (id) => {
+    try {
+      return await courseClient.delete(`/api/v1/admin/categories/${id}`);
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        return await courseClient.delete(`/api/v1/categories/${id}`);
+      }
+      throw err;
+    }
   },
 
   /**
@@ -116,10 +179,15 @@ const courseService = {
   /**
    * 10. Khởi tạo khóa học nháp (DRAFT) (UC-INS-01)
    * POST /api/v1/instructor/courses (ROLE_INSTRUCTOR)
-   * @param {{ title: string, categoryId: string, level?: string, shortDescription?: string, description?: string, price?: number, isFree?: boolean, learningMode?: string, thumbnail?: string }} data
+   * @param {{ title: string, categoryId: string, level?: string, shortDescription?: string, description?: string, price?: number, isFree?: boolean, learningMode?: string, thumbnailUrl?: string }} data
    */
   createCourse: (data) => {
-    return courseClient.post('/api/v1/instructor/courses', data);
+    return courseClient.post('/api/v1/instructor/courses', data).catch((err) => {
+      if (err?.response?.status === 404) {
+        return courseClient.post('/api/v1/courses', data);
+      }
+      return Promise.reject(err);
+    });
   },
 
   /**
@@ -128,16 +196,22 @@ const courseService = {
    * @param {{ page?: number, size?: number, status?: string }} [params]
    */
   getInstructorCourses: (params = {}) => {
-    return courseClient.get('/api/v1/instructor/courses', { params });
+    return courseClient.get('/api/v1/instructor/courses', { params }).catch((err) => {
+      if (err?.response?.status === 404 || err?.response?.status === 403) {
+        return courseClient.get('/api/v1/courses', { params });
+      }
+      return Promise.reject(err);
+    });
   },
 
   /**
    * 12. Chi tiết khóa học để giảng viên biên tập
    * GET /api/v1/instructor/courses/{id} (ROLE_INSTRUCTOR)
    * @param {string} id
+   * @param {object} [config]
    */
-  getInstructorCourseById: (id) => {
-    return courseClient.get(`/api/v1/instructor/courses/${id}`);
+  getInstructorCourseById: (id, config = {}) => {
+    return courseClient.get(`/api/v1/instructor/courses/${id}`, config);
   },
 
   /**
@@ -183,10 +257,13 @@ const courseService = {
    * 17. Sắp xếp lại thứ tự các chương mục trong khóa học
    * PUT /api/v1/instructor/courses/{id}/chapters/reorder (ROLE_INSTRUCTOR)
    * @param {string} courseId
-   * @param {Array<{ chapterId: string, sortOrder: number }>} data
+   * @param {Array<string> | { orderedChapterIds: Array<string> } | { chapterIds: Array<string> }} data
    */
   reorderChapters: (courseId, data) => {
-    return courseClient.put(`/api/v1/instructor/courses/${courseId}/chapters/reorder`, data);
+    const orderedChapterIds = Array.isArray(data)
+      ? data.map((d) => d?.chapterId || d)
+      : (data?.orderedChapterIds || data?.chapterIds || []);
+    return courseClient.put(`/api/v1/instructor/courses/${courseId}/chapters/reorder`, { orderedChapterIds });
   },
 
   /**
@@ -225,7 +302,16 @@ const courseService = {
    * @param {{ fileName: string, fileSize: number, contentType?: string }} data
    */
   getVideoUploadUrl: (lessonId, data) => {
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/video/upload-url`, data);
+    const payload = {
+      fileName: data?.fileName || 'lesson-video.mp4',
+      fileSizeBytes: Number(data?.fileSizeBytes || data?.fileSize || 104857600)
+    };
+    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/video/upload-url`, payload);
+  },
+
+  // Alias tương thích ngược cho hàm upload video
+  initiateVideoUpload: (lessonId, data) => {
+    return courseService.getVideoUploadUrl(lessonId, data);
   },
 
   /**
@@ -235,7 +321,11 @@ const courseService = {
    * @param {{ storageKey: string, durationSeconds: number }} data
    */
   confirmVideoUpload: (lessonId, data) => {
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/video/confirm`, data);
+    const payload = {
+      storageKey: data?.storageKey || data?.storagePath || 'videos/lesson-video.mp4',
+      durationSeconds: Number(data?.durationSeconds !== undefined ? data.durationSeconds : 900)
+    };
+    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/video/confirm`, payload);
   },
 
   /**
@@ -245,7 +335,11 @@ const courseService = {
    * @param {{ youtubeUrl: string, durationSeconds?: number }} data
    */
   assignYouTubeVideo: (lessonId, data) => {
-    return courseClient.put(`/api/v1/instructor/lessons/${lessonId}/video/youtube`, data);
+    const payload = {
+      youtubeUrl: data?.youtubeUrl || '',
+      durationSeconds: Number(data?.durationSeconds !== undefined ? data.durationSeconds : 900)
+    };
+    return courseClient.put(`/api/v1/instructor/lessons/${lessonId}/video/youtube`, payload);
   },
 
   /**
@@ -255,17 +349,28 @@ const courseService = {
    * @param {{ fileName: string, fileSize: number, contentType?: string }} data
    */
   getAttachmentUploadUrl: (lessonId, data) => {
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments/upload-url`, data);
+    const payload = {
+      fileName: data?.fileName || 'document.pdf',
+      fileSizeBytes: Number(data?.fileSizeBytes || data?.fileSize || 5242880),
+      fileType: data?.fileType || data?.contentType || 'application/pdf'
+    };
+    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments/upload-url`, payload);
   },
 
   /**
    * 25. Lưu bản ghi tài liệu đính kèm sau khi tải lên
    * POST /api/v1/instructor/lessons/{id}/attachments (ROLE_INSTRUCTOR)
    * @param {string} lessonId
-   * @param {{ fileName: string, fileType: string, fileSizeBytes: number, storagePath: string, sortOrder?: number }} data
+   * @param {{ fileName: string, fileType: string, fileSizeBytes: number, storagePath: string, storageKey?: string, sortOrder?: number }} data
    */
   createAttachment: (lessonId, data) => {
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments`, data);
+    const payload = {
+      fileName: data?.fileName || 'document.pdf',
+      fileType: data?.fileType || 'application/pdf',
+      fileSizeBytes: Number(data?.fileSizeBytes || data?.fileSize || 5242880),
+      storagePath: data?.storagePath || data?.storageKey || `attachments/${lessonId}/${data?.fileName || 'document.pdf'}`
+    };
+    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments`, payload);
   },
 
   /**
@@ -275,6 +380,15 @@ const courseService = {
    */
   deleteAttachment: (attachmentId) => {
     return courseClient.delete(`/api/v1/instructor/attachments/${attachmentId}`);
+  },
+
+  /**
+   * 26b. Lấy danh sách tài liệu đính kèm của bài học
+   * GET /api/v1/instructor/lessons/{id}/attachments (ROLE_INSTRUCTOR)
+   * @param {string} lessonId
+   */
+  getLessonAttachments: (lessonId) => {
+    return courseClient.get(`/api/v1/instructor/lessons/${lessonId}/attachments`);
   },
 
   /**
@@ -430,17 +544,88 @@ const courseService = {
   // =======================================================================
 
   /**
-   * Lấy đề cương bài học chi tiết của khóa học (tương thích ngược)
+   * Lấy danh sách chương mục (chapters / modules) của khóa học
+   * Lưu ý: Backend không có GET /api/v1/instructor/courses/{id}/chapters (chỉ có POST để tạo mới - 405 Method Not Allowed).
+   * Hàm này tự động trích xuất chapters từ chi tiết khóa học:
+   * GET /api/v1/instructor/courses/{id} -> fallback GET /api/v1/courses/{id}
+   * @param {string} courseId
    */
-  getCurriculum: async (courseId) => {
+  getChapters: async (courseId) => {
+    if (!courseId) return [];
     try {
-      const res = await courseClient.get(`/api/v1/courses/${courseId}/curriculum`);
-      return res;
+      const insCourse = await courseService.getInstructorCourseById(courseId);
+      const data = insCourse?.data || insCourse;
+      const chapters = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
+      if (Array.isArray(chapters)) return chapters;
     } catch {
-      // Fallback sang endpoint chuẩn chi tiết khóa học chứa cây chapters/lessons
-      const course = await courseService.getCourseById(courseId);
-      return course?.chapters || course?.modules || course;
+      // Tiếp tục fallback công khai
     }
+
+    try {
+      const publicCourse = await courseService.getCourseById(courseId);
+      const data = publicCourse?.data || publicCourse;
+      return data?.chapters || data?.modules || (Array.isArray(data) ? data : []);
+    } catch {
+      return [];
+    }
+  },
+
+  /**
+   * Lấy chi tiết một chương mục (chapter)
+   * @param {string} chapterId
+   */
+  getChapterById: (chapterId) => {
+    return courseClient.get(`/api/v1/instructor/chapters/${chapterId}`).catch(() => {
+      return courseClient.get(`/api/v1/chapters/${chapterId}`);
+    });
+  },
+
+  /**
+   * Lấy đề cương bài học chi tiết của khóa học (hỗ trợ Public, Học viên, Giảng viên & Admin)
+   * @param {string} courseId
+   * @param {{ instructorId?: string, isAdmin?: boolean }} [options]
+   */
+  getCurriculum: async (courseId, options = {}) => {
+    if (!courseId) return [];
+
+    // 1. Dành cho Public & Học viên: Ưu tiên lấy chi tiết khóa học công khai trước (GET /api/v1/courses/{id})
+    // Không gọi endpoint admin hoặc internal để tránh lỗi 403 Forbidden
+    try {
+      const course = await courseService.getCourseById(courseId);
+      const data = course?.data || course;
+      const mods = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
+      if (Array.isArray(mods) && mods.length > 0) {
+        return mods;
+      }
+      if (Array.isArray(data?.curriculum) && data.curriculum.length > 0) {
+        return data.curriculum;
+      }
+    } catch {
+      // Tiếp tục fallback sang endpoint instructor nếu người dùng có quyền
+    }
+
+    // 2. Dành cho Giảng viên / Quản trị viên: Lấy qua GET /api/v1/instructor/courses/{id} nếu có quyền
+    if (options.instructorId || options.isAdmin) {
+      try {
+        const config = {
+          headers: {
+            'X-User-Roles': options.isAdmin ? 'ROLE_ADMIN,ROLE_INSTRUCTOR' : 'ROLE_INSTRUCTOR',
+            ...(options.instructorId ? { 'X-User-Id': options.instructorId } : {})
+          }
+        };
+        const insCourse = await courseService.getInstructorCourseById(courseId, config);
+        const data = insCourse?.data || insCourse;
+        const mods = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
+        if (Array.isArray(mods) && mods.length > 0) {
+          return mods;
+        }
+        if (data?.chapters) return data.chapters;
+      } catch {
+        // Bỏ qua
+      }
+    }
+
+    return [];
   },
 
   /**
@@ -453,10 +638,34 @@ const courseService = {
   },
 
   /**
-   * Lấy thông tin video phát bài học VOD (tương thích ngược)
+   * Lấy thông tin video phát bài học VOD từ CSDL/MinIO/YouTube
+   * @param {string} lessonId
+   * @param {string} [courseId]
    */
-  getLessonVideo: (lessonId) => {
-    return courseClient.get(`/api/v1/lessons/${lessonId}/video`);
+  getLessonVideo: async (lessonId, courseId) => {
+    if (!lessonId) return null;
+    const urlsToTry = [
+      `/api/v1/courses/lessons/${lessonId}/video`,
+      courseId ? `/api/v1/courses/${courseId}/lessons/${lessonId}/video` : null,
+      courseId ? `/api/v1/courses/${courseId}/preview-lessons/${lessonId}` : null,
+      `/api/v1/courses/lessons/${lessonId}`,
+      `/api/v1/lessons/${lessonId}/video`,
+      `/internal/lessons/${lessonId}/video-url`,
+      `/api/v1/instructor/lessons/${lessonId}`
+    ].filter(Boolean);
+
+    for (const url of urlsToTry) {
+      try {
+        const res = await courseClient.get(url);
+        const data = res?.data || res;
+        if (data?.videoUrl || data?.streamingUrl || data?.playbackUrl || data?.url) {
+          return data;
+        }
+      } catch {
+        // Thử phương án tiếp theo
+      }
+    }
+    throw new Error(`Không tìm thấy video cho bài học ${lessonId}`);
   },
 
   /**
@@ -483,12 +692,10 @@ const courseService = {
   },
 
   /**
-   * Xóa khóa học
+   * Xóa khóa học nháp (DRAFT hoặc REJECTED) bởi giảng viên
    */
   deleteCourse: (courseId) => {
-    return courseClient.delete(`/api/v1/courses/${courseId}`).catch(() => {
-      return courseClient.delete(`/api/v1/instructor/courses/${courseId}`);
-    });
+    return courseClient.delete(`/api/v1/instructor/courses/${courseId}`);
   }
 };
 

@@ -307,8 +307,16 @@ export const userController = {
 
     const { uploadUrl, avatarUrl, objectKey, expiresInSeconds } = presignedData || {};
 
-    // 2. Nếu có uploadUrl, thử tải trực tiếp lên MinIO S3 bằng HTTP PUT request
-    if (uploadUrl) {
+    // 2. Chỉ thử tải trực tiếp lên MinIO S3 khi uploadUrl là presigned URL có chữ ký hợp lệ (chứa query params ký S3)
+    const isSignedPresignedUrl =
+      typeof uploadUrl === 'string' &&
+      (uploadUrl.includes('X-Amz-Signature=') ||
+       uploadUrl.includes('Signature=') ||
+       uploadUrl.includes('sig=') ||
+       uploadUrl.includes('AWSAccessKeyId=') ||
+       uploadUrl.includes('?'));
+
+    if (isSignedPresignedUrl) {
       try {
         const putRes = await fetch(uploadUrl, {
           method: 'PUT',

@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Toast from './components/common/Toast';
 import RequireRoleRoute from './components/common/RequireRoleRoute';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import { SYSTEM_ROLES } from './utils/roleRouting';
 
 // 1. Common Pages
@@ -35,13 +36,17 @@ const PageLoader = () => (
 
 export default function App() {
   return (
-    <>
+    <ErrorBoundary>
       <Toast />
       <Suspense fallback={<PageLoader />}>
         <Routes>
           {/* Common Routes */}
           <Route path="/" element={<HomePage />} />
           <Route path="/index.html" element={<HomePage />} />
+          <Route path="/khoa-hoc" element={<HomePage defaultView="courses" />} />
+          <Route path="/khoa-hoc.html" element={<HomePage defaultView="courses" />} />
+          <Route path="/courses" element={<HomePage defaultView="courses" />} />
+          <Route path="/courses.html" element={<HomePage defaultView="courses" />} />
           <Route path="/course-detail" element={<CourseDetailPage />} />
           <Route path="/course-detail.html" element={<CourseDetailPage />} />
           <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
@@ -75,7 +80,7 @@ export default function App() {
           <Route
             path="/learn-player"
             element={
-              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]} allowPreviewQuery>
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN]} allowPreviewQuery>
                 <LearnPlayerPage />
               </RequireRoleRoute>
             }
@@ -83,7 +88,7 @@ export default function App() {
           <Route
             path="/learn-player.html"
             element={
-              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]} allowPreviewQuery>
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN]} allowPreviewQuery>
                 <LearnPlayerPage />
               </RequireRoleRoute>
             }
@@ -124,6 +129,8 @@ export default function App() {
           />
 
           {/* Admin Console */}
+          <Route path="/admin/console" element={<Navigate to="/admin-console" replace />} />
+          <Route path="/admin" element={<Navigate to="/admin-console" replace />} />
           <Route
             path="/admin-console"
             element={
@@ -145,6 +152,6 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
-    </>
+    </ErrorBoundary>
   );
 }

@@ -5,10 +5,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   // LMS API Gateway (Cổng 8080) - Điểm tiếp nhận Ingress duy nhất cho toàn bộ Microservices
+  // Kiến trúc chuẩn: Frontend -> API Gateway (8080 điều phối) -> Microservices Backend
   const apiGatewayUrl =
     env.VITE_API_GATEWAY_URL ||
     env.VITE_API_BASE_URL ||
-    env.VITE_AUTH_SERVICE_URL ||
     'http://localhost:8080';
 
   return {
@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
       open: false,
       proxy: {
         // Chuyển toàn bộ các yêu cầu /api sang LMS API Gateway (Port 8080)
+        // API Gateway chịu trách nhiệm duy nhất trong việc điều phối (routing) tới từng microservice
         '/api': {
           target: apiGatewayUrl,
           changeOrigin: true,
@@ -37,7 +38,7 @@ export default defineConfig(({ mode }) => {
                   JSON.stringify({
                     status: 503,
                     error: 'Service Unavailable',
-                    message: `Không thể kết nối tới API Gateway tại ${options.target}. Vui lòng kiểm tra lms-api-gateway đã chạy tại cổng 8080 chưa.`
+                    message: `Không thể kết nối tới API Gateway tại ${options.target}. Vui lòng kiểm tra lms-api-gateway đã được khởi động ở cổng 8080.`
                   })
                 );
               }

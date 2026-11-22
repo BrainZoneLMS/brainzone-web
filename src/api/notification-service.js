@@ -154,11 +154,11 @@ export const extractNotificationPage = (res) => {
 };
 
 /**
- * Kiểm tra phiên hiện tại có thể gọi Notification Service thật hay không (không phải Demo & có UUID hợp lệ)
+ * Kiểm tra phiên hiện tại có thể gọi Notification Service thật hay không (có UUID hợp lệ)
  */
 export const canCallNotificationService = () => {
-  const { isDemo, userId } = resolveSessionIdentity();
-  return !isDemo && Boolean(userId);
+  const { userId } = resolveSessionIdentity();
+  return Boolean(userId);
 };
 
 /**
@@ -175,15 +175,12 @@ export const getNotificationErrorMessage = (err, fallback = 'Không thể kết 
 };
 
 function requireRealUserHeaders() {
-  const { isDemo, userId, roles } = resolveSessionIdentity();
-  if (isDemo) {
-    throw new Error('Tài khoản Demo đang dùng dữ liệu thông báo giả lập cục bộ.');
-  }
+  const { userId, roles } = resolveSessionIdentity();
   if (!userId) {
     throw new Error('Không xác định được UUID người dùng (X-User-Id) để truy vấn thông báo.');
   }
   const headers = { 'X-User-Id': userId };
-  if (roles.length > 0) {
+  if (roles && roles.length > 0) {
     headers['X-User-Roles'] = roles.join(',');
   }
   return headers;

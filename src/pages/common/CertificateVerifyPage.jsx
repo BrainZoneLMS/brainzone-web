@@ -7,26 +7,12 @@ import enrollmentService from '../../api/enrollment-service';
 
 export default function CertificateVerifyPage() {
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
-  const isDemo = Boolean(user?.isDemo);
   const { verifyCertificate } = useAssessment();
 
   const initialCertParam = searchParams.get('cert');
-  const [searchCode, setSearchCode] = useState(initialCertParam || (isDemo ? 'LMS-CERT-2026-8821' : ''));
-  const [verifyStatus, setVerifyStatus] = useState(initialCertParam ? 'loading' : (isDemo ? 'valid' : 'idle')); // 'idle' | 'loading' | 'valid' | 'incomplete' | 'notfound'
-  const [certData, setCertData] = useState(isDemo ? {
-    certCode: 'LMS-CERT-2026-8821',
-    studentName: 'Lê Quốc Bảo',
-    studentId: '#STU-8821',
-    courseName: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-    duration: '32 giờ video VOD • 10 bài Lab thực hành',
-    score: 92,
-    issueDate: '18/09/2026',
-    issuer: 'BrainZone Root CA Certificate Authority',
-    sha256Hash: '8c19a4e27f09312b6f481c5d9921045b8a7c2e3f19a0d4c8e7b1a2f3c4d5e6f7',
-    publicKey: 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
-    blockNumber: '184,209'
-  } : null);
+  const [searchCode, setSearchCode] = useState(initialCertParam || '');
+  const [verifyStatus, setVerifyStatus] = useState(initialCertParam ? 'loading' : 'idle'); // 'idle' | 'loading' | 'valid' | 'incomplete' | 'notfound'
+  const [certData, setCertData] = useState(null);
 
   const handleVerify = useCallback(async (codeToTest) => {
     const code = (codeToTest ?? searchCode).trim();
@@ -71,32 +57,30 @@ export default function CertificateVerifyPage() {
         return;
       }
 
-      // 2. Fallback đối soát Assessment Service
+      // 2. Đối soát Assessment Service
       const res = await verifyCertificate(code);
-      if (res?.valid || (isDemo && (code === 'LMS-CERT-2026-8821' || code.includes('VALID')))) {
+      if (res?.valid) {
         setCertData({
           certCode: code,
-          studentName: res?.studentName || 'Lê Quốc Bảo',
-          studentId: res?.studentId || '#STU-8821',
-          courseName: res?.courseName || 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-          duration: '32 giờ video VOD • 10 bài Lab thực hành',
-          score: res?.score ?? 92,
-          issueDate: res?.issueDate || '18/09/2026',
-          issuer: res?.issuer || 'BrainZone Root CA Certificate Authority',
-          sha256Hash: res?.sha256 || '8c19a4e27f09312b6f481c5d9921045b8a7c2e3f19a0d4c8e7b1a2f3c4d5e6f7',
-          publicKey: res?.publicKey || 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
-          blockNumber: res?.block || '184,209'
+          studentName: res?.studentName || 'Học viên',
+          studentId: res?.studentId || '#STU',
+          courseName: res?.courseName || 'Khóa học',
+          duration: res?.duration || '',
+          score: res?.score ?? 0,
+          issueDate: res?.issueDate || new Date().toLocaleDateString('vi-VN'),
+          issuer: res?.issuer || 'BrainZone LMS',
+          sha256Hash: res?.sha256 || '',
+          publicKey: res?.publicKey || '',
+          blockNumber: res?.block || ''
         });
         setVerifyStatus('valid');
-      } else if (isDemo && (code.includes('INCOMPLETE') || code.includes('STU-8821') || code.includes('PENDING'))) {
-        setVerifyStatus('incomplete');
       } else {
         setVerifyStatus('notfound');
       }
     } catch {
       setVerifyStatus('notfound');
     }
-  }, [searchCode, verifyCertificate, isDemo]);
+  }, [searchCode, verifyCertificate]);
 
   useEffect(() => {
     if (initialCertParam) {
@@ -115,13 +99,29 @@ export default function CertificateVerifyPage() {
     handleVerify(sample);
   };
 
-  const handleDownloadPdf = () => {
-    if (certData.pdfUrl) {
+  const handleDownloadPdf = async () => {
+    const code = certData?.certCode || searchCode;
+    if (certData?.pdfUrl) {
       window.open(certData.pdfUrl, '_blank');
       return;
     }
     if (typeof window.showToast === 'function') {
-      window.showToast('Tải chứng chỉ', 'Đang tải file PDF có chữ ký điện tử nhúng sẵn...', 'success');
+      window.showToast('Tải chứng chỉ', 'Đang tải file PDF có chữ ký điện tử nhúng sẵn...', 'info');
+    }
+    try {
+      const res = await enrollmentService.downloadCertificate(code);
+      const blob = res instanceof Blob ? res : new Blob([res], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Certificate_${code}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch {
+      // Fallback mở trực tiếp URL tải file 302 Redirect (STT 10)
+      window.open(enrollmentService.getCertificateDownloadUrl(code), '_blank');
     }
   };
 
@@ -342,7 +342,10 @@ export default function CertificateVerifyPage() {
               </div>
 
               <div className="pt-2 flex justify-end">
-                <Link to="/learn-player" className="tactile-btn w-full sm:w-auto px-8 py-3.5 sm:py-4 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer text-center">
+                <Link
+                  to={certData?.courseId ? `/learn-player?courseId=${certData.courseId}` : '/student-dashboard'}
+                  className="tactile-btn w-full sm:w-auto px-8 py-3.5 sm:py-4 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer text-center"
+                >
                   Vào Học Tiếp Khóa Học
                 </Link>
               </div>

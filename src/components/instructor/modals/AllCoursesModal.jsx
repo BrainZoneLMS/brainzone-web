@@ -11,7 +11,8 @@ export default function AllCoursesModal({
   allCoursesSearch,
   setAllCoursesSearch,
   handleSelectCourse,
-  setIsNewCourseModalOpen
+  setIsNewCourseModalOpen,
+  handleDeleteDraftCourse
 }) {
   if (!isOpen) return null;
   return (
@@ -90,20 +91,35 @@ export default function AllCoursesModal({
                           {c.modules} modules • {c.videos} videos • {c.students} học viên
                         </div>
                       </div>
-                      <div className="pt-2 border-t border-[#F2F4F7] flex items-center justify-between">
+                      <div className="pt-2 border-t border-[#F2F4F7] flex items-center justify-between gap-2">
                         <span className="text-xs font-bold font-mono text-[#D92D20]">{c.revenue}</span>
-                        <button
-                          type="button"
-                          disabled={isActive}
-                          onClick={() => handleSelectCourse(c.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                            isActive
-                              ? 'bg-red-100 text-[#D92D20] cursor-default'
-                              : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
-                          }`}
-                        >
-                          {isActive ? 'Đang mở' : 'Chọn quản trị'}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {c.status === 'draft' && handleDeleteDraftCourse && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteDraftCourse(c.id);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer transition-colors shadow-2xs"
+                              title="Xóa khóa học nháp (UML: Xóa khóa học nháp)"
+                            >
+                              Xóa nháp
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isActive}
+                            onClick={() => handleSelectCourse(c.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                              isActive
+                                ? 'bg-red-100 text-[#D92D20] cursor-default'
+                                : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
+                            }`}
+                          >
+                            {isActive ? 'Đang mở' : 'Chọn quản trị'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );

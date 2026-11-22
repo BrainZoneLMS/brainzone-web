@@ -87,21 +87,9 @@ export function normalizeRoleList(rawRoles) {
 
 /**
  * Đọc trực tiếp vai trò từ JWT accessToken payload.
- * Với tài khoản Demo (token 'demo-...'), dùng danh sách vai trò Demo.
- * Với tài khoản thật, ưu tiên tuyệt đối claim roles/authorities trong JWT token.
+ * Ưu tiên tuyệt đối claim roles/authorities trong JWT token.
  */
 export function extractRolesFromToken(token, fallbackUser = null) {
-  const isDemoSession =
-    Boolean(fallbackUser?.isDemo) ||
-    (typeof token === 'string' && token.startsWith('demo-'));
-
-  if (isDemoSession) {
-    const demoRoles = normalizeRoleList(fallbackUser?.roles);
-    return demoRoles.length > 0
-      ? demoRoles
-      : [SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN];
-  }
-
   if (typeof token === 'string' && token.trim()) {
     const payload = decodeJwtPayload(token);
     if (payload && typeof payload === 'object') {

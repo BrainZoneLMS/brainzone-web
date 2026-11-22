@@ -48,16 +48,10 @@ import {
   resolveAuditTargetDisplay,
   toLocalCalendarDateIso,
 } from '../../utils/auditFormatters';
-// Mock Data & Helpers
+// Helpers & Metadata
 import {
   ROLE_META,
   STATUS_META,
-  DEMO_USERS_INITIAL,
-  INITIAL_APPROVAL_NEW_COURSES,
-  INITIAL_APPROVAL_UPDATE_COURSES,
-  INITIAL_VIOLATIONS,
-  INITIAL_CATEGORIES,
-  SERVICES_DATA,
   getUserId,
   normalizeRoleCode,
   getUserRolesList,
@@ -80,7 +74,26 @@ import AdminServicesTab from '../../components/admin/tabs/AdminServicesTab';
 import RoleModal from '../../components/admin/modals/RoleModal';
 import CreateUserModal from '../../components/admin/modals/CreateUserModal';
 import DeleteUserModal from '../../components/admin/modals/DeleteUserModal';
+import DeleteCategoryModal from '../../components/admin/modals/DeleteCategoryModal';
 
+// Helper trích xuất chuỗi an toàn chống crash runtime khi Backend trả về Object (vd: category, instructor)
+const safeString = (val, fallback = '') => {
+  if (val == null) return fallback;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    return val.fullName || val.name || val.title || val.label || fallback;
+  }
+  return String(val);
+};
+
+const toSafeLower = (val) => {
+  if (val == null) return '';
+  if (typeof val === 'string') return val.toLowerCase();
+  if (typeof val === 'object') {
+    return (val.fullName || val.name || val.title || val.label || '').toLowerCase();
+  }
+  return String(val).toLowerCase();
+};
 
 export default function AdminConsolePage() {
   const navigate = useNavigate();
@@ -131,7 +144,7 @@ export default function AdminConsolePage() {
   // Hook thông tin Quản trị viên
   const { user, fetchMe, logout, updateProfile } = useAuth();
   const currentToken = tokenStorage.getAccessToken();
-  const isDemo = Boolean(user?.isDemo) && (!currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026');
+  const isDemo = false;
 
   // Hook Quản trị Người dùng & Phân quyền (AdminController: GET /api/v1/admin/users, PUT roles, PATCH status, DELETE)
   const {
@@ -163,8 +176,8 @@ export default function AdminConsolePage() {
   // Hook Giao tiếp Nội bộ & Số liệu Thống kê Hệ thống (UserMetricsController & NotificationMetricsController)
   const { metrics, notificationMetrics, fetchMetrics, fetchNotificationMetrics } = useInternalMetrics();
 
-  // State quản lý bảng Người dùng & Phân quyền
-  const [demoUsers, setDemoUsers] = useState(DEMO_USERS_INITIAL);
+  // State quản lý bảng Người dùng & Phân quyền (Tải từ GET /api/v1/admin/users)
+  const [demoUsers, setDemoUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
   const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('ALL');
@@ -600,17 +613,18 @@ export default function AdminConsolePage() {
     }
   };
 
-  // Nguồn dữ liệu người dùng (dùng dữ liệu backend khi có, hoặc fallback demoUsers)
+  // Nguồn dữ liệu người dùng (dùng dữ liệu backend thật khi không ở chế độ demo)
   const sourceUsers = useMemo(() => {
-    return (!isDemo && users.length > 0) ? users : demoUsers;
+    return isDemo ? demoUsers : (users || []);
   }, [isDemo, users, demoUsers]);
 
   // Bộ lọc Người dùng & Phân quyền: Đảm bảo giao diện LUÔN hiển thị đúng role, trạng thái và từ khóa tìm kiếm
   const filteredUsers = useMemo(() => {
-    const searchLower = userSearch.trim().toLowerCase();
+    const searchLower = toSafeLower(userSearch).trim();
     return sourceUsers.filter((u) => {
-      const name = (u.fullName || u.name || '').toLowerCase();
-      const email = (u.email || '').toLowerCase();
+      if (!u) return false;
+      const name = toSafeLower(u.fullName || u.name);
+      const email = toSafeLower(u.email);
       const userRoles = getUserRolesList(u);
       const userStatus = String(u.status || 'ACTIVE').toUpperCase();
 
@@ -618,7 +632,7 @@ export default function AdminConsolePage() {
         !searchLower ||
         name.includes(searchLower) ||
         email.includes(searchLower) ||
-        String(getUserId(u) || '').toLowerCase().includes(searchLower);
+        toSafeLower(getUserId(u)).includes(searchLower);
 
       const matchRole =
         userRoleFilter === 'ALL' ||
@@ -685,10 +699,10 @@ export default function AdminConsolePage() {
     return map;
   }, [sourceUsers, user]);
 
-  // Nguồn dữ liệu Nhật ký kiểm toán (ưu tiên dữ liệu API từ máy chủ, fallback DEMO_AUDIT_LOGS_INITIAL)
+  // Nguồn dữ liệu Nhật ký kiểm toán (ưu tiên dữ liệu API từ máy chủ khi không ở chế độ demo)
   const sourceAuditLogs = useMemo(() => {
-    return (auditLogs && auditLogs.length > 0) ? auditLogs : DEMO_AUDIT_LOGS_INITIAL;
-  }, [auditLogs]);
+    return isDemo ? DEMO_AUDIT_LOGS_INITIAL : (auditLogs || []);
+  }, [isDemo, auditLogs]);
 
   // Bộ lọc Nhật ký kiểm toán: Đảm bảo giao diện LUÔN hiển thị đúng hành động, tài nguyên, thời gian và từ khóa
   const filteredAuditLogs = useMemo(() => {
@@ -718,18 +732,18 @@ export default function AdminConsolePage() {
 
       const matchSearch =
         !searchLower ||
-        String(item.auditLogId || '').toLowerCase().includes(searchLower) ||
-        String(item.actorUserId || '').toLowerCase().includes(searchLower) ||
-        String(item.targetUserId || '').toLowerCase().includes(searchLower) ||
-        actor.label.toLowerCase().includes(searchLower) ||
-        actor.subLabel.toLowerCase().includes(searchLower) ||
-        target.label.toLowerCase().includes(searchLower) ||
-        target.subLabel.toLowerCase().includes(searchLower) ||
-        String(item.ipAddress || '').toLowerCase().includes(searchLower) ||
-        String(item.resourceId || '').toLowerCase().includes(searchLower) ||
-        itemAction.toLowerCase().includes(searchLower) ||
-        actionMeta.label.toLowerCase().includes(searchLower) ||
-        summary.toLowerCase().includes(searchLower);
+        toSafeLower(item.auditLogId).includes(searchLower) ||
+        toSafeLower(item.actorUserId).includes(searchLower) ||
+        toSafeLower(item.targetUserId).includes(searchLower) ||
+        toSafeLower(actor?.label).includes(searchLower) ||
+        toSafeLower(actor?.subLabel).includes(searchLower) ||
+        toSafeLower(target?.label).includes(searchLower) ||
+        toSafeLower(target?.subLabel).includes(searchLower) ||
+        toSafeLower(item.ipAddress).includes(searchLower) ||
+        toSafeLower(item.resourceId).includes(searchLower) ||
+        toSafeLower(itemAction).includes(searchLower) ||
+        toSafeLower(actionMeta?.label).includes(searchLower) ||
+        toSafeLower(summary).includes(searchLower);
 
       return (
         matchAction &&
@@ -761,8 +775,8 @@ export default function AdminConsolePage() {
     }
     const found = sourceUsers.find(
       (u) =>
-        (u.email || '').toLowerCase() === q ||
-        (u.fullName || '').toLowerCase() === q
+        toSafeLower(u.email) === q ||
+        toSafeLower(u.fullName) === q
     );
     return found
       ? { userId: getUserId(found), label: found.fullName || found.email }
@@ -949,19 +963,19 @@ export default function AdminConsolePage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Core Panes Data States
-  const [approvalNewCourses, setApprovalNewCourses] = useState(isDemo ? INITIAL_APPROVAL_NEW_COURSES : []);
+  // Core Panes Data States (Tải từ Course Service & Admin API)
+  const [approvalNewCourses, setApprovalNewCourses] = useState([]);
   const [approvalNewCategory, setApprovalNewCategory] = useState('ALL');
   const [approvalNewSearch, setApprovalNewSearch] = useState('');
 
-  const [approvalUpdateCourses, setApprovalUpdateCourses] = useState(isDemo ? INITIAL_APPROVAL_UPDATE_COURSES : []);
+  const [approvalUpdateCourses, setApprovalUpdateCourses] = useState([]);
   const [approvalUpdateSearch, setApprovalUpdateSearch] = useState('');
 
-  const [violationsList, setViolationsList] = useState(isDemo ? INITIAL_VIOLATIONS : []);
+  const [violationsList, setViolationsList] = useState([]);
   const [violationSearch, setViolationSearch] = useState('');
   const [violationStatusFilter, setViolationStatusFilter] = useState('ALL');
 
-  const [categoriesList, setCategoriesList] = useState(isDemo ? INITIAL_CATEGORIES : []);
+  const [categoriesList, setCategoriesList] = useState([]);
   const [categorySearch, setCategorySearch] = useState('');
   const [categoryStatusFilter, setCategoryStatusFilter] = useState('ALL');
 
@@ -972,6 +986,8 @@ export default function AdminConsolePage() {
   const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
   const [editCategoryData, setEditCategoryData] = useState(null);
   const [categoryDetailData, setCategoryDetailData] = useState(null);
+  const [categoryToDelete, setCategoryToDelete] = useState(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
   const [curriculumPreviewCourse, setCurriculumPreviewCourse] = useState(null);
   const [serviceDetailData, setServiceDetailData] = useState(null);
   const [courseAnalyticsData, setCourseAnalyticsData] = useState(null);
@@ -990,7 +1006,14 @@ export default function AdminConsolePage() {
 
   const handleSetCurriculumPreview = useCallback((c) => {
     if (typeof c === 'object' && c !== null) {
-      setCurriculumPreviewCourse(c);
+      const derivedInstructorId = c.instructorId || c.raw?.instructorId || c.instructor?.id || c.raw?.instructor?.id;
+      setCurriculumPreviewCourse({
+        ...c,
+        id: c.id || c.courseId,
+        courseId: c.id || c.courseId,
+        instructorId: derivedInstructorId,
+        title: c.title || c.raw?.title || 'Đề cương chi tiết khóa học'
+      });
     } else if (typeof c === 'string') {
       setCurriculumPreviewCourse({ id: null, title: c });
     } else {
@@ -998,80 +1021,236 @@ export default function AdminConsolePage() {
     }
   }, []);
 
+  // Các hàm đồng bộ dữ liệu API từ courseService
+  const fetchPendingNew = useCallback(() => {
+    courseService.getPendingReviewCourses()
+      .then((res) => {
+        const list = res?.data?.content || res?.data || res?.content || res;
+        if (Array.isArray(list)) {
+          setApprovalNewCourses(list.filter(Boolean).map((c) => ({
+            id: c.courseId || c.id,
+            instructorId: c.instructorId || c.raw?.instructorId || c.instructor?.id,
+            title: safeString(c.title, 'Khóa học'),
+            description: typeof c.headline === 'string' ? c.headline : (typeof c.description === 'string' ? c.description : (c.totalLessons ? `Gồm ${c.totalLessons} bài học sẵn sàng thẩm định` : 'Chờ thẩm định xuất bản')),
+            instructor: safeString(c.instructorName || c.instructor, 'Giảng viên'),
+            category: safeString(c.categoryName || c.category, 'Công nghệ'),
+            duration: c.totalDurationSeconds
+              ? `${Math.round(c.totalDurationSeconds / 60)} phút`
+              : (c.totalDuration ? `${Math.round(c.totalDuration / 60)} phút` : '12 giờ'),
+            submittedAt: c.submittedAt
+              ? new Date(c.submittedAt).toLocaleDateString('vi-VN')
+              : (c.createdAt ? new Date(c.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong'),
+            totalLessons: c.totalLessons || 0,
+            raw: c
+          })));
+        } else {
+          setApprovalNewCourses([]);
+        }
+      })
+      .catch((err) => console.warn('[AdminConsole] getPendingReviewCourses:', err.message));
+  }, []);
+
+  const fetchPendingUpdates = useCallback(() => {
+    courseService.getPendingUpdatesCourses()
+      .then((res) => {
+        const list = res?.data?.content || res?.data || res?.content || res;
+        if (Array.isArray(list)) {
+          setApprovalUpdateCourses(list.filter(Boolean).map((c) => ({
+            id: c.courseId || c.id,
+            draftId: c.draftId,
+            instructorId: c.instructorId || c.raw?.instructorId || c.instructor?.id,
+            title: safeString(c.courseTitle || c.title, 'Khóa học'),
+            description: typeof c.changeSummary === 'string' && c.changeSummary
+              ? c.changeSummary
+              : (typeof c.headline === 'string' ? c.headline : (typeof c.description === 'string' ? c.description : 'Bản nháp cập nhật đang chờ kiểm duyệt hợp nhất')),
+            instructor: safeString(c.instructorName || c.instructor || (c.instructorId ? `Giảng viên #${String(c.instructorId).slice(0, 8).toUpperCase()}` : 'Giảng viên'), 'Giảng viên'),
+            category: safeString(c.categoryName || c.category, 'Công nghệ'),
+            versionBadge: `v${c.draftVersion || c.version || '1.3'} (Bản nháp)`,
+            originalBadge: 'Bản Live',
+            submittedAt: c.submittedAt
+              ? new Date(c.submittedAt).toLocaleDateString('vi-VN')
+              : (c.updatedAt ? new Date(c.updatedAt).toLocaleDateString('vi-VN') : 'Hôm nay'),
+            metaText: `${c.newTotalLessons || c.totalLessons || 0} bài học • ${c.newTotalChapters ? `${c.newTotalChapters} chương • ` : ''}Chờ duyệt hợp nhất`,
+            raw: c
+          })));
+        } else {
+          setApprovalUpdateCourses([]);
+        }
+      })
+      .catch((err) => console.warn('[AdminConsole] getPendingUpdatesCourses:', err.message));
+  }, []);
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const [catRes, courseRes] = await Promise.allSettled([
+        courseService.getCategories(),
+        courseService.getCourses({ size: 100 })
+      ]);
+
+      const rawList = catRes.status === 'fulfilled' ? (catRes.value?.data || catRes.value) : [];
+      const coursesData = courseRes.status === 'fulfilled'
+        ? (courseRes.value?.content || courseRes.value?.data?.content || courseRes.value?.data || [])
+        : [];
+
+      const countMap = {};
+      if (Array.isArray(coursesData)) {
+        coursesData.forEach((course) => {
+          const catId = course?.category?.id || course?.categoryId;
+          if (catId) {
+            countMap[catId] = (countMap[catId] || 0) + 1;
+          }
+        });
+      }
+
+      const flatten = (items) => {
+        if (!Array.isArray(items)) return [];
+        const flat = [];
+        const walk = (list) => {
+          for (const item of list) {
+            if (!item) continue;
+            flat.push(item);
+            if (Array.isArray(item.children) && item.children.length > 0) {
+              walk(item.children);
+            }
+          }
+        };
+        walk(items);
+        return flat;
+      };
+
+      const flatList = flatten(rawList);
+      if (flatList.length > 0) {
+        setCategoriesList(flatList.map((c) => {
+          const rawId = c.id || c.categoryId;
+          const validId = rawId ? String(rawId) : '';
+          const count = countMap[validId] !== undefined ? countMap[validId] : (c.courseCount || 0);
+          return {
+            id: validId,
+            categoryId: validId,
+            name: safeString(c.name || c.title, 'Danh mục'),
+            desc: safeString(c.description || c.desc, ''),
+            icon: c.icon || c.iconUrl || 'category',
+            slug: c.slug || '',
+            sortOrder: c.sortOrder || 0,
+            courseCount: count,
+            courseCountText: `${count} khóa học`,
+            status: c.isActive === false ? 'HIDDEN' : 'VISIBLE',
+            children: c.children || [],
+            raw: c
+          };
+        }));
+      } else {
+        setCategoriesList([]);
+      }
+    } catch (err) {
+      console.warn('[AdminConsole] getCategories error:', err.message);
+    }
+  }, []);
+
+  const fetchViolations = useCallback(() => {
+    courseService.getCourses({ size: 50 })
+      .then((res) => {
+        const list = res?.data?.content || res?.data || res?.content || (Array.isArray(res) ? res : null);
+        if (Array.isArray(list)) {
+          setViolationsList(list.filter(Boolean).map((c) => ({
+            id: c.id || c.courseId,
+            title: safeString(c.title, 'Khóa học'),
+            instructor: safeString(c.instructorName || c.instructor, 'Giảng viên'),
+            category: safeString(c.categoryName || c.category, 'Chung'),
+            status: c.status === 'SUSPENDED' || c.status === 'HIDDEN' ? 'HIDDEN' : (c.reportsCount > 0 ? 'REPORTED' : 'PUBLISHED'),
+            reports: c.reportsCount || 0,
+            reportsText: c.reportsCount > 0 ? `${c.reportsCount} báo cáo` : 'Không có vi phạm',
+            students: c.enrollmentCount || c.totalStudents || 0,
+            publishDate: c.createdAt ? new Date(c.createdAt).toLocaleDateString('vi-VN') : '15/10/2026',
+            createdAt: c.createdAt ? new Date(c.createdAt).toLocaleDateString('vi-VN') : '15/10/2026',
+            raw: c
+          })));
+        } else {
+          setViolationsList([]);
+        }
+      })
+      .catch((err) => console.warn('[AdminConsole] getCourses for violations:', err.message));
+  }, []);
+
   // Core Handlers wired to courseService (theo mục 5.1 course-service)
   const handleApproveNew = useCallback(async (id, title) => {
     try {
       // POST /api/v1/admin/courses/{id}/approve
       await courseService.approveCourse(id);
+      addToast('Phê duyệt thành công', `Khóa học "${title}" đã được xuất bản chính thức.`, 'success');
+      fetchPendingNew();
+      fetchViolations();
     } catch (err) {
-      console.warn('[handleApproveNew] API call fallback locally:', err.message);
+      console.warn('[handleApproveNew] API error:', err.message);
+      addToast('Lỗi phê duyệt', err?.response?.data?.message || err.message, 'error');
     }
-    setApprovalNewCourses((prev) => prev.filter((c) => c.id !== id));
-    addToast('Phê duyệt thành công', `Khóa học "${title}" đã được xuất bản chính thức.`, 'success');
-  }, [addToast]);
+  }, [addToast, fetchPendingNew, fetchViolations]);
 
   const handleApproveUpdate = useCallback(async (id, title) => {
     try {
       // POST /api/v1/admin/courses/{id}/shadow-draft/approve
       await courseService.approveShadowDraft(id);
+      addToast('Hợp nhất thành công', `Đã duyệt bản cập nhật và hợp nhất vào phiên bản đang chạy: "${title}".`, 'success');
+      fetchPendingUpdates();
+      fetchViolations();
     } catch (err) {
-      console.warn('[handleApproveUpdate] API call fallback locally:', err.message);
+      console.warn('[handleApproveUpdate] API error:', err.message);
+      addToast('Lỗi hợp nhất bản cập nhật', err?.response?.data?.message || err.message, 'error');
     }
-    setApprovalUpdateCourses((prev) => prev.filter((c) => c.id !== id));
-    addToast('Hợp nhất thành công', `Đã duyệt bản cập nhật và hợp nhất vào phiên bản đang chạy: "${title}".`, 'success');
-  }, [addToast]);
+  }, [addToast, fetchPendingUpdates, fetchViolations]);
 
   const handleConfirmReject = useCallback(async (reason) => {
     if (!rejectModalData) return;
     const { id, isUpdate, target } = rejectModalData;
+    const cleanReason = reason?.trim() || 'Nội dung khóa học chưa đạt chuẩn kiểm duyệt của sàn';
     try {
       if (isUpdate) {
         // POST /api/v1/admin/courses/{id}/shadow-draft/reject
-        await courseService.rejectShadowDraft(id, { reason });
+        await courseService.rejectShadowDraft(id, { reason: cleanReason });
       } else {
         // POST /api/v1/admin/courses/{id}/reject
-        await courseService.rejectCourse(id, { reason });
+        await courseService.rejectCourse(id, { reason: cleanReason });
+      }
+      addToast('Đã từ chối', `Đã từ chối "${target}". Lý do: ${cleanReason}`, 'warning');
+      if (isUpdate) {
+        fetchPendingUpdates();
+      } else {
+        fetchPendingNew();
       }
     } catch (err) {
-      console.warn('[handleConfirmReject] API call fallback locally:', err.message);
+      console.warn('[handleConfirmReject] API error:', err.message);
+      addToast('Lỗi từ chối khóa học', err?.response?.data?.message || err.message, 'error');
     }
-    if (isUpdate) {
-      setApprovalUpdateCourses((prev) => prev.filter((c) => c.id !== id));
-    } else {
-      setApprovalNewCourses((prev) => prev.filter((c) => c.id !== id));
-    }
-    addToast('Đã từ chối', `Đã từ chối "${target}". Lý do: ${reason || 'Không đạt chuẩn'}`, 'warning');
     setRejectModalData(null);
-  }, [rejectModalData, addToast]);
+  }, [rejectModalData, addToast, fetchPendingNew, fetchPendingUpdates]);
 
   const handleConfirmViolation = useCallback(async (type, reason) => {
     if (!violationModalData) return;
     const { id, target } = violationModalData;
+    const cleanReason = reason?.trim() || 'Vi phạm tiêu chuẩn cộng đồng hoặc chính sách nội dung';
     try {
       // POST /api/v1/admin/courses/{id}/suspend
-      await courseService.suspendCourse(id, { reason, violationType: type });
+      await courseService.suspendCourse(id, { reason: cleanReason, violationType: type });
+      addToast('Đã xử lý vi phạm', `Khóa học "${target}" đã được tạm ẩn khỏi sàn đào tạo.`, 'error');
+      fetchViolations();
     } catch (err) {
-      console.warn('[handleConfirmViolation] API call fallback locally:', err.message);
+      console.warn('[handleConfirmViolation] API error:', err.message);
+      addToast('Lỗi tạm ẩn khóa học', err?.response?.data?.message || err.message, 'error');
     }
-    setViolationsList((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, status: 'HIDDEN' } : v))
-    );
-    addToast('Đã xử lý vi phạm', `Khóa học "${target}" đã được tạm ẩn khỏi sàn đào tạo.`, 'error');
     setViolationModalData(null);
-  }, [violationModalData, addToast]);
+  }, [violationModalData, addToast, fetchViolations]);
 
   const handleRestoreViolation = useCallback(async (id, title) => {
     try {
       // POST /api/v1/admin/courses/{id}/unsuspend
       await courseService.unsuspendCourse(id);
+      addToast('Đã mở lại khóa học', `Khóa học "${title}" đã được kích hoạt hiển thị công khai trở lại.`, 'success');
+      fetchViolations();
     } catch (err) {
-      console.warn('[handleRestoreViolation] API call fallback locally:', err.message);
+      console.warn('[handleRestoreViolation] API error:', err.message);
+      addToast('Lỗi mở lại khóa học', err?.response?.data?.message || err.message, 'error');
     }
-    setViolationsList((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, status: 'PUBLISHED' } : v))
-    );
-    addToast('Đã mở lại khóa học', `Khóa học "${title}" đã được kích hoạt hiển thị công khai trở lại.`, 'success');
-  }, [addToast]);
+  }, [addToast, fetchViolations]);
 
   const handleAddCategory = useCallback(async (newCat) => {
     let createdCat = null;
@@ -1085,6 +1264,7 @@ export default function AdminConsolePage() {
         displayOrder: categoriesList.length + 1
       });
       createdCat = res?.data || res;
+      fetchCategories();
     } catch (err) {
       console.warn('[handleAddCategory] API call fallback locally:', err.message);
     }
@@ -1104,149 +1284,124 @@ export default function AdminConsolePage() {
       ...prev
     ]);
     addToast('Thêm danh mục', `Danh mục "${newCat.name}" đã được tạo thành công.`, 'success');
-  }, [categoriesList.length, addToast]);
+  }, [categoriesList.length, addToast, fetchCategories]);
 
   const handleSaveCategory = useCallback(async (updatedCat) => {
+    const targetId = updatedCat.id || updatedCat.categoryId;
     try {
       // PUT /api/v1/admin/categories/{id}
-      await courseService.updateCategory(updatedCat.id, {
+      await courseService.updateCategory(targetId, {
         name: updatedCat.name || updatedCat.title,
         description: updatedCat.desc || updatedCat.description,
-        icon: updatedCat.icon
+        iconUrl: updatedCat.icon || updatedCat.iconUrl
       });
+      fetchCategories();
     } catch (err) {
       console.warn('[handleSaveCategory] API call fallback locally:', err.message);
     }
     setCategoriesList((prev) =>
-      prev.map((c) => (c.id === updatedCat.id ? { ...c, ...updatedCat } : c))
+      prev.map((c) => ((c.id || c.categoryId) === targetId ? { ...c, ...updatedCat } : c))
     );
     addToast('Cập nhật danh mục', `Danh mục "${updatedCat.name || updatedCat.title}" đã được lưu thành công.`, 'success');
-  }, [addToast]);
+  }, [addToast, fetchCategories]);
 
   const handleToggleCategoryHide = useCallback(async (catId) => {
-    const targetCat = categoriesList.find((c) => c.id === catId);
+    const targetCat = categoriesList.find((c) => (c.id || c.categoryId) === catId);
+    const targetId = targetCat?.id || targetCat?.categoryId || catId;
     const nextStatus = targetCat?.status === 'HIDDEN' ? 'VISIBLE' : 'HIDDEN';
     try {
       // PUT /api/v1/admin/categories/{id}
-      await courseService.updateCategory(catId, {
+      await courseService.updateCategory(targetId, {
         isActive: nextStatus === 'VISIBLE'
       });
+      fetchCategories();
     } catch (err) {
       console.warn('[handleToggleCategoryHide] API call fallback locally:', err.message);
     }
     setCategoriesList((prev) =>
       prev.map((c) => {
-        if (c.id === catId) {
+        if ((c.id || c.categoryId) === targetId) {
           addToast('Cập nhật trạng thái', `Danh mục "${c.name || c.title}" đã chuyển sang: ${nextStatus === 'HIDDEN' ? 'Tạm ẩn' : 'Hiển thị công khai'}`, 'info');
           return { ...c, status: nextStatus };
         }
         return c;
       })
     );
-  }, [categoriesList, addToast]);
+  }, [categoriesList, addToast, fetchCategories]);
 
-  // Đồng bộ Dữ liệu Khóa học Phê duyệt & Danh mục qua courseService khi vào tab tương ứng
+  const handleConfirmDeleteCategory = useCallback(async (cat) => {
+    const targetId = cat?.id || cat?.categoryId;
+    if (!targetId) {
+      console.warn('[handleConfirmDeleteCategory] Không tìm thấy mã danh mục hợp lệ:', cat);
+      addToast('Lỗi thao tác', 'Không tìm thấy ID của danh mục cần xóa.', 'error');
+      setCategoryToDelete(null);
+      return;
+    }
+    const catName = cat.name || cat.title || 'Danh mục';
+    try {
+      setIsDeletingCategory(true);
+      console.log(`[handleConfirmDeleteCategory] Gọi API DELETE xóa danh mục: ${targetId} (${catName})`);
+
+      // DELETE /api/v1/admin/categories/{id}
+      await courseService.deleteCategory(targetId);
+      console.log(`[handleConfirmDeleteCategory] Máy chủ đã xóa thành công danh mục: ${targetId}`);
+
+      setCategoriesList((prev) => prev.filter((c) => (c.id || c.categoryId) !== targetId));
+      setCategoryDetailData((prev) => ((prev?.id || prev?.categoryId) === targetId ? null : prev));
+      setEditCategoryData((prev) => ((prev?.id || prev?.categoryId) === targetId ? null : prev));
+      addToast('Đã xóa danh mục', `Danh mục "${catName}" đã được xóa thành công khỏi hệ thống.`, 'success');
+      fetchCategories();
+    } catch (err) {
+      console.error('[handleConfirmDeleteCategory] Lỗi khi xóa danh mục:', err);
+      const status = err?.response?.status;
+      const msg = err?.response?.data?.detail || err?.response?.data?.message || err?.message || 'Không thể xóa danh mục.';
+      if (status === 409) {
+        addToast(
+          'Không thể xóa danh mục (409 Conflict)',
+          'Danh mục này hiện đang chứa khóa học hoặc danh mục con trực thuộc (Quy tắc BR-CAT-01). Vui lòng chuyển hoặc xóa các khóa học trước khi xóa danh mục.',
+          'warning'
+        );
+      } else if (status === 404) {
+        setCategoriesList((prev) => prev.filter((c) => (c.id || c.categoryId) !== targetId));
+        setCategoryDetailData((prev) => ((prev?.id || prev?.categoryId) === targetId ? null : prev));
+        setEditCategoryData((prev) => ((prev?.id || prev?.categoryId) === targetId ? null : prev));
+        addToast('Đã dọn dẹp danh mục', `Danh mục "${catName}" không tồn tại trên cơ sở dữ liệu và đã được loại bỏ khỏi danh sách.`, 'info');
+      } else {
+        addToast('Xóa danh mục thất bại', msg, 'error');
+      }
+    } finally {
+      setIsDeletingCategory(false);
+      setCategoryToDelete(null);
+    }
+  }, [addToast, fetchCategories]);
+
+  // Đồng bộ Dữ liệu Khóa học Phê duyệt & Danh mục qua courseService khi mount và khi chuyển tab
   useEffect(() => {
     if (isDemo || !tokenStorage.getAccessToken()) return;
 
-    if (activeTab === 'approvalNew') {
-      courseService.getPendingReviewCourses()
-        .then((res) => {
-          const list = res?.data?.content || res?.data || res?.content || res;
-          if (Array.isArray(list)) {
-            if (list.length > 0) {
-              setApprovalNewCourses(list.map((c) => ({
-                id: c.id,
-                title: c.title,
-                description: c.headline || c.description,
-                instructor: c.instructorName || c.instructor || 'Giảng viên',
-                category: c.categoryName || c.category || 'Công nghệ',
-                duration: c.totalDuration ? `${Math.round(c.totalDuration / 60)} phút` : '12 giờ',
-                submittedAt: c.createdAt ? new Date(c.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
-                raw: c
-              })));
-            } else {
-              setApprovalNewCourses([]);
-            }
-          }
-        })
-        .catch((err) => console.warn('[AdminConsole] getPendingReviewCourses:', err.message));
+    if (activeTab === 'home') {
+      fetchPendingNew();
+      fetchPendingUpdates();
+      fetchViolations();
+    } else if (activeTab === 'approvalNew') {
+      fetchPendingNew();
+    } else if (activeTab === 'approvalUpdate') {
+      fetchPendingUpdates();
+    } else if (activeTab === 'categories') {
+      fetchCategories();
+    } else if (activeTab === 'violations') {
+      fetchViolations();
     }
+  }, [activeTab, isDemo, fetchPendingNew, fetchPendingUpdates, fetchCategories, fetchViolations]);
 
-    if (activeTab === 'approvalUpdate') {
-      courseService.getPendingUpdatesCourses()
-        .then((res) => {
-          const list = res?.data?.content || res?.data || res?.content || res;
-          if (Array.isArray(list)) {
-            if (list.length > 0) {
-              setApprovalUpdateCourses(list.map((c) => ({
-                id: c.id || c.courseId,
-                title: c.title,
-                description: c.headline || c.description,
-                instructor: c.instructorName || c.instructor || 'Giảng viên',
-                versionBadge: `v${c.draftVersion || c.version || '1.3'} (Bản nháp)`,
-                originalBadge: 'v1.0 (Live)',
-                submittedAt: c.updatedAt ? new Date(c.updatedAt).toLocaleDateString('vi-VN') : 'Hôm nay',
-                metaText: `${c.totalLessons || 0} bài học • Bản nháp đang chờ duyệt`,
-                raw: c
-              })));
-            } else {
-              setApprovalUpdateCourses([]);
-            }
-          }
-        })
-        .catch((err) => console.warn('[AdminConsole] getPendingUpdatesCourses:', err.message));
-    }
-
-    if (activeTab === 'categories') {
-      courseService.getCategories()
-        .then((res) => {
-          const list = res?.data || res;
-          if (Array.isArray(list)) {
-            if (list.length > 0) {
-              setCategoriesList(list.map((c) => ({
-                id: c.id,
-                name: c.name,
-                desc: c.description || '',
-                icon: c.icon || 'category',
-                courseCount: c.courseCount || 0,
-                courseCountText: `${c.courseCount || 0} khóa học`,
-                status: c.isActive === false ? 'HIDDEN' : 'VISIBLE',
-                raw: c
-              })));
-            } else {
-              setCategoriesList([]);
-            }
-          }
-        })
-        .catch((err) => console.warn('[AdminConsole] getCategories:', err.message));
-    }
-
-    if (activeTab === 'violations') {
-      courseService.getCourses({ size: 50 })
-        .then((res) => {
-          const list = res?.data?.content || res?.data || res?.content || (Array.isArray(res) ? res : null);
-          if (Array.isArray(list)) {
-            if (list.length > 0) {
-              setViolationsList(list.map((c) => ({
-                id: c.id,
-                title: c.title,
-                instructor: c.instructorName || c.instructor || 'Giảng viên',
-                status: c.status === 'SUSPENDED' || c.status === 'HIDDEN' ? 'HIDDEN' : (c.reportsCount > 0 ? 'REPORTED' : 'PUBLISHED'),
-                reports: c.reportsCount || 0,
-                reportsText: c.reportsCount > 0 ? `${c.reportsCount} báo cáo` : 'Không có vi phạm',
-                students: c.enrollmentCount || c.totalStudents || 0,
-                publishDate: c.createdAt ? new Date(c.createdAt).toLocaleDateString('vi-VN') : '15/10/2026',
-                raw: c
-              })));
-            } else {
-              setViolationsList([]);
-            }
-          }
-        })
-        .catch((err) => console.warn('[AdminConsole] getCourses for violations fallback:', err.message));
-    }
-  }, [activeTab, isDemo]);
+  // Pre-load toàn bộ dữ liệu thật khi mount
+  useEffect(() => {
+    if (isDemo || !tokenStorage.getAccessToken()) return;
+    fetchPendingNew();
+    fetchPendingUpdates();
+    fetchViolations();
+    fetchCategories();
+  }, [isDemo, fetchPendingNew, fetchPendingUpdates, fetchViolations, fetchCategories]);
 
   const handleRestartService = useCallback((name) => {
     addToast('Khởi động Pod', `Đã gửi tín hiệu khởi động lại Pod cho service: ${name}`, 'info');
@@ -1287,40 +1442,53 @@ export default function AdminConsolePage() {
 
   // Global Search
   const globalSearchResults = useMemo(() => {
-    const q = globalSearchTerm.trim().toLowerCase();
+    const q = toSafeLower(globalSearchTerm).trim();
     if (!q) return [];
     const results = [];
 
     approvalNewCourses.forEach((c) => {
-      if (c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q)) {
-        results.push({ type: 'Khóa học mới nộp', badge: 'badge-green', title: c.title, sub: c.instructor, tab: 'approvalNew' });
+      if (!c) return;
+      const title = toSafeLower(c.title);
+      const instructor = toSafeLower(c.instructor);
+      if (title.includes(q) || instructor.includes(q)) {
+        results.push({ type: 'Khóa học mới nộp', badge: 'badge-green', title: safeString(c.title, 'Khóa học'), sub: safeString(c.instructor, 'Giảng viên'), tab: 'approvalNew' });
       }
     });
 
     approvalUpdateCourses.forEach((c) => {
-      if (c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q)) {
-        results.push({ type: 'Bản nháp cập nhật', badge: 'badge-amber', title: c.title, sub: c.instructor, tab: 'approvalUpdate' });
+      if (!c) return;
+      const title = toSafeLower(c.title);
+      const instructor = toSafeLower(c.instructor);
+      if (title.includes(q) || instructor.includes(q)) {
+        results.push({ type: 'Bản nháp cập nhật', badge: 'badge-amber', title: safeString(c.title, 'Khóa học'), sub: safeString(c.instructor, 'Giảng viên'), tab: 'approvalUpdate' });
       }
     });
 
     violationsList.forEach((v) => {
-      if (v.title.toLowerCase().includes(q) || v.instructor.toLowerCase().includes(q)) {
-        results.push({ type: 'Giám sát vi phạm', badge: 'badge-red', title: v.title, sub: v.reportsText, tab: 'violations' });
+      if (!v) return;
+      const title = toSafeLower(v.title);
+      const instructor = toSafeLower(v.instructor);
+      if (title.includes(q) || instructor.includes(q)) {
+        results.push({ type: 'Giám sát vi phạm', badge: 'badge-red', title: safeString(v.title, 'Khóa học'), sub: safeString(v.reportsText, 'Báo cáo'), tab: 'violations' });
       }
     });
 
     categoriesList.forEach((c) => {
-      if (c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) {
-        results.push({ type: 'Danh mục đào tạo', badge: 'badge-navy', title: c.name, sub: c.desc, tab: 'categories' });
+      if (!c) return;
+      const name = toSafeLower(c.name);
+      const desc = toSafeLower(c.desc);
+      if (name.includes(q) || desc.includes(q)) {
+        results.push({ type: 'Danh mục đào tạo', badge: 'badge-navy', title: safeString(c.name, 'Danh mục'), sub: safeString(c.desc, ''), tab: 'categories' });
       }
     });
 
     const userPool = Array.isArray(users) && users.length > 0 ? users : demoUsers;
     userPool.forEach((u) => {
-      const name = u.fullName || '';
-      const email = u.email || '';
-      if (name.toLowerCase().includes(q) || email.toLowerCase().includes(q)) {
-        results.push({ type: 'Người dùng & Quyền', badge: 'badge-navy', title: name, sub: email, tab: 'users' });
+      if (!u) return;
+      const name = toSafeLower(u.fullName);
+      const email = toSafeLower(u.email);
+      if (name.includes(q) || email.includes(q)) {
+        results.push({ type: 'Người dùng & Quyền', badge: 'badge-navy', title: safeString(u.fullName, 'Người dùng'), sub: safeString(u.email, ''), tab: 'users' });
       }
     });
 
@@ -1329,35 +1497,52 @@ export default function AdminConsolePage() {
 
   // Pane Filter Memos
   const approvalNewFiltered = useMemo(() => {
-    const q = approvalNewSearch.trim().toLowerCase();
+    const q = toSafeLower(approvalNewSearch).trim();
     return approvalNewCourses.filter((c) => {
-      const matchCat = approvalNewCategory === 'ALL' || c.category === approvalNewCategory;
-      const matchQ = !q || c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q);
+      if (!c) return false;
+      const cCat = toSafeLower(c.category);
+      const matchCat = approvalNewCategory === 'ALL' || cCat.includes(toSafeLower(approvalNewCategory));
+      const cTitle = toSafeLower(c.title);
+      const cInstructor = toSafeLower(c.instructor);
+      const matchQ = !q || cTitle.includes(q) || cInstructor.includes(q) || cCat.includes(q);
       return matchCat && matchQ;
     });
   }, [approvalNewCourses, approvalNewCategory, approvalNewSearch]);
 
   const approvalUpdateFiltered = useMemo(() => {
-    const q = approvalUpdateSearch.trim().toLowerCase();
+    const q = toSafeLower(approvalUpdateSearch).trim();
     return approvalUpdateCourses.filter((c) => {
-      return !q || c.title.toLowerCase().includes(q) || c.instructor.toLowerCase().includes(q);
+      if (!c) return false;
+      const cTitle = toSafeLower(c.title);
+      const cInstructor = toSafeLower(c.instructor);
+      const cDesc = toSafeLower(c.description);
+      const cCat = toSafeLower(c.category);
+      const cId = toSafeLower(c.id);
+      return !q || cTitle.includes(q) || cInstructor.includes(q) || cDesc.includes(q) || cCat.includes(q) || cId.includes(q);
     });
   }, [approvalUpdateCourses, approvalUpdateSearch]);
 
   const violationsFiltered = useMemo(() => {
-    const q = violationSearch.trim().toLowerCase();
+    const q = toSafeLower(violationSearch).trim();
     return violationsList.filter((v) => {
+      if (!v) return false;
       const matchStatus = violationStatusFilter === 'ALL' || v.status === violationStatusFilter;
-      const matchQ = !q || v.title.toLowerCase().includes(q) || v.instructor.toLowerCase().includes(q);
+      const vTitle = toSafeLower(v.title);
+      const vInstructor = toSafeLower(v.instructor);
+      const vCat = toSafeLower(v.category);
+      const matchQ = !q || vTitle.includes(q) || vInstructor.includes(q) || vCat.includes(q);
       return matchStatus && matchQ;
     });
   }, [violationsList, violationStatusFilter, violationSearch]);
 
   const categoriesFiltered = useMemo(() => {
-    const q = categorySearch.trim().toLowerCase();
+    const q = toSafeLower(categorySearch).trim();
     return categoriesList.filter((c) => {
+      if (!c) return false;
       const matchStatus = categoryStatusFilter === 'ALL' || c.status === categoryStatusFilter;
-      const matchQ = !q || c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q);
+      const cName = toSafeLower(c.name);
+      const cDesc = toSafeLower(c.desc);
+      const matchQ = !q || cName.includes(q) || cDesc.includes(q);
       return matchStatus && matchQ;
     });
   }, [categoriesList, categoryStatusFilter, categorySearch]);
@@ -1643,9 +1828,9 @@ export default function AdminConsolePage() {
                   </span>
                   <span className="truncate">Khóa học vi phạm</span>
                 </div>
-                {violationsList.filter(v => v.status === 'REPORTED').length > 0 && (
+                {violationsList.filter(v => v && v.status === 'REPORTED').length > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                    {violationsList.filter(v => v.status === 'REPORTED').length}
+                    {violationsList.filter(v => v && v.status === 'REPORTED').length}
                   </span>
                 )}
               </button>
@@ -1790,6 +1975,7 @@ export default function AdminConsolePage() {
                 handleNavTab={handleNavTab}
                 approvalNewCourses={approvalNewCourses}
                 approvalUpdateCourses={approvalUpdateCourses}
+                violationsList={violationsList}
                 metrics={metrics}
               />
             )}
@@ -1845,6 +2031,7 @@ export default function AdminConsolePage() {
                 setEditCategoryData={setEditCategoryData}
                 setCategoryDetailData={setCategoryDetailData}
                 handleToggleCategoryHide={handleToggleCategoryHide}
+                handleRequestDeleteCategory={(cat) => setCategoryToDelete(cat)}
               />
             )}
 
@@ -1950,10 +2137,19 @@ export default function AdminConsolePage() {
         courseId={diffModalCourse?.id}
         courseTitle={diffModalCourse?.title}
         onClose={() => setDiffModalCourse(null)}
+        onReject={() => {
+          if (diffModalCourse) {
+            setRejectModalData({
+              id: diffModalCourse.id,
+              target: diffModalCourse.title,
+              isUpdate: true
+            });
+          }
+        }}
         onMerge={(title) => {
           const idToMerge = diffModalCourse?.id || 'diff';
           setDiffModalCourse(null);
-          handleApproveUpdate(idToMerge, title || diffModalCourse?.title || 'Thiết Kế Kiến Trúc Microservices v1.3');
+          handleApproveUpdate(idToMerge, title || diffModalCourse?.title || 'Khóa học');
         }}
       />
 
@@ -1982,6 +2178,10 @@ export default function AdminConsolePage() {
         category={editCategoryData}
         onClose={() => setEditCategoryData(null)}
         onSave={handleSaveCategory}
+        onDelete={(cat) => {
+          setEditCategoryData(null);
+          setCategoryToDelete(cat);
+        }}
       />
 
       <CategoryDetailModal
@@ -1993,12 +2193,27 @@ export default function AdminConsolePage() {
           setCategoryDetailData(null);
           setEditCategoryData(cat);
         }}
+        onDelete={(cat) => {
+          setCategoryDetailData(null);
+          setCategoryToDelete(cat);
+        }}
+        onCategoryUpdated={fetchCategories}
+        addToast={addToast}
+      />
+
+      <DeleteCategoryModal
+        isOpen={Boolean(categoryToDelete)}
+        category={categoryToDelete}
+        isDeleting={isDeletingCategory}
+        onClose={() => setCategoryToDelete(null)}
+        onConfirmDelete={handleConfirmDeleteCategory}
       />
 
       <CurriculumPreviewModal
         isOpen={Boolean(curriculumPreviewCourse)}
         courseId={curriculumPreviewCourse?.id}
         courseTitle={curriculumPreviewCourse?.title}
+        instructorId={curriculumPreviewCourse?.instructorId || curriculumPreviewCourse?.raw?.instructorId || curriculumPreviewCourse?.instructor?.id}
         onClose={() => setCurriculumPreviewCourse(null)}
       />
 

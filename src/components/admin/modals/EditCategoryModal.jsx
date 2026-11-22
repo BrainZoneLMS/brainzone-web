@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-export default function EditCategoryModal({ isOpen, category, onClose, onSave }) {
+export default function EditCategoryModal({ isOpen, category, onClose, onSave, onDelete }) {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [desc, setDesc] = useState('');
@@ -77,20 +77,35 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSave })
             />
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-[#EAECF0]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-[#D0D5DD] font-medium text-xs text-[#344054] hover:bg-slate-50 cursor-pointer"
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="submit"
-              className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs cursor-pointer"
-            >
-              Cập Nhật Thay Đổi
-            </button>
+          <div className="flex items-center justify-between pt-3 border-t border-[#EAECF0]">
+            {onDelete ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDelete(category);
+                }}
+                className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <span className="material-symbols-outlined text-sm">delete</span>
+                <span>Xóa Danh Mục</span>
+              </button>
+            ) : <div />}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg border border-[#D0D5DD] font-medium text-xs text-[#344054] hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs cursor-pointer"
+              >
+                Cập Nhật Thay Đổi
+              </button>
+            </div>
           </div>
         </form>
       </div>

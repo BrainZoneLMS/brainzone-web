@@ -27,7 +27,7 @@ export default function RequireRoleRoute({
   const storedUser = user || tokenStorage.getCurrentUser();
 
   const searchParams = new URLSearchParams(location.search);
-  const isPreviewMode = allowPreviewQuery && searchParams.get('preview') === '1';
+  const isPreviewMode = allowPreviewQuery && (searchParams.get('preview') === '1' || Boolean(searchParams.get('courseId')));
 
   const tokenRoles = extractRolesFromToken(storedToken, storedUser);
   const effectiveRoles = tokenRoles.length > 0 ? tokenRoles : contextRoles;

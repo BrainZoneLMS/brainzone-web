@@ -113,7 +113,7 @@ export default function LoginPage() {
           ? result.roles
           : extractRolesFromToken(
               result?.data?.accessToken || tokenStorage.getAccessToken(),
-              result?.isDemo ? { isDemo: true, roles: result?.roles } : { roles: result?.data?.roles }
+              { roles: result?.data?.roles }
             );
 
       if (window.showToast) {
@@ -400,27 +400,10 @@ export default function LoginPage() {
                         </button>
 
                         {/* Forgot Password Link */}
-                        <div className="text-center mb-2">
+                        <div className="text-center mb-4">
                           <Link to="/forgot-password" className="auth-forgot-link">
                             Quên mật khẩu?
                           </Link>
-                        </div>
-
-                        {/* Quick Demo Account Helper (Cấu hình từ .env) */}
-                        <div className="text-center mb-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEmail(import.meta.env.VITE_DEMO_EMAIL || 'demo@demo.com');
-                              setPassword(import.meta.env.VITE_DEMO_PASSWORD || 'demo.demo');
-                              setHumanVerified(true);
-                            }}
-                            className="text-xs text-[#6E6E7A] hover:text-[#E5382E] transition-colors border-0 bg-transparent cursor-pointer inline-flex items-center gap-1"
-                            title="Điền tự động thông tin tài khoản Demo"
-                          >
-                            <i className="fa-solid fa-wand-magic-sparkles text-danger"></i>
-                            <span>Điền tài khoản Demo ({import.meta.env.VITE_DEMO_EMAIL || 'demo@demo.com'})</span>
-                          </button>
                         </div>
 
                         {/* Back to Home Link */}

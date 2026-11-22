@@ -8,125 +8,6 @@ import courseService from '../../api/course-service';
 import communityService from '../../api/community-service';
 import enrollmentService from '../../api/enrollment-service';
 
-const DEFAULT_COURSE = {
-  id: 'c-01',
-  title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao (High-Throughput)',
-  desc: 'Làm chủ phân rã Domain-Driven Design, xử lý Transaction phân tán bằng Saga Orchestration, Transactional Outbox Pattern và Event-Driven với Apache Kafka quy mô Enterprise.',
-  code: '#CRS-8821',
-  category: 'MICROSERVICES',
-  level: 'CHUYÊN SÂU (ADVANCED)',
-  rating: 4.9,
-  reviews: 1420,
-  enrolled: 14820,
-  hours: 48,
-  labs: 14,
-  price: 2490000,
-  originalPrice: 4500000,
-  certificate: 'Ed25519'
-};
-
-const COURSES_DATA = {
-  'c-01': DEFAULT_COURSE,
-  'c-02': {
-    id: 'c-02',
-    title: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-    desc: 'Truy vết lỗi vi mô qua hàng chục microservice với W3C TraceContext, Prometheus và Loki.',
-    code: '#CRS-8822',
-    category: 'OBSERVABILITY',
-    level: 'CHUYÊN SÂU (ADVANCED)',
-    rating: 4.8,
-    reviews: 820,
-    enrolled: 8210,
-    hours: 32,
-    labs: 12,
-    price: 1890000,
-    originalPrice: 3500000,
-    certificate: 'Ed25519'
-  },
-  'c-03': {
-    id: 'c-03',
-    title: 'Nhập Môn Apache Kafka & Event-Driven Architecture Cơ Bản',
-    desc: 'Hiểu rõ Partition, Offset, Consumer Group và cơ chế Guaranteed Delivery At-Least-Once.',
-    code: '#CRS-8823',
-    category: 'KAFKA STREAMING',
-    level: 'NỀN TẢNG (BEGINNER)',
-    rating: 4.9,
-    reviews: 2150,
-    enrolled: 21500,
-    hours: 12,
-    labs: 8,
-    price: 0,
-    originalPrice: 1200000,
-    certificate: 'Ed25519'
-  },
-  'c-04': {
-    id: 'c-04',
-    title: 'Quản Trị Transaction Phân Tán với Saga & Outbox Pattern',
-    desc: 'Giải quyết triệt để vấn đề mất tính toàn vẹn dữ liệu trong giao dịch đa dịch vụ ngân hàng.',
-    code: '#CRS-8824',
-    category: 'DISTRIBUTED TX',
-    level: 'CHUYÊN SÂU (ADVANCED)',
-    rating: 5.0,
-    reviews: 940,
-    enrolled: 9450,
-    hours: 40,
-    labs: 14,
-    price: 2790000,
-    originalPrice: 5000000,
-    certificate: 'Ed25519'
-  }
-};
-
-const INITIAL_REVIEWS = [
-  {
-    id: 'rev-user',
-    isOwn: true,
-    author: 'Lê Quốc Bảo (Bạn)',
-    role: 'Senior Backend Engineer @ TechCorp',
-    avatarBg: 'bg-[#E5382E]',
-    avatarText: 'LB',
-    rating: 5,
-    date: '18/09/2026',
-    isEdited: true,
-    comment: 'Khóa học thực sự mở rộng tư duy của mình về Distributed Consistency. Bài giảng về Saga Orchestration kết hợp Debezium CDC rất chi tiết và giải quyết bài toán giao dịch đa cơ sở dữ liệu triệt để.'
-  },
-  {
-    id: 'rev-1',
-    isOwn: false,
-    author: 'Trần Hữu Hưng',
-    role: 'Lead Backend Engineer @ Fintech Corp',
-    avatarBg: 'bg-blue-600',
-    avatarText: 'TH',
-    rating: 5,
-    date: '14/09/2026',
-    isEdited: false,
-    comment: 'Khóa học xuất sắc nhất về Distributed Systems mà mình từng học. Phần Saga Orchestration và cách giải quyết bù trừ giao dịch (Compensating Transactions) áp dụng được ngay vào hệ thống thanh toán của công ty mình.'
-  },
-  {
-    id: 'rev-2',
-    isOwn: false,
-    author: 'Nguyễn Linh Chi',
-    role: 'Cloud Solution Architect',
-    avatarBg: 'bg-emerald-600',
-    avatarText: 'NL',
-    rating: 5,
-    date: '08/09/2026',
-    isEdited: false,
-    comment: 'Video VOD chất lượng cao, bài giảng rất thực chiến không hề lý thuyết suông. Chứng chỉ số Ed25519 có chữ ký mật mã đã giúp mình ghi điểm rất lớn trong đợt phỏng vấn Solution Architect vừa rồi.'
-  },
-  {
-    id: 'rev-3',
-    isOwn: false,
-    author: 'Hoàng Minh Tuấn',
-    role: 'DevOps & SRE Engineer',
-    avatarBg: 'bg-purple-600',
-    avatarText: 'HT',
-    rating: 4,
-    date: '02/09/2026',
-    isEdited: false,
-    comment: 'Nội dung kỹ thuật rất sâu. Giảng viên trình bày rõ ràng, bài tập Lab chi tiết trên Docker Compose và cụm Kubernetes cục bộ.'
-  }
-];
 
 const FAQ_ITEMS = [
   {
@@ -151,21 +32,72 @@ export default function CourseDetailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
-  const courseId = queryParams.get('id') || 'c-01';
+  const paramCourseId = queryParams.get('id') || queryParams.get('courseId') || '';
 
-  // Lấy thông tin khóa học tương ứng hoặc fallback về DEFAULT_COURSE
+  // Lấy thông tin khóa học từ Backend Microservice (GET /api/v1/courses/:id)
   const [courseDetail, setCourseDetail] = useState(null);
+  const [courseLoading, setCourseLoading] = useState(Boolean(paramCourseId));
+
+  // Tự động điều hướng đến khóa học đầu tiên nếu truy cập /course-detail không kèm ID
+  useEffect(() => {
+    let isMounted = true;
+    if (!paramCourseId) {
+      courseService.getCourses({ page: 0, size: 1 })
+        .then((res) => {
+          const list = res?.content || res?.data?.content || res?.data || (Array.isArray(res) ? res : []);
+          const first = list[0];
+          if (isMounted && first?.id) {
+            navigate(`/course-detail?id=${first.id}`, { replace: true });
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [paramCourseId, navigate]);
+
+  const courseId = paramCourseId || courseDetail?.id || 'c-01';
+
   const course = useMemo(() => {
     if (courseDetail) {
       return {
-        ...DEFAULT_COURSE,
         ...courseDetail,
-        desc: courseDetail.description || courseDetail.shortDescription || DEFAULT_COURSE.desc,
-        code: `#CRS-${(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`
+        id: courseDetail.id || courseId,
+        title: courseDetail.title || 'Khóa học',
+        desc: courseDetail.description || courseDetail.shortDescription || courseDetail.desc || '',
+        code: courseDetail.code || `#CRS-${String(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`,
+        category: courseDetail.category || 'CHUYÊN SÂU',
+        level: courseDetail.level || 'TẤT CẢ TRÌNH ĐỘ',
+        rating: courseDetail.rating || 5.0,
+        reviews: courseDetail.reviewsCount || courseDetail.reviews || 0,
+        enrolled: courseDetail.enrolledCount || courseDetail.enrolled || 0,
+        hours: courseDetail.durationHours || courseDetail.hours || 0,
+        labs: courseDetail.labs || 0,
+        price: courseDetail.price ?? 0,
+        originalPrice: courseDetail.originalPrice || courseDetail.price || 0,
+        certificate: courseDetail.certificate || 'Ed25519',
+        instructor: courseDetail.instructorName || courseDetail.instructor || 'Giảng viên phụ trách'
       };
     }
-    return COURSES_DATA[courseId] || DEFAULT_COURSE;
-  }, [courseDetail, courseId]);
+    return {
+      id: courseId,
+      title: courseLoading ? 'Đang tải thông tin khóa học...' : 'Khóa học',
+      desc: '',
+      code: `#CRS-${String(courseId || '8821').slice(0, 4).toUpperCase()}`,
+      category: 'CHUYÊN SÂU',
+      level: 'TẤT CẢ TRÌNH ĐỘ',
+      rating: 5.0,
+      reviews: 0,
+      enrolled: 0,
+      hours: 0,
+      labs: 0,
+      price: 0,
+      originalPrice: 0,
+      certificate: 'Ed25519',
+      instructor: 'Giảng viên phụ trách'
+    };
+  }, [courseDetail, courseId, courseLoading]);
 
   const { isAuthenticated, user } = useAuth();
   const { enrollCourse } = useEnrollment();
@@ -175,8 +107,8 @@ export default function CourseDetailPage() {
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('qr');
 
-  // Reviews State
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
+  // Reviews State (Tải từ Community Service: GET /api/v1/courses/:id/reviews)
+  const [reviews, setReviews] = useState([]);
   const [starFilter, setStarFilter] = useState('all');
   const [sortOption, setSortOption] = useState('recent');
   const [curriculum, setCurriculum] = useState(null);
@@ -207,6 +139,9 @@ export default function CourseDetailPage() {
       })
       .catch((err) => {
         console.warn(`[CourseDetailPage] getCourseById(${courseId}) error:`, err.message);
+      })
+      .finally(() => {
+        if (isMounted) setCourseLoading(false);
       });
 
     // 2. Tải đề cương khóa học thực tế từ backend (mục 5.1 GET /api/v1/courses/{id}/curriculum)
@@ -247,25 +182,34 @@ export default function CourseDetailPage() {
         }
       })
       .catch((err) => {
-        console.warn(`[CourseDetailPage] getCourseReviews(${courseId}) error:`, err.message);
+        console.warn(`[CourseDetailPage] getCourseReviews(${courseId}) notice:`, err.message);
+        if (isMounted) setReviews([]);
       });
 
     // 4. Kiểm tra trạng thái ghi danh từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/enrollment-status)
-    enrollmentService.getEnrollmentStatus(courseId)
-      .then((res) => {
-        const data = res?.data || res;
-        if (isMounted && data && typeof data.isEnrolled === 'boolean') {
-          setIsEnrolled(data.isEnrolled);
-        }
-      })
-      .catch((err) => {
-        console.warn(`[CourseDetailPage] getEnrollmentStatus(${courseId}) fallback:`, err.message);
-      });
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (isAuthenticated && courseId && UUID_REGEX.test(courseId)) {
+      enrollmentService.getEnrollmentStatus(courseId)
+        .then((res) => {
+          const data = res?.data || res;
+          console.log('Parsed data:', data);
+
+          if (isMounted && data && typeof data.isEnrolled === 'boolean') {
+            setIsEnrolled(data.isEnrolled);
+          }
+        })
+        .catch((err) => {
+          console.warn(`[CourseDetailPage] getEnrollmentStatus(${courseId}) notice:`, err?.message);
+          if (isMounted) setIsEnrolled(false);
+        });
+    } else {
+      setIsEnrolled(false);
+    }
 
     return () => {
       isMounted = false;
     };
-  }, [courseId, user]);
+  }, [courseId, user, isAuthenticated]);
 
   // Handle Enrollment
   const handleEnrollClick = () => {
@@ -277,7 +221,7 @@ export default function CourseDetailPage() {
       return;
     }
     if (isEnrolled) {
-      navigate('/learn-player');
+      navigate(`/learn-player?courseId=${courseId}`);
       return;
     }
     setIsEnrollModalOpen(true);
@@ -538,7 +482,7 @@ export default function CourseDetailPage() {
                 </button>
 
                 <Link
-                  to="/learn-player?preview=1"
+                  to={`/learn-player?courseId=${courseId}&preview=1`}
                   className="tactile-btn w-full py-3 px-6 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <span className="material-symbols-outlined text-lg text-[#E5382E]">play_circle</span>
@@ -615,37 +559,41 @@ export default function CourseDetailPage() {
                     </span>
                   </div>
                   <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
-                    {(chap.lessons || []).map((les, lIdx) => (
+                    {(chap.lessons || []).map((les, lIdx) => {
+                      const isFree = Boolean(les.isFreePreview || les.freePreview || les.isPreview);
+                      const isReading = String(les.lessonType || les.type || '').toLowerCase() === 'reading';
+                      return (
                       <div
                         key={les.id || lIdx}
                         onClick={() => {
-                          if (!les.freePreview) {
-                            handleOpenLockedLesson(les.title || `Bài ${idx + 1}.${lIdx + 1}`, les.type || 'video');
+                          if (!isFree) {
+                            handleOpenLockedLesson(les.title || `Bài ${idx + 1}.${lIdx + 1}`, isReading ? 'reading' : 'video');
                           }
                         }}
-                        className={`p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors ${!les.freePreview ? 'cursor-pointer text-[#6E6E7A]' : ''}`}
+                        className={`p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors ${!isFree ? 'cursor-pointer text-[#6E6E7A]' : ''}`}
                       >
                         <div className="flex items-center gap-3">
-                          <span className={`material-symbols-outlined text-xl ${les.freePreview ? 'text-emerald-600' : 'text-slate-400'}`}>
-                            {les.freePreview ? (les.type === 'reading' ? 'article' : 'play_circle') : 'lock'}
+                          <span className={`material-symbols-outlined text-xl ${isFree ? 'text-emerald-600' : 'text-slate-400'}`}>
+                            {isFree ? (isReading ? 'article' : 'play_circle') : 'lock'}
                           </span>
-                          <span className={`font-medium ${les.freePreview ? 'text-[#17171C]' : ''}`}>
+                          <span className={`font-medium ${isFree ? 'text-[#17171C]' : ''}`}>
                             {idx + 1}.{lIdx + 1}. {les.title || `Bài học ${lIdx + 1}`}
                           </span>
-                          {les.freePreview && (
+                          {isFree && (
                             <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">HỌC THỬ</span>
                           )}
                         </div>
                         <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
-                          <span className="text-[#6E6E7A]">{les.duration || '15:00'}</span>
-                          {les.freePreview && (
+                          <span className="text-[#6E6E7A]">{les.durationSeconds ? `${Math.floor(les.durationSeconds / 60)}:${String(les.durationSeconds % 60).padStart(2, '0')}` : (les.duration || '15:00')}</span>
+                          {isFree && (
                             <Link to={`/learn-player?courseId=${courseId}&lessonId=${les.id}`} className="text-[#E5382E] font-bold hover:underline">
                               Học thử
                             </Link>
                           )}
                         </div>
                       </div>
-                    ))}
+                    );
+                    })}
                   </div>
                 </div>
               ))
@@ -669,7 +617,7 @@ export default function CourseDetailPage() {
                       </div>
                       <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
                         <span className="text-[#6E6E7A]">18:20</span>
-                        <Link to="/learn-player?preview=1" className="text-[#E5382E] font-bold hover:underline">Học thử</Link>
+                        <Link to={`/learn-player?courseId=${courseId}&preview=1`} className="text-[#E5382E] font-bold hover:underline">Học thử</Link>
                       </div>
                     </div>
                     <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
@@ -744,10 +692,10 @@ export default function CourseDetailPage() {
           <h3 className="font-extrabold text-xl sm:text-2xl text-[#0E1424]">Giảng Viên Phụ Trách</h3>
           <InstructorCard
             instructor={{
-              name: 'TS. Nguyễn Hoàng Nam',
-              title: 'Kiến trúc sư trưởng • Chủ nhiệm bộ môn',
-              bio: '15 năm kinh nghiệm thiết kế kiến trúc phân tán cho hệ thống tài chính và ngân hàng số. Cựu Principal Architect tại TechCorp.',
-              avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-1.png'
+              name: courseDetail?.instructorName || course?.instructor || 'TS. Nguyễn Hoàng Nam',
+              title: courseDetail?.instructorTitle || 'Kiến trúc sư trưởng • Giảng viên phụ trách',
+              bio: courseDetail?.instructorBio || 'Giảng viên giàu kinh nghiệm thực chiến trong phát triển phần mềm và kiến trúc hệ thống phân tán.',
+              avatar: courseDetail?.instructorAvatar || courseDetail?.avatar || 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-1.png'
             }}
             variant="banner"
           />

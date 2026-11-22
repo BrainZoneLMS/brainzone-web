@@ -61,7 +61,6 @@ export default function NotificationCenter({
     actionLoading,
     detailLoading,
     error,
-    isDemo,
     fetchNotifications,
     refreshNotifications,
     fetchNotificationDetail,
@@ -211,7 +210,7 @@ export default function NotificationCenter({
       const updated = Number(res?.updatedCount ?? 0);
       window.showToast?.(
         'Thành công',
-        isDemo || updated === 0
+        updated === 0
           ? 'Đã đánh dấu tất cả thông báo là đã đọc.'
           : `Đã đánh dấu ${updated} thông báo là đã đọc.`,
         'success'
@@ -604,11 +603,6 @@ export default function NotificationCenter({
                 >
                   {unreadCount} chưa đọc
                 </span>
-                {isDemo && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-mono font-semibold">
-                    DEMO DATA
-                  </span>
-                )}
               </div>
               <p className="text-xs text-[#6E6E7A] mt-0.5 truncate">
                 {isAdmin
@@ -859,7 +853,7 @@ export default function NotificationCenter({
             {isAdmin && <span className="material-symbols-outlined text-base text-slate-400">lock</span>}
             <span>
               Hiển thị <strong>{modalFilteredItems.length}</strong>
-              {!isDemo && pagination.totalElements > modalFilteredItems.length
+              {pagination.totalElements > modalFilteredItems.length
                 ? ` / ${pagination.totalElements}`
                 : ''}{' '}
               thông báo (<span className="text-[#E5382E] font-bold">{unreadCount} chưa đọc</span>)

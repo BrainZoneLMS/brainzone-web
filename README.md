@@ -244,8 +244,8 @@ VITE_API_BASE_URL=http://localhost:8081
 VITE_COURSE_SERVICE_URL=http://localhost:8082
 VITE_ENROLLMENT_SERVICE_URL=http://localhost:8083
 VITE_ASSESSMENT_SERVICE_URL=http://localhost:8084
-VITE_NOTIFICATION_SERVICE_URL=http://localhost:8085
-VITE_COMMUNITY_SERVICE_URL=http://localhost:8086
+VITE_COMMUNITY_SERVICE_URL=http://localhost:8085
+VITE_NOTIFICATION_SERVICE_URL=http://localhost:8086
 
 # 3. Tài khoản Demo (Chế độ xem mẫu giao diện)
 VITE_DEMO_EMAIL=demo@demo.com

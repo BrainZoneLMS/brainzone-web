@@ -37,6 +37,7 @@ export default function ProfileModal({
   const [avatarObjectKey, setAvatarObjectKey] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const fileInputRef = useRef(null);
+  const previewUrlRef = useRef('');
 
   // Metadata hệ thống
   const [userId, setUserId] = useState('');
@@ -199,6 +200,7 @@ export default function ProfileModal({
 
     // Hiển thị ngay ảnh preview tạm thời qua ObjectURL
     const previewUrl = URL.createObjectURL(file);
+    previewUrlRef.current = previewUrl;
     setAvatarUrl(previewUrl);
 
     try {
@@ -242,6 +244,7 @@ export default function ProfileModal({
 
   // Xóa ảnh đại diện
   const handleRemoveAvatar = () => {
+    previewUrlRef.current = '';
     setAvatarUrl('');
     setAvatarObjectKey('');
   };
@@ -274,12 +277,13 @@ export default function ProfileModal({
         avatarObjectKey && !avatarObjectKey.startsWith('blob:') && !avatarObjectKey.startsWith('data:')
           ? avatarObjectKey.trim()
           : null;
+      const finalAvatarUrl = cleanAvatarUrl || (cleanObjectKey ? resolveAvatarUrl(cleanObjectKey) : null);
       const patchData = {
         fullName: cleanName,
         phoneNumber: cleanPhone,
         bio: bio.trim(),
         avatarObjectKey: cleanObjectKey || cleanAvatarUrl,
-        avatarUrl: cleanAvatarUrl
+        avatarUrl: finalAvatarUrl
       };
 
       // 1. Cập nhật hồ sơ thông qua updateProfile của AuthContext
@@ -293,7 +297,7 @@ export default function ProfileModal({
           phone: cleanPhone,
           bio: bio.trim(),
           avatarObjectKey: cleanObjectKey || cleanAvatarUrl,
-          avatarUrl: cleanAvatarUrl
+          avatarUrl: finalAvatarUrl
         });
       } else {
         const res = await userController.updateMe(patchData);
@@ -308,7 +312,7 @@ export default function ProfileModal({
           phone: cleanPhone,
           bio: bio.trim(),
           avatarObjectKey: cleanObjectKey || cleanAvatarUrl,
-          avatarUrl: cleanAvatarUrl,
+          avatarUrl: finalAvatarUrl,
           user: updatedUser
         });
       }
@@ -552,7 +556,13 @@ export default function ProfileModal({
                           maxHeight: '100%',
                           objectFit: 'cover'
                         }}
-                        onError={() => setAvatarLoadError(true)}
+                        onError={() => {
+                          if (previewUrlRef.current && avatarUrl !== previewUrlRef.current) {
+                            setAvatarUrl(previewUrlRef.current);
+                          } else {
+                            setAvatarLoadError(true);
+                          }
+                        }}
                       />
                     ) : (
                       <span>{initials}</span>

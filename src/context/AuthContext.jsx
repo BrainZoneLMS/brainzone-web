@@ -22,12 +22,8 @@ export function AuthProvider({ children }) {
     [accessToken, user]
   );
 
-  const DEMO_EMAIL = (import.meta.env.VITE_DEMO_EMAIL || 'demo@demo.com').trim().toLowerCase();
-  const DEMO_PASSWORD = (import.meta.env.VITE_DEMO_PASSWORD || 'demo.demo').trim();
-
   /**
    * Lấy profile thật của user từ API GET /api/v1/user/me
-   * Nếu là tài khoản Demo, giữ nguyên thông tin mẫu
    */
   const fetchMe = useCallback(async () => {
     const token = tokenStorage.getAccessToken();
@@ -37,13 +33,6 @@ export function AuthProvider({ children }) {
       setUser(null);
       setAuthInitialized(true);
       return null;
-    }
-
-    // Nếu là tài khoản Demo, giữ nguyên session mẫu từ localStorage
-    if (storedUser?.isDemo) {
-      setUser(storedUser);
-      setAuthInitialized(true);
-      return storedUser;
     }
 
     try {
@@ -134,9 +123,7 @@ export function AuthProvider({ children }) {
   }, [fetchMe]);
 
   /**
-   * Đăng nhập người dùng
-   * - Nếu khớp tài khoản Demo trong .env (demo@demo.com / demo.demo): nạp dữ liệu mẫu
-   * - Nếu là tài khoản khác: gọi API Backend thật POST /api/v1/auth/login và GET /api/v1/user/me
+   * Đăng nhập người dùng qua API Backend thật POST /api/v1/auth/login và GET /api/v1/user/me
    */
   const login = async ({ email, password }) => {
     setLoading(true);
@@ -144,40 +131,7 @@ export function AuthProvider({ children }) {
     const cleanPassword = (password || '').trim();
 
     try {
-      // 1. Kiểm tra tài khoản Demo đặc biệt theo cấu hình .env
-      if (cleanEmail === DEMO_EMAIL && cleanPassword === DEMO_PASSWORD) {
-        const demoUser = {
-          userId: 'demo-user-8821',
-          fullName: 'Lê Quốc Bảo (Demo)',
-          email: DEMO_EMAIL,
-          phone: '0912 345 678',
-          bio: 'Kỹ sư phần mềm & Học viên chuyên cần • BrainZone Demo',
-          roles: ['ROLE_STUDENT', 'ROLE_INSTRUCTOR', 'ROLE_ADMIN'],
-          status: 'ACTIVE',
-          isDemo: true,
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
-        };
-        const demoSession = {
-          accessToken: 'demo_mock_jwt_access_token_brainzone_2026',
-          refreshToken: 'demo_mock_jwt_refresh_token_brainzone_2026',
-          user: demoUser
-        };
-        tokenStorage.saveSession(demoSession);
-        setUser(demoUser);
-        setAccessToken(demoSession.accessToken);
-
-        if (window.showToast) {
-          window.showToast('Chế độ Demo', 'Đăng nhập thành công với tài khoản Demo trải nghiệm đầy đủ giao diện mẫu.', 'info');
-        }
-
-        return {
-          data: demoSession,
-          roles: demoUser.roles,
-          isDemo: true
-        };
-      }
-
-      // 2. Tài khoản thật: Gọi API Backend xác thực POST /api/v1/auth/login
+      // Gọi API Backend xác thực POST /api/v1/auth/login
       const res = await authController.login({
         email: cleanEmail,
         password: cleanPassword,
@@ -186,40 +140,44 @@ export function AuthProvider({ children }) {
       const data = res?.data || res;
 
       // Xử lý luồng yêu cầu xác thực 2 bước (MFA OTP) cho vai trò INSTRUCTOR & ADMIN
-      if (data?.tokenType === 'MFA_REQUIRED') {
-        const mfaRoles = Array.isArray(data.user?.roles) ? Array.from(data.user.roles) : [];
+      if (data?.tokenType === 'MFA_REQUIRED' || data?.mfaRequired || data?.requiresMfa) {
+        const mfaRoles = Array.isArray(data.user?.roles)
+          ? Array.from(data.user.roles)
+          : (Array.isArray(data.roles) ? Array.from(data.roles) : []);
         return {
           mfaRequired: true,
           email: cleanEmail,
-          user: data.user,
+          user: data.user || data,
           roles: mfaRoles,
           data
         };
       }
 
-      if (!data?.accessToken) {
+      const finalAccessToken = data?.accessToken || data?.token || data?.access_token;
+      if (!finalAccessToken) {
         throw new Error('Dữ liệu phản hồi đăng nhập không hợp lệ từ server');
       }
 
-      setAccessToken(data.accessToken);
+      setAccessToken(finalAccessToken);
 
-      const tokenRoles = extractRolesFromToken(data.accessToken, { roles: data.roles });
+      const tokenRoles = extractRolesFromToken(finalAccessToken, { roles: data.roles || data.user?.roles });
       const resolvedRoles = tokenRoles.length > 0 ? tokenRoles : ['ROLE_STUDENT'];
 
       // Lưu thông tin người dùng thực (isDemo = false) với vai trò chuẩn hóa từ token
       const initialUser = {
-        userId: data.userId,
-        status: data.status,
+        userId: data.userId || data.user?.userId,
+        status: data.status || data.user?.status || 'ACTIVE',
         roles: resolvedRoles,
         lastLoginAt: data.lastLoginAt,
         email: cleanEmail,
+        fullName: data.user?.fullName || data.fullName || '',
         isDemo: false
       };
 
       setUser(initialUser);
       tokenStorage.saveSession({
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
+        accessToken: finalAccessToken,
+        refreshToken: data.refreshToken || data.refresh_token,
         user: initialUser
       });
 
@@ -230,7 +188,7 @@ export function AuthProvider({ children }) {
         if (fullProfile) {
           const profileData = fullProfile.data || fullProfile;
           const mergedBase = { ...initialUser, ...profileData, isDemo: false };
-          const refreshedTokenRoles = extractRolesFromToken(data.accessToken, mergedBase);
+          const refreshedTokenRoles = extractRolesFromToken(finalAccessToken, mergedBase);
           finalRoles = refreshedTokenRoles.length > 0 ? refreshedTokenRoles : resolvedRoles;
           const mergedUser = { ...mergedBase, roles: finalRoles };
           setUser(mergedUser);
@@ -290,32 +248,43 @@ export function AuthProvider({ children }) {
       const responseData = res?.data !== undefined ? res.data : res;
       const loginData = responseData?.data !== undefined ? responseData.data : responseData;
 
-      if (!loginData?.accessToken) {
+      const finalAccessToken =
+        loginData?.accessToken ||
+        loginData?.token ||
+        loginData?.access_token ||
+        responseData?.accessToken ||
+        responseData?.token;
+      const finalRefreshToken =
+        loginData?.refreshToken ||
+        loginData?.refresh_token ||
+        responseData?.refreshToken;
+
+      if (!finalAccessToken) {
         throw new Error('Không nhận được mã truy cập (accessToken) sau khi xác thực OTP');
       }
 
-      setAccessToken(loginData.accessToken);
+      setAccessToken(finalAccessToken);
 
-      const rawRoles = loginData.roles || loginData.user?.roles;
-      const tokenRoles = extractRolesFromToken(loginData.accessToken, { roles: rawRoles });
+      const rawRoles = loginData?.roles || loginData?.user?.roles || responseData?.roles || responseData?.user?.roles;
+      const tokenRoles = extractRolesFromToken(finalAccessToken, { roles: rawRoles });
       const resolvedRoles = tokenRoles.length > 0
         ? tokenRoles
         : (Array.isArray(rawRoles) ? Array.from(rawRoles) : ['ROLE_INSTRUCTOR']);
 
       const initialUser = {
-        userId: loginData.userId || loginData.user?.userId,
-        status: loginData.status || loginData.user?.status || 'ACTIVE',
+        userId: loginData?.userId || loginData?.user?.userId || responseData?.userId,
+        status: loginData?.status || loginData?.user?.status || 'ACTIVE',
         roles: resolvedRoles,
-        lastLoginAt: loginData.lastLoginAt || new Date().toISOString(),
+        lastLoginAt: loginData?.lastLoginAt || new Date().toISOString(),
         email: cleanEmail,
-        fullName: loginData.user?.fullName || '',
+        fullName: loginData?.user?.fullName || loginData?.fullName || '',
         isDemo: false
       };
 
       setUser(initialUser);
       tokenStorage.saveSession({
-        accessToken: loginData.accessToken,
-        refreshToken: loginData.refreshToken,
+        accessToken: finalAccessToken,
+        refreshToken: finalRefreshToken,
         user: initialUser
       });
 
@@ -326,7 +295,7 @@ export function AuthProvider({ children }) {
         if (fullProfile) {
           const profileData = fullProfile.data || fullProfile;
           const mergedBase = { ...initialUser, ...profileData, isDemo: false };
-          const refreshedTokenRoles = extractRolesFromToken(loginData.accessToken, mergedBase);
+          const refreshedTokenRoles = extractRolesFromToken(finalAccessToken, mergedBase);
           finalRoles = refreshedTokenRoles.length > 0 ? refreshedTokenRoles : resolvedRoles;
           const mergedUser = { ...mergedBase, roles: finalRoles };
           setUser(mergedUser);
@@ -379,9 +348,7 @@ export function AuthProvider({ children }) {
   const logout = async (allSessions = false) => {
     setLoading(true);
     try {
-      if (!user?.isDemo) {
-        await authController.logout({ allSessions });
-      }
+      await authController.logout({ allSessions });
     } catch (err) {
       console.warn('Lỗi gọi API logout, tiến hành xóa phiên local:', err);
     } finally {
@@ -420,26 +387,6 @@ export function AuthProvider({ children }) {
           latestUserResponse = profileRes?.data || profileRes;
         }
       } catch (apiErr) {
-        // Fallback lưu local chỉ khi là phiên demo offline và không có token thật
-        const currentToken = tokenStorage.getAccessToken();
-        const isOfflineDemoToken = !currentToken || currentToken === 'demo_mock_jwt_access_token_brainzone_2026';
-        if (user?.isDemo && isOfflineDemoToken) {
-          console.warn('API Auth Service không phản hồi trong phiên demo offline, lưu cục bộ:', apiErr);
-          const updated = {
-            ...user,
-            fullName: fullName !== undefined ? fullName : user.fullName,
-            userName: userName !== undefined ? userName : user.userName,
-            bio: bio !== undefined ? bio : user.bio,
-            phone: cleanPhone || user.phone,
-            phoneNumber: cleanPhone || user.phoneNumber,
-            avatarUrl: cleanAvatar || user.avatarUrl
-          };
-          setUser(updated);
-          tokenStorage.setCurrentUser(updated);
-          window.dispatchEvent(new CustomEvent('auth:profile-updated', { detail: updated }));
-          return updated;
-        }
-        // Trường hợp còn lại: Ném lỗi ra ngoài để UI hiển thị thông báo lỗi chính xác từ backend
         throw apiErr;
       }
 

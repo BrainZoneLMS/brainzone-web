@@ -1,4 +1,5 @@
 import React from 'react';
+import VideoPlayerEmbed from '../../common/VideoPlayerEmbed';
 
 export default function AddLessonModal({
   isOpen,
@@ -12,7 +13,7 @@ export default function AddLessonModal({
   if (!isOpen) return null;
   return (
         <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
-          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-md p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
               <h3 className="text-base font-bold text-[#101828]">
                 {editingLessonIndex !== null ? 'Chỉnh Sửa Bài Học' : 'Thêm Bài Học Mới'}
@@ -62,6 +63,48 @@ export default function AddLessonModal({
                   />
                 </div>
               </div>
+
+              {lessonForm.type === 'video' && (
+                <div className="space-y-2">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#344054]">Đường dẫn Video (YouTube URL hoặc Link Video)</label>
+                    <input
+                      type="url"
+                      value={lessonForm.videoUrl || ''}
+                      onChange={(e) => setLessonForm({ ...lessonForm, videoUrl: e.target.value })}
+                      placeholder="https://www.youtube.com/watch?v=... hoặc link video MP4"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
+                    />
+                    <p className="text-[11px] text-[#667085]">
+                      Hỗ trợ link video YouTube (Unlisted/Public) hoặc link video trực tiếp (.mp4, MinIO S3).
+                    </p>
+                  </div>
+
+                  {/* Live Video Preview in Modal */}
+                  {lessonForm.videoUrl?.trim() && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#344054]">
+                        <span className="flex items-center gap-1 text-[#D92D20]">
+                          <span className="material-symbols-outlined text-sm">visibility</span>
+                          <span>Xem trước video:</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {lessonForm.videoUrl.includes('youtube') || lessonForm.videoUrl.includes('youtu.be')
+                            ? 'YouTube Iframe Embed'
+                            : 'Direct HTML5 Video'}
+                        </span>
+                      </div>
+                      <div className="rounded-xl overflow-hidden border border-[#EAECF0] bg-black shadow-xs">
+                        <VideoPlayerEmbed
+                          url={lessonForm.videoUrl.trim()}
+                          title={lessonForm.title || 'Xem trước bài học'}
+                          aspectRatio="aspect-video"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <label className="flex items-center gap-2 text-xs font-semibold text-[#344054] cursor-pointer pt-1">
                 <input

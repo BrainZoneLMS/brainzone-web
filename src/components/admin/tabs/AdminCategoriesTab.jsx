@@ -10,7 +10,8 @@ export default function AdminCategoriesTab({
   setIsAddCategoryOpen,
   setEditCategoryData,
   setCategoryDetailData,
-  handleToggleCategoryHide
+  handleToggleCategoryHide,
+  handleRequestDeleteCategory
 }) {
   return (
       <section id="paneCategories" className="space-y-6">
@@ -81,7 +82,7 @@ export default function AdminCategoriesTab({
               const isHidden = cat.status === 'HIDDEN';
               return (
                 <div
-                  key={cat.id}
+                  key={cat.id || cat.categoryId}
                   onClick={() => setCategoryDetailData(cat)}
                   className={`rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-3.5 cursor-pointer hover:border-[#D0D5DD] hover:shadow-sm transition-all group ${
                     isHidden ? 'bg-slate-50/60' : 'bg-white'
@@ -132,13 +133,24 @@ export default function AdminCategoriesTab({
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleToggleCategoryHide(cat.id);
+                          handleToggleCategoryHide(cat.id || cat.categoryId);
                         }}
                         className={`font-medium cursor-pointer ${
                           isHidden ? 'text-emerald-700 hover:underline' : 'text-[#667085] hover:text-[#101828]'
                         }`}
                       >
                         {isHidden ? 'Hiển thị' : 'Tạm ẩn'}
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (handleRequestDeleteCategory) handleRequestDeleteCategory(cat);
+                        }}
+                        className="text-rose-600 font-medium hover:underline cursor-pointer hover:text-rose-700"
+                        title="Xóa danh mục"
+                      >
+                        Xóa
                       </button>
                     </div>
                   </div>

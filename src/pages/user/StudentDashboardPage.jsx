@@ -97,14 +97,13 @@ export default function StudentDashboardPage() {
 
   // Custom Detail Modals State
   const [progressModal, setProgressModal] = useState({ isOpen: false, course: null });
+  const [certIncompleteCourseId, setCertIncompleteCourseId] = useState(null);
   const [certIncompleteModalOpen, setCertIncompleteModalOpen] = useState(false);
   const [certPreviewModal, setCertPreviewModal] = useState({
     isOpen: false,
     certCode: 'LMS-CERT-2026-8821',
     courseTitle: 'Distributed Tracing & Observability với OpenTelemetry & Grafana'
   });
-
-  const isDemo = Boolean(user?.isDemo);
 
   // Authentication & Role Enforcement
   const hasFetchedRef = useRef(false);
@@ -134,7 +133,7 @@ export default function StudentDashboardPage() {
 
   const displayName = user?.fullName || 'Học viên';
   const firstName = displayName.split(' ').slice(-1)[0] || 'Học viên';
-  const userBio = user?.bio || (isDemo ? 'Học viên chuyên sâu • BrainZone Demo' : 'Học viên BrainZone LMS');
+  const userBio = user?.bio || 'Học viên BrainZone LMS';
   const userCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#STU-MEMBER';
   const userEmail = user?.email || '';
   const initials = displayName
@@ -145,13 +144,11 @@ export default function StudentDashboardPage() {
     .join('')
     .toUpperCase() || 'HV';
 
-  // Base list of enrolled courses: prefer backend data if present, otherwise default sample list for demo
+  // Base list of enrolled courses: lấy từ backend enrollments
   const baseCourses = useMemo(() => {
-    if (isDemo) {
-      return (enrollments && enrollments.length > 0) ? enrollments : DEFAULT_ENROLLED_COURSES;
-    }
     return enrollments || [];
-  }, [enrollments, isDemo]);
+  }, [enrollments]);
+  const enrolledCourses = baseCourses;
 
   // Filtered & Sorted Enrolled Courses
   const filteredCourses = useMemo(() => {
@@ -186,8 +183,20 @@ export default function StudentDashboardPage() {
     return filteredCourses.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredCourses, currentPage]);
 
-  const handleOpenProgressModal = (course) => {
-    setProgressModal({ isOpen: true, course });
+  const handleOpenProgressModal = async (course) => {
+    setProgressModal({ isOpen: true, course, loading: false });
+    try {
+      const cId = course?.courseId || course?.id;
+      if (cId) {
+        const res = await enrollmentService.getCourseProgress(cId);
+        const data = res?.data || res;
+        if (data) {
+          setProgressModal({ isOpen: true, course: { ...course, ...data }, loading: false });
+        }
+      }
+    } catch (err) {
+      console.warn('[handleOpenProgressModal] getCourseProgress fallback:', err.message);
+    }
   };
 
   const handleOpenCertPreview = (certCode, courseTitle) => {
@@ -198,40 +207,44 @@ export default function StudentDashboardPage() {
     });
   };
 
-  // Certificate Management & Backend API Integration (mục 5.1 & 5.3.6)
+  // Certificate Management & Backend API Integration (mục 5.1 & STT 8, 9, 10)
   const [certificatesList, setCertificatesList] = useState([]);
   const [certificatesLoading, setCertificatesLoading] = useState(false);
 
   const fetchCertificates = useCallback(async () => {
     setCertificatesLoading(true);
     try {
-      const res = await assessmentService.getMyCertificates();
-      const list = res?.data || (Array.isArray(res) ? res : null);
-      if (list && list.length > 0) {
-        setCertificatesList(list);
-      }
+      // Lấy danh sách khóa học hoàn thành từ Enrollment Service (STT 8: GET /api/v1/me/enrollments)
+      const res = await enrollmentService.getMyEnrollments({ status: 'COMPLETED' });
+      const list = res?.content || res?.data?.content || res?.data || (Array.isArray(res) ? res : []);
+      const completed = (Array.isArray(list) ? list : []).filter(
+        (e) => e.status === 'COMPLETED' || e.progressPercent >= 100 || e.certificateUuid
+      );
+      setCertificatesList(completed);
     } catch (err) {
-      console.warn('[fetchCertificates] assessmentService.getMyCertificates fallback:', err.message);
+      console.warn('[fetchCertificates] enrollmentService.getMyEnrollments error:', err.message);
+      setCertificatesList([]);
     } finally {
       setCertificatesLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'certs' && !isDemo) {
+    if (activeTab === 'certs') {
       fetchCertificates();
     }
-  }, [activeTab, isDemo, fetchCertificates]);
+  }, [activeTab, fetchCertificates]);
 
-  // Tải bản in PDF chứng chỉ số qua Assessment Service
+  // Tải bản in PDF chứng chỉ số qua Enrollment Service (STT 10: GET /api/v1/certificates/{certificateUuid}/download)
   const handleDownloadCertPdf = useCallback(async (certCode, courseTitle) => {
     const code = certCode || 'LMS-CERT-2026-8821';
     if (typeof window.showToast === 'function') {
-      window.showToast('Tải chứng chỉ PDF', `Đang xuất bản in chứng chỉ ${code}...`, 'info');
+      window.showToast('Tải chứng chỉ PDF', `Đang kết nối xuất chứng chỉ ${code}...`, 'info');
     }
     try {
-      const blob = await assessmentService.downloadCertificatePdf(code);
-      const url = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const res = await enrollmentService.downloadCertificate(code);
+      const blob = res instanceof Blob ? res : new Blob([res], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `Certificate_${code}.pdf`;
@@ -243,11 +256,13 @@ export default function StudentDashboardPage() {
         window.showToast('Tải thành công', `Đã lưu bản in chứng chỉ PDF cho "${courseTitle || code}".`, 'success');
       }
     } catch (err) {
-      console.warn('[handleDownloadCertPdf] Fallback link sang cổng thẩm định:', err.message);
-      if (typeof window.showToast === 'function') {
-        window.showToast('Chuyển hướng thẩm định', `Đang chuyển đến Cổng Thẩm Định cho chứng chỉ ${code}`, 'info');
+      console.warn('[handleDownloadCertPdf] Thử mở link trực tiếp:', err.message);
+      try {
+        const directUrl = enrollmentService.getCertificateDownloadUrl(code);
+        window.open(directUrl, '_blank');
+      } catch {
+        navigate(`/certificate-verify?cert=${encodeURIComponent(code)}`);
       }
-      navigate(`/certificate-verify?cert=${encodeURIComponent(code)}`);
     }
   }, [navigate]);
 
@@ -278,21 +293,8 @@ export default function StudentDashboardPage() {
       return completedFromEnrollments;
     }
 
-    if (isDemo) {
-      return [
-        {
-          certCode: 'LMS-CERT-2026-8821',
-          courseTitle: 'Distributed Tracing & Observability Specialist',
-          issuedDate: '18/09/2026',
-          status: 'verified',
-          score: 92,
-          signature: '4f8a92bc71e3...d82a10c9e'
-        }
-      ];
-    }
-
     return [];
-  }, [certificatesList, enrollments, isDemo]);
+  }, [certificatesList, enrollments]);
 
   // Khóa học đang học chờ điều kiện cấp chứng chỉ
   const pendingCertCourses = useMemo(() => {
@@ -302,17 +304,8 @@ export default function StudentDashboardPage() {
     if (inProgress.length > 0) {
       return inProgress.slice(0, 2);
     }
-    if (isDemo) {
-      return [
-        {
-          courseTitle: 'Microservices Architecture Master',
-          progress: 65,
-          remainingItems: 'Bạn cần hoàn thành thêm các bài video còn lại và đạt điểm ≥ 80% ở Bài thi trắc nghiệm cuối khóa để mở khóa chứng chỉ số.'
-        }
-      ];
-    }
     return [];
-  }, [enrollments, isDemo]);
+  }, [enrollments]);
 
   // Tổng hợp ghi chú từ localStorage hoặc dữ liệu mẫu
   const studentNotes = useMemo(() => {
@@ -562,13 +555,11 @@ export default function StudentDashboardPage() {
               <div className="relative">
                 <h1 className="text-xl font-bold">Chào mừng trở lại, {firstName}!</h1>
                 <p className="text-sm text-white/80 mt-0.5">
-                  {isDemo
-                    ? 'Bạn đang giữ chuỗi học 12 ngày liên tục.'
-                    : 'Chào mừng bạn đến với BrainZone LMS! Hãy chọn khóa học bên dưới để bắt đầu.'}
+                  Chào mừng bạn đến với BrainZone LMS! Hãy chọn khóa học bên dưới để tiếp tục tiến trình học tập.
                 </p>
               </div>
               <Link
-                to="/learn-player"
+                to={enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/khoa-hoc'}
                 className="tactile-btn relative shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/95 text-[#A8241D] font-bold text-sm shadow-md hover:bg-white"
               >
                 <span className="material-symbols-outlined text-lg">play_arrow</span>
@@ -827,7 +818,10 @@ export default function StudentDashboardPage() {
                           pc.remainingItems ||
                           `Bạn đã hoàn thành ${pc.progress || 0}%. Hãy hoàn thành 100% bài học và thi đạt để được cấp chứng chỉ.`
                       }}
-                      onViewRequirements={() => setCertIncompleteModalOpen(true)}
+                      onViewRequirements={() => {
+                        setCertIncompleteCourseId(pc.courseId || pc.id || null);
+                        setCertIncompleteModalOpen(true);
+                      }}
                     />
                   ))}
                 </div>
@@ -961,7 +955,7 @@ export default function StudentDashboardPage() {
                 Đóng
               </button>
               <Link
-                to="/learn-player"
+                to={`/learn-player?courseId=${progressModal.course?.courseId || progressModal.course?.id || ''}`}
                 className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] flex items-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-sm">play_arrow</span>
@@ -1025,7 +1019,7 @@ export default function StudentDashboardPage() {
                 Đã Hiểu
               </button>
               <Link
-                to="/learn-player"
+                to={certIncompleteCourseId ? `/learn-player?courseId=${certIncompleteCourseId}` : (enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/khoa-hoc')}
                 className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer"
               >
                 Vào Học Tiếp Để Hoàn Thành

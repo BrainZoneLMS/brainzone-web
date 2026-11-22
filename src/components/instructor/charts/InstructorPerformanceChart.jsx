@@ -1,14 +1,18 @@
 import React, { useEffect, useRef } from 'react';
 import { ANALYTICS_CHART_DATA } from '../instructorMockData';
 
-export default function InstructorPerformanceChart({ range = '30d' }) {
+export default function InstructorPerformanceChart({
+  range = '30d',
+  hasData = true,
+  courseTitle = 'Khóa học'
+}) {
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
 
   const currentData = ANALYTICS_CHART_DATA[range] || ANALYTICS_CHART_DATA['30d'];
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || !hasData) return;
 
     if (window.Chart) {
       if (chartInstanceRef.current) {
@@ -100,13 +104,13 @@ export default function InstructorPerformanceChart({ range = '30d' }) {
               grid: {
                 drawOnChartArea: false
               },
+              min: 0,
+              max: 100,
               ticks: {
                 font: { family: 'JetBrains Mono', size: 11 },
                 color: '#10B981',
                 callback: (val) => `${val}%`
-              },
-              min: 50,
-              max: 100
+              }
             }
           }
         }
@@ -116,31 +120,49 @@ export default function InstructorPerformanceChart({ range = '30d' }) {
     return () => {
       if (chartInstanceRef.current) {
         chartInstanceRef.current.destroy();
-        chartInstanceRef.current = null;
       }
     };
-  }, [range, currentData]);
+  }, [currentData, hasData]);
+
+  if (!hasData) {
+    return (
+      <div className="bg-white rounded-2xl border border-[#EAECF0] p-8 shadow-xs text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-500 border border-slate-200 flex items-center justify-center mx-auto">
+          <span className="material-symbols-outlined text-2xl">monitoring</span>
+        </div>
+        <div>
+          <h4 className="text-sm font-bold text-[#101828]">
+            Chưa Có Dữ Liệu Học Tập Cho Khóa Học Này
+          </h4>
+          <p className="text-xs text-[#667085] max-w-md mx-auto mt-1 leading-relaxed">
+            Khóa học <strong>"{courseTitle}"</strong> hiện tại chưa có học viên ghi danh hoặc hoàn thành bài học. Khi học viên tham gia học và làm bài kiểm tra, biểu đồ xu hướng theo ngày/tuần sẽ tự động hiển thị tại đây.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F2F4F7] pb-3">
         <div>
-          <h3 className="text-base font-bold text-[#101828]">Xu Hướng Học Tập - Tỷ Lệ Hoàn Thành Khóa Học</h3>
-          <p className="text-xs text-[#667085] mt-0.5">Theo dõi số lượt học bài hoàn tất và tỷ lệ đạt bài kiểm tra theo chu kỳ</p>
+          <h3 className="text-base font-bold text-[#101828]">Xu Hướng Tiến Độ &amp; Phổ Điểm Quiz</h3>
+          <p className="text-xs text-[#667085] mt-0.5">So sánh lượt hoàn thành bài học và tỷ lệ đạt bài kiểm tra</p>
         </div>
+
         <div className="flex items-center gap-4 text-xs font-semibold">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
-            <span className="text-[#344054]">Lượt hoàn thành</span>
+          <div className="flex items-center gap-1.5 text-[#D92D20]">
+            <span className="w-3 h-0.5 bg-[#D92D20] rounded-full inline-block" />
+            <span>Lượt hoàn thành</span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span>
-            <span className="text-[#344054]">Tỷ lệ đạt Quiz (%)</span>
+          <div className="flex items-center gap-1.5 text-emerald-700">
+            <span className="w-3 h-0.5 bg-emerald-500 rounded-full border-b border-dashed inline-block" />
+            <span>Tỷ lệ đạt Quiz (%)</span>
           </div>
         </div>
       </div>
 
-      <div className="relative h-[280px] w-full">
+      <div className="h-72 w-full relative">
         <canvas ref={canvasRef} />
       </div>
     </div>

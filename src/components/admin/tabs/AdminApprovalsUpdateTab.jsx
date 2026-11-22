@@ -95,7 +95,7 @@ export default function AdminApprovalsUpdateTab({
                     <div className="flex items-center gap-3 text-xs text-[#475467] pt-1">
                       <div className="flex items-center gap-1.5">
                         <div className="w-5 h-5 rounded-full bg-[#D92D20] text-white flex items-center justify-center text-[10px] font-bold">
-                          {c.instructor.charAt(0)}
+                          {(c.instructor || 'G').charAt(0)}
                         </div>
                         <span className="font-semibold text-[#101828]">{c.instructor}</span>
                       </div>

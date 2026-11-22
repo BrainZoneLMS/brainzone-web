@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MOCK_STUDENT_ATTEMPTS } from '../instructorMockData';
 import assessmentService from '../../../api/assessment-service';
-import { useAuth } from '../../../hooks';
 
 export default function QuizScoreModal({
   isOpen,
@@ -9,8 +7,6 @@ export default function QuizScoreModal({
   setIsQuizScoreModalOpen = onClose,
   selectedQuizDetail
 }) {
-  const { user } = useAuth();
-  const isDemo = Boolean(user?.isDemo);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -40,11 +36,11 @@ export default function QuizScoreModal({
 
   if (!isOpen) return null;
 
-  const averageScore = analytics?.averageScore ?? (isDemo ? 87.0 : 0);
-  const passRate = analytics?.passRatePercent ?? (isDemo ? 80.0 : 0);
-  const totalAttempts = analytics?.totalAttempts ?? (isDemo ? 5 : 0);
+  const averageScore = analytics?.averageScore ?? 0;
+  const passRate = analytics?.passRatePercent ?? 0;
+  const totalAttempts = analytics?.totalAttempts ?? 0;
   const hardestQuestions = analytics?.hardestQuestions || [];
-  const attemptsList = analytics?.attempts || (isDemo ? MOCK_STUDENT_ATTEMPTS : []);
+  const attemptsList = analytics?.attempts || [];
 
   return (
         <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">

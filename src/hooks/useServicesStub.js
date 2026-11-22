@@ -6,61 +6,8 @@ import {
   communityService
 } from '../api';
 import { tokenStorage } from '../api/axiosClientApi';
-import {
-  INITIAL_INSTRUCTOR_COURSES,
-  INITIAL_COURSE_DATA,
-  INITIAL_QUESTION_BANK,
-  INITIAL_QA_THREADS
-} from '../components/instructor/instructorMockData';
 
 export { useNotifications } from './useNotifications';
-
-// =========================================================================
-// MOCK FALLBACK DATASETS (Chỉ dùng khi người dùng là tài khoản demo)
-// =========================================================================
-
-const SAMPLE_STUDENT_ENROLLMENTS = [
-  {
-    id: 'enr-1',
-    courseId: 'CRS-8821',
-    title: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
-    instructor: 'TS. Nguyễn Hoàng Nam',
-    status: 'in_progress',
-    progress: 65,
-    hoursStudied: '31h / 48h',
-    nextLesson: '3.2 Saga Choreography vs Orchestration',
-    lastActive: '2 giờ trước',
-    category: 'Architecture',
-    badge: 'ĐANG HỌC DỞ'
-  },
-  {
-    id: 'enr-2',
-    courseId: 'CRS-1002',
-    title: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-    instructor: 'ThS. Đặng Tuấn Kiệt',
-    status: 'completed',
-    progress: 100,
-    hoursStudied: '32h / 32h',
-    nextLesson: 'Đã hoàn thành toàn bộ khóa học',
-    lastActive: '5 ngày trước',
-    category: 'Observability',
-    badge: 'ĐÃ HOÀN THÀNH',
-    certCode: 'LMS-CERT-2026-8821'
-  },
-  {
-    id: 'enr-3',
-    courseId: 'CRS-3101',
-    title: 'Thiết Kế Hệ Thống Event-Driven Với Apache Kafka Chuyên Sâu',
-    instructor: 'Kỹ sư Vũ Hải Đăng',
-    status: 'in_progress',
-    progress: 30,
-    hoursStudied: '12h / 40h',
-    nextLesson: '2.1 Kafka Partitioning & Producer Idempotence',
-    lastActive: '1 ngày trước',
-    category: 'Event-Driven',
-    badge: 'ĐANG HỌC DỞ'
-  }
-];
 
 /**
  * =========================================================================
@@ -70,8 +17,8 @@ const SAMPLE_STUDENT_ENROLLMENTS = [
  */
 export function useCourses() {
   const currentUser = tokenStorage.getCurrentUser();
-  const isDemo = Boolean(currentUser?.isDemo);
-  const [courses, setCourses] = useState(isDemo ? INITIAL_INSTRUCTOR_COURSES : []);
+  const isDemo = false;
+  const [courses, setCourses] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -88,15 +35,12 @@ export function useCourses() {
     } catch (err) {
       console.warn('[CourseService] Backend error, fallback:', err.message);
       setError(err);
-      if (isDemo) {
-        setCourses(INITIAL_INSTRUCTOR_COURSES);
-        return INITIAL_INSTRUCTOR_COURSES;
-      }
+      setCourses([]);
       return [];
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   const fetchCategories = useCallback(async () => {
     setLoading(true);
@@ -127,12 +71,11 @@ export function useCourses() {
       return res?.data || res;
     } catch (err) {
       console.warn(`[CourseService] getCourseById(${courseId}) error:`, err.message);
-      if (isDemo) return INITIAL_COURSE_DATA;
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   const getPreviewLesson = useCallback(async (courseId, lessonId) => {
     try {
@@ -150,12 +93,11 @@ export function useCourses() {
       return await courseService.getCurriculum(courseId);
     } catch (err) {
       console.warn(`[CourseService] getCurriculum(${courseId}) error:`, err.message);
-      if (isDemo) return INITIAL_COURSE_DATA.modules;
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   const createCourse = useCallback(async (data) => {
     setLoading(true);
@@ -245,8 +187,7 @@ export function useCourses() {
  */
 export function useEnrollment() {
   const currentUser = tokenStorage.getCurrentUser();
-  const isDemo = Boolean(currentUser?.isDemo);
-  const [enrollments, setEnrollments] = useState(isDemo ? SAMPLE_STUDENT_ENROLLMENTS : []);
+  const [enrollments, setEnrollments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -263,15 +204,12 @@ export function useEnrollment() {
     } catch (err) {
       console.warn('[EnrollmentService] Error fetching enrollments:', err.message);
       setError(err);
-      if (isDemo) {
-        setEnrollments(SAMPLE_STUDENT_ENROLLMENTS);
-        return SAMPLE_STUDENT_ENROLLMENTS;
-      }
+      setEnrollments([]);
       return [];
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   // Tự động tải tiến độ ghi danh thật khi có token và tài khoản thật
   useEffect(() => {
@@ -281,36 +219,21 @@ export function useEnrollment() {
   }, [fetchMyEnrollments]);
 
   // 2. POST /api/v1/courses/{courseId}/enroll
-  const enrollCourse = useCallback(async (courseId, payload = {}) => {
+  const enrollCourse = useCallback(async (courseId) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await enrollmentService.enrollCourse(courseId, payload);
+      const res = await enrollmentService.enrollCourse(courseId);
       // Tải lại danh sách sau khi ghi danh thành công
       await fetchMyEnrollments();
       return res;
     } catch (err) {
       console.warn(`[EnrollmentService] enrollCourse(${courseId}) error:`, err.message);
-      if (isDemo) {
-        const newEnrollment = {
-          id: `enr-${Date.now()}`,
-          courseId,
-          title: 'Khóa học vừa ghi danh',
-          status: 'in_progress',
-          progress: 0,
-          hoursStudied: '0h',
-          nextLesson: '1.1 Giới thiệu tổng quan',
-          lastActive: 'Vừa xong',
-          badge: 'MỚI BẮT ĐẦU'
-        };
-        setEnrollments(prev => [newEnrollment, ...prev]);
-        return { success: true, enrollment: newEnrollment };
-      }
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [fetchMyEnrollments, isDemo]);
+  }, [fetchMyEnrollments]);
 
   // 3. GET /api/v1/courses/{courseId}/enrollment-status
   const getEnrollmentStatus = useCallback(async (courseId) => {
@@ -328,24 +251,21 @@ export function useEnrollment() {
       return await enrollmentService.getCourseProgress(courseId);
     } catch (err) {
       console.warn(`[EnrollmentService] getCourseProgress(${courseId}) error:`, err.message);
-      if (isDemo) {
-        return { courseId, progressPercent: 65, completedLessons: ['les-1-1', 'les-1-2'] };
-      }
       throw err;
     }
-  }, [isDemo]);
+  }, []);
 
-  // 5. POST /api/v1/lessons/{lessonId}/playback-session
-  const createPlaybackSession = useCallback(async (lessonId) => {
+  // 5. POST /api/v1/courses/lessons/{lessonId}/playback-session
+  const createPlaybackSession = useCallback(async (lessonId, payloadOrDeviceId) => {
     try {
-      return await enrollmentService.createPlaybackSession(lessonId);
+      return await enrollmentService.createPlaybackSession(lessonId, payloadOrDeviceId);
     } catch (err) {
       console.warn(`[EnrollmentService] createPlaybackSession(${lessonId}) error:`, err.message);
       return null;
     }
   }, []);
 
-  // 6. POST /api/v1/lessons/{lessonId}/heartbeat
+  // 6. POST /api/v1/courses/lessons/{lessonId}/heartbeat
   const sendPlaybackHeartbeat = useCallback(async (lessonId, payload) => {
     try {
       return await enrollmentService.sendPlaybackHeartbeat(lessonId, payload);
@@ -355,7 +275,7 @@ export function useEnrollment() {
     }
   }, []);
 
-  // 7. POST /api/v1/lessons/{lessonId}/complete
+  // 7. POST /api/v1/courses/lessons/{lessonId}/complete
   const completeLesson = useCallback(async (lessonId) => {
     try {
       return await enrollmentService.completeLesson(lessonId);
@@ -365,7 +285,7 @@ export function useEnrollment() {
     }
   }, []);
 
-  // 8. POST /api/v1/progress/sync
+  // 8. POST /api/v1/courses/progress/sync
   const syncProgress = useCallback(async (payload) => {
     try {
       return await enrollmentService.syncProgress(payload);
@@ -385,10 +305,20 @@ export function useEnrollment() {
     }
   }, []);
 
+  // 10. GET /api/v1/certificates/{certificateUuid}/download
+  const downloadCertificate = useCallback(async (certificateUuid) => {
+    try {
+      return await enrollmentService.downloadCertificate(certificateUuid);
+    } catch (err) {
+      console.warn(`[EnrollmentService] downloadCertificate(${certificateUuid}) error:`, err.message);
+      throw err;
+    }
+  }, []);
+
   const updateLessonProgress = useCallback(async (courseId, lessonId, payload) => {
     return sendPlaybackHeartbeat(lessonId, {
       currentPositionSeconds: payload?.watchedSeconds || payload?.currentPositionSeconds || 0,
-      watchedIncrementSeconds: payload?.watchedIncrementSeconds || 5
+      durationSeconds: payload?.durationSeconds || 0
     });
   }, [sendPlaybackHeartbeat]);
 
@@ -405,6 +335,8 @@ export function useEnrollment() {
     completeLesson,
     syncProgress,
     getCertificateByUuid,
+    downloadCertificate,
+    getCertificateDownloadUrl: enrollmentService.getCertificateDownloadUrl,
     updateLessonProgress,
     enrollmentService
   };
@@ -418,7 +350,6 @@ export function useEnrollment() {
  */
 export function useAssessment() {
   const currentUser = tokenStorage.getCurrentUser();
-  const isDemo = Boolean(currentUser?.isDemo);
   const [quiz, setQuiz] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -435,22 +366,11 @@ export function useAssessment() {
     } catch (err) {
       console.warn(`[AssessmentService] fetchQuiz(${quizId}) error:`, err.message);
       setError(err);
-      if (isDemo) {
-        const demoQuiz = {
-          id: quizId || 'quiz-1',
-          title: 'Bài Kiểm Tra Nền Tảng Domain-Driven Design & Microservices',
-          durationMinutes: 30,
-          passingScorePercent: 80,
-          questions: INITIAL_QUESTION_BANK
-        };
-        setQuiz(demoQuiz);
-        return demoQuiz;
-      }
       return null;
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   // 2. POST /api/v1/quizzes/{id}/start
   const startQuiz = useCallback(async (quizId) => {
@@ -461,20 +381,11 @@ export function useAssessment() {
       return res?.data || res;
     } catch (err) {
       console.warn(`[AssessmentService] startQuiz(${quizId}) error:`, err.message);
-      if (isDemo) {
-        return {
-          attemptId: `att-demo-${Date.now()}`,
-          quizId,
-          durationMinutes: 25,
-          totalQuestions: INITIAL_QUESTION_BANK.length,
-          questions: INITIAL_QUESTION_BANK
-        };
-      }
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   // 3. POST /api/v1/quizzes/attempts/{attemptId}/submit
   const submitQuiz = useCallback(async (attemptIdOrQuizId, answers, timeSpentSeconds) => {
@@ -497,25 +408,11 @@ export function useAssessment() {
       return res?.data || res;
     } catch (err) {
       console.warn(`[AssessmentService] submitQuiz(${attemptIdOrQuizId}) error:`, err.message);
-      if (isDemo) {
-        return {
-          attemptId: `att-${Date.now()}`,
-          score: 18,
-          totalScore: 18,
-          maxScore: 20,
-          scorePercent: 90,
-          passingScorePercent: 80,
-          passed: true,
-          correctCount: 18,
-          totalQuestions: 20,
-          certificateEligible: true
-        };
-      }
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   // 4. POST /api/v1/quizzes/attempts/{attemptId}/auto-submit
   const autoSubmitQuiz = useCallback(async (attemptId, answers) => {
@@ -580,23 +477,11 @@ export function useAssessment() {
       return data;
     } catch (err) {
       console.warn(`[AssessmentService] verifyCertificate(${certCode}) error:`, err.message);
-      if (isDemo && (certCode === 'LMS-CERT-2026-8821' || certCode?.includes('VALID'))) {
-        return {
-          valid: true,
-          certCode,
-          studentName: 'Lê Quốc Bảo',
-          courseName: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
-          issueDate: '15/10/2026',
-          issuer: 'BrainZone Academy & University Board',
-          signature: 'Ed25519-7f9a2e88b...d31e9c',
-          score: 92
-        };
-      }
       return { valid: false, certCode, error: err.response?.data?.message || 'Không tìm thấy chứng chỉ hoặc chữ ký mật mã không hợp lệ' };
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   return {
     quiz,
@@ -621,8 +506,7 @@ export function useAssessment() {
  */
 export function useCommunity() {
   const currentUser = tokenStorage.getCurrentUser();
-  const isDemo = Boolean(currentUser?.isDemo);
-  const [discussions, setDiscussions] = useState(isDemo ? INITIAL_QA_THREADS : []);
+  const [discussions, setDiscussions] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [reviewSummary, setReviewSummary] = useState(null);
   const [myReview, setMyReview] = useState(null);
@@ -643,15 +527,12 @@ export function useCommunity() {
     } catch (err) {
       console.warn(`[CommunityService] getLessonQaThreads(${lessonId}) error:`, err.message);
       setError(err);
-      if (isDemo) {
-        setDiscussions(INITIAL_QA_THREADS);
-        return INITIAL_QA_THREADS;
-      }
+      setDiscussions([]);
       return [];
     } finally {
       setLoading(false);
     }
-  }, [isDemo]);
+  }, []);
 
   const createDiscussion = useCallback(async (data) => {
     setLoading(true);

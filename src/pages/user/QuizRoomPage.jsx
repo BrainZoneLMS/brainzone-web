@@ -3,105 +3,28 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
 
-const QUESTIONS_DATA = {
-  1: {
-    title: 'Trong kiến trúc Microservices, ưu điểm nổi bật nhất của Database-per-Service pattern so với Shared Database là gì?',
-    code: `// Database-per-service isolation boundary\nDatasource paymentDS = createHikariDataSource("jdbc:postgresql://db-payment:5432/payment");\nDatasource orderDS = createHikariDataSource("jdbc:postgresql://db-order:5432/order");`,
-    options: [
-      { key: 'A', text: 'Bảo đảm tính đóng gói (encapsulation), loại bỏ phụ thuộc tầng dữ liệu và cho phép từng service scale độc lập.' },
-      { key: 'B', text: 'Tối ưu tốc độ truy vấn SQL do có thể trực tiếp JOIN dữ liệu giữa các bảng của các service khác nhau.' },
-      { key: 'C', text: 'Giảm thiểu chi phí hạ tầng máy chủ vì chỉ cần quản lý duy nhất một instance cơ sở dữ liệu vật lý.' },
-      { key: 'D', text: 'Tự động bảo đảm tính toàn vẹn tham chiếu ACID giữa tất cả các domain services.' }
-    ],
-    correct: 'A',
-    explanation: 'Database-per-Service bảo đảm tính tự chủ (loose coupling & high cohesion) của từng microservice, không bị phụ thuộc vào schema của service khác, giúp việc triển khai và mở rộng không bị nghẽn.'
-  },
-  2: {
-    title: 'Khi triển khai cơ chế chống nghẽn dịch vụ giữa các microservices, thư viện Resilience4j thường sử dụng mẫu thiết kế (Pattern) nào để ngắt dòng gọi khi tỷ lệ lỗi vượt ngưỡng?',
-    code: `// Resilience4j Circuit Breaker Config\nCircuitBreakerConfig config = CircuitBreakerConfig.custom()\n  .failureRateThreshold(50.0f)\n  .waitDurationInOpenState(Duration.ofSeconds(10))\n  .build();`,
-    options: [
-      { key: 'A', text: 'Saga Pattern' },
-      { key: 'B', text: 'Transactional Outbox' },
-      { key: 'C', text: 'Circuit Breaker' },
-      { key: 'D', text: 'CQRS (Command Query Responsibility Segregation)' }
-    ],
-    correct: 'C',
-    explanation: 'Circuit Breaker theo dõi tỷ lệ lỗi của các remote call; khi vượt ngưỡng nó sẽ chuyển sang trạng thái OPEN để chặn các request tiếp theo, tránh gây hiệu ứng sụp đổ dây chuyền (cascading failure).'
-  },
-  3: {
-    title: 'Trong mô hình Saga Pattern dạng Orchestration, khi một bước trung gian (Sub-transaction) của Inventory Service bị lỗi Out-of-Stock, Orchestrator sẽ thực hiện hành động nào sau đây để bảo đảm tính toàn vẹn dữ liệu?',
-    code: `// Orchestrator Compensation Dispatcher\nif (event.status == FAILED) {\n  sagaCoordinator.dispatchCompensation("PaymentService.Refund");\n}`,
-    options: [
-      { key: 'A', text: 'Thực hiện phát lệnh Two-Phase Commit (2PC) rollback lập tức trên toàn bộ các database liên quan.' },
-      { key: 'B', text: 'Gửi các Compensating Transaction ngược chiều tới các service đã thực hiện thành công trước đó (ví dụ: hoàn tiền tại Payment Service).' },
-      { key: 'C', text: 'Xóa sạch toàn bộ event log trên Kafka topic để hệ thống tự động quay lại trạng thái ban đầu.' },
-      { key: 'D', text: 'Bỏ qua bước lỗi và tiếp tục tiến hành xuất hóa đơn giao hàng cho người dùng.' }
-    ],
-    correct: 'B',
-    explanation: 'Trong kiến trúc phân tán microservices, do cơ sở dữ liệu bị phân tách, chúng ta không thể sử dụng giao dịch phân tán 2PC truyền thống vì gây nghẽn và giữ lock kéo dài. Orchestrator phải gửi các Compensating Transaction ngược chiều theo thứ tự đảo ngược để đưa hệ thống về trạng thái nhất quán cuối cùng (Eventual Consistency).'
-  },
-  4: {
-    title: 'Để giải quyết bài toán Dual-Write giữa Database Transaction và Message Broker (RabbitMQ/Kafka), mẫu thiết kế nào bảo đảm dữ liệu không bị thất thoát khi có sự cố mạng?',
-    code: `// Transactional Outbox Pattern\n@Transactional\npublic void completeOrder(Order order) {\n  orderRepository.save(order);\n  outboxRepository.save(new OutboxEvent("ORDER_COMPLETED", order));\n}`,
-    options: [
-      { key: 'A', text: 'Transactional Outbox Pattern kết hợp Debezium CDC hoặc Polling Publisher.' },
-      { key: 'B', text: 'Sử dụng HTTP REST synchronous call trực tiếp từ client.' },
-      { key: 'C', text: 'Tăng timeout kết nối TCP của RabbitMQ lên 60 giây.' },
-      { key: 'D', text: 'Shared Memory giữa hai tiến trình database và broker.' }
-    ],
-    correct: 'A',
-    explanation: 'Transactional Outbox ghi nhận sự kiện vào cùng một Local Database Transaction với entity nghiệp vụ, sau đó background worker hoặc CDC (Change Data Capture) sẽ đẩy tin nhắn lên Broker, bảo đảm tính At-Least-Once Delivery.'
-  },
-  9: {
-    title: 'Khi triển khai Distributed Caching bằng Redis 7 cho hệ thống có lưu lượng đọc cao (High-Read Traffic), giải pháp nào giúp phòng tránh hiện tượng Cache Stampede (Cache Avalanche)?',
-    code: `// Redis Distributed Mutex Lock Key\nString lockKey = "lock:course:" + courseId;\nboolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, "1", 5, TimeUnit.SECONDS);`,
-    options: [
-      { key: 'A', text: 'Xóa toàn bộ Redis key và query trực tiếp vào Database chính.' },
-      { key: 'B', text: 'Tăng kích thước RAM của Redis Cluster lên gấp đôi.' },
-      { key: 'C', text: 'Sử dụng Mutex Distributed Lock (Redlock) kết hợp TTL Jitter (random thêm thời gian hết hạn ngẫu nhiên).' },
-      { key: 'D', text: 'Chuyển toàn bộ dữ liệu Redis sang lưu trữ ở session cookie của client.' }
-    ],
-    correct: 'C',
-    explanation: 'TTL Jitter ngăn chặn việc hàng loạt key cùng hết hạn tại một thời điểm, và Mutex Lock (Redlock) bảo đảm chỉ một worker duy nhất được phép query database để làm mới cache khi key hết hạn, bảo vệ Database không bị quá tải.'
-  },
-  16: {
-    title: 'Trong giao tiếp bất đồng bộ qua RabbitMQ, cơ chế nào bảo đảm tin nhắn không bị mất khi Consumer bị crash đột ngột trong lúc đang xử lý payload?',
-    code: `// RabbitMQ Consumer Manual ACK\nchannel.basicConsume(QUEUE_NAME, false, (consumerTag, message) -> {\n  processBusiness(message);\n  channel.basicAck(message.getEnvelope().getDeliveryTag(), false);\n}, consumerTag -> {});`,
-    options: [
-      { key: 'A', text: 'Sử dụng Manual Acknowledgment (basicAck) sau khi xử lý nghiệp vụ thành công và cấu hình Durable Queue.' },
-      { key: 'B', text: 'Bật chế độ Auto-Ack để RabbitMQ tự động xóa tin nhắn ngay khi vừa gửi tới Consumer.' },
-      { key: 'C', text: 'Sử dụng giao thức UDP thay cho AMQP.' },
-      { key: 'D', text: 'Tắt Dead Letter Exchange (DLX) để tránh chuyển hướng tin nhắn.' }
-    ],
-    correct: 'A',
-    explanation: 'Manual Ack chỉ xác nhận với broker sau khi tác vụ hoàn tất trọn vẹn. Nếu consumer bị crash trước khi ack, tin nhắn sẽ tự động được re-queue hoặc chuyển vào DLQ theo chính sách xử lý lỗi.'
-  }
-};
-
 const TOTAL_QUESTIONS = 20;
 
 function getQuestionData(qNum) {
-  if (QUESTIONS_DATA[qNum]) {
-    return QUESTIONS_DATA[qNum];
-  }
   return {
-    title: `Câu hỏi ${qNum}: Trong hệ thống phân tán, cơ chế nào bảo đảm tính nhất quán và hiệu năng cho mô hình giao tiếp giữa các services?`,
-    code: `// Microservice Communication Context\n@CircuitBreaker(name = "backendService", fallbackMethod = "fallback")\npublic Response callService() { return remoteClient.fetch(); }`,
+    title: `Câu hỏi ${qNum}`,
+    code: null,
     options: [
-      { key: 'A', text: 'Triển khai Circuit Breaker và Retry Pattern với Exponential Backoff.' },
-      { key: 'B', text: 'Sử dụng kết nối đồng bộ không giới hạn timeout.' },
-      { key: 'C', text: 'Chia sẻ bộ nhớ chung (Shared Memory) giữa các containers.' },
-      { key: 'D', text: 'Bỏ qua kiểm tra lỗi để tối ưu hóa tốc độ truyền tải.' }
+      { key: 'A', text: 'Tùy chọn A' },
+      { key: 'B', text: 'Tùy chọn B' },
+      { key: 'C', text: 'Tùy chọn C' },
+      { key: 'D', text: 'Tùy chọn D' }
     ],
     correct: 'A',
-    explanation: 'Cơ chế Circuit Breaker và Retry có Backoff giúp hệ thống đối phó linh hoạt với các lỗi tạm thời (transient faults) của mạng và bảo vệ dịch vụ khỏi hiện tượng quá tải sụp đổ dây chuyền.'
+    explanation: 'Đáp án được đối soát trực tiếp bởi Backend Assessment Service.'
   };
 }
 
 export default function QuizRoomPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const quizId = searchParams.get('quizId') || '11111111-1111-1111-1111-111111111111';
+  const courseId = searchParams.get('courseId') || searchParams.get('id') || '';
+  const quizId = searchParams.get('quizId') || courseId || '11111111-1111-1111-1111-111111111111';
 
   const {
     fetchQuiz,
@@ -161,51 +84,59 @@ export default function QuizRoomPage() {
     let isMounted = true;
 
     // 1. Fetch Quiz Overview (API: GET /api/v1/quizzes/{id}/overview)
-    fetchQuiz(quizId).then((overview) => {
-      const data = overview?.data || overview;
-      if (isMounted && data && data.title) {
-        setQuizMeta((prev) => ({
-          ...prev,
-          title: data.title || prev.title,
-          passingScorePercent: data.passingScorePercent || prev.passingScorePercent,
-          durationMinutes: data.durationMinutes || prev.durationMinutes,
-          totalQuestions: data.totalQuestions || prev.totalQuestions,
-          maxRetakes: data.maxRetakes ?? prev.maxRetakes,
-          remainingRetakes: data.remainingRetakes ?? prev.remainingRetakes,
-          attemptsUsed: data.attemptsUsed ?? prev.attemptsUsed,
-          hasPassed: data.hasPassed ?? prev.hasPassed
-        }));
-      }
-    });
+    fetchQuiz(quizId)
+      .then((overview) => {
+        const data = overview?.data || overview;
+        if (isMounted && data && data.title) {
+          setQuizMeta((prev) => ({
+            ...prev,
+            title: data.title || prev.title,
+            passingScorePercent: data.passingScorePercent || prev.passingScorePercent,
+            durationMinutes: data.durationMinutes || prev.durationMinutes,
+            totalQuestions: data.totalQuestions || prev.totalQuestions,
+            maxRetakes: data.maxRetakes ?? prev.maxRetakes,
+            remainingRetakes: data.remainingRetakes ?? prev.remainingRetakes,
+            attemptsUsed: data.attemptsUsed ?? prev.attemptsUsed,
+            hasPassed: data.hasPassed ?? prev.hasPassed
+          }));
+        }
+      })
+      .catch((err) => {
+        console.warn(`[QuizRoom] fetchQuiz(${quizId}) notice:`, err.message);
+      });
 
     // 2. Start Exam Attempt (API: POST /api/v1/quizzes/{id}/start)
-    startQuiz(quizId).then((res) => {
-      const payload = res?.data || res;
-      const questionsList = payload?.questions || (Array.isArray(payload) ? payload : null);
-      if (isMounted && questionsList && questionsList.length > 0) {
-        setActiveAttemptId(payload.attemptId || payload.id);
-        if (payload.remainingSeconds) {
-          setTotalSecondsLeft(payload.remainingSeconds);
-        } else if (payload.durationMinutes) {
-          setTotalSecondsLeft(payload.durationMinutes * 60);
+    startQuiz(quizId)
+      .then((res) => {
+        const payload = res?.data || res;
+        const questionsList = payload?.questions || (Array.isArray(payload) ? payload : null);
+        if (isMounted && questionsList && questionsList.length > 0) {
+          setActiveAttemptId(payload.attemptId || payload.id);
+          if (payload.remainingSeconds) {
+            setTotalSecondsLeft(payload.remainingSeconds);
+          } else if (payload.durationMinutes) {
+            setTotalSecondsLeft(payload.durationMinutes * 60);
+          }
+          const mapped = questionsList.map((q, idx) => ({
+            id: q.questionId || q.id,
+            qNum: idx + 1,
+            title: q.questionText || q.title || q.content,
+            code: q.codeSnippet || q.code || null,
+            options: (q.answers || q.options || []).map((ans, aIdx) => ({
+              key: ['A', 'B', 'C', 'D', 'E'][aIdx] || String(aIdx + 1),
+              text: ans.answerText || ans.text || ans.content,
+              answerId: ans.answerId || ans.id
+            })),
+            points: q.points || 1.0,
+            correct: null,
+            explanation: null
+          }));
+          setServerQuestions(mapped);
         }
-        const mapped = questionsList.map((q, idx) => ({
-          id: q.questionId || q.id,
-          qNum: idx + 1,
-          title: q.questionText || q.title || q.content,
-          code: q.codeSnippet || q.code || null,
-          options: (q.answers || q.options || []).map((ans, aIdx) => ({
-            key: ['A', 'B', 'C', 'D', 'E'][aIdx] || String(aIdx + 1),
-            text: ans.answerText || ans.text || ans.content,
-            answerId: ans.answerId || ans.id
-          })),
-          points: q.points || 1.0,
-          correct: null,
-          explanation: null
-        }));
-        setServerQuestions(mapped);
-      }
-    });
+      })
+      .catch((err) => {
+        console.warn(`[QuizRoom] startQuiz(${quizId}) notice:`, err.message);
+      });
 
     return () => {
       isMounted = false;
@@ -342,7 +273,8 @@ export default function QuizRoomPage() {
           score: scoreVal,
           accuracy: accuracyVal,
           timeSpent: timeSpentFormatted,
-          passed: isPassedVal
+          passed: isPassedVal,
+          certificateUuid: res?.certificateUuid || res?.certificateId || null
         });
 
         // Store review details if available
@@ -462,7 +394,7 @@ export default function QuizRoomPage() {
         <div className="wrap min-h-20 py-3 flex items-center justify-between gap-5">
           <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
             <Link
-              to="/learn-player"
+              to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
               className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs"
               title="Thoát bài thi"
             >
@@ -875,7 +807,7 @@ export default function QuizRoomPage() {
                 Làm Lại Bài Thi
               </button>
               <Link
-                to="/certificate-verify?cert=LMS-CERT-2026-8821"
+                to={`/certificate-verify?cert=${encodeURIComponent(verdictStats.certificateUuid || 'LMS-CERT-2026-8821')}`}
                 className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-base">workspace_premium</span>
