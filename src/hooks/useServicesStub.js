@@ -387,8 +387,22 @@ export function useAssessment() {
     }
   }, []);
 
+  // 2.1 PUT /api/v1/quizzes/attempts/{attemptId}/answers (Lưu tạm đáp án thời gian thực)
+  const saveDraftAnswer = useCallback(async (attemptId, questionId, selectedAnswerIds) => {
+    try {
+      const formattedAnswers = Array.isArray(selectedAnswerIds) ? selectedAnswerIds : [selectedAnswerIds];
+      return await assessmentService.saveDraftAnswer(attemptId, {
+        questionId,
+        selectedAnswerIds: formattedAnswers
+      });
+    } catch (err) {
+      console.warn(`[AssessmentService] saveDraftAnswer(${attemptId}, ${questionId}) error:`, err.message);
+      return null;
+    }
+  }, []);
+
   // 3. POST /api/v1/quizzes/attempts/{attemptId}/submit
-  const submitQuiz = useCallback(async (attemptIdOrQuizId, answers, timeSpentSeconds) => {
+  const submitQuiz = useCallback(async (attemptIdOrQuizId, answers) => {
     setLoading(true);
     try {
       let formattedAnswers = [];
@@ -401,9 +415,8 @@ export function useAssessment() {
         }));
       }
 
-      const res = await assessmentService.submitQuizAttempt(attemptIdOrQuizId, {
-        answers: formattedAnswers,
-        timeSpentSeconds
+      const res = await assessmentService.submitQuiz(attemptIdOrQuizId, {
+        answers: formattedAnswers
       });
       return res?.data || res;
     } catch (err) {
@@ -489,6 +502,7 @@ export function useAssessment() {
     error,
     fetchQuiz,
     startQuiz,
+    saveDraftAnswer,
     submitQuiz,
     autoSubmitQuiz,
     fetchAttemptsHistory,

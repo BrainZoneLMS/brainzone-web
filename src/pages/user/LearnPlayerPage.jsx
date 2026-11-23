@@ -5,12 +5,18 @@ import { useAuth, useCourses, useCommunity } from '../../hooks';
 import communityService from '../../api/community-service';
 import courseService from '../../api/course-service';
 import enrollmentService, { getOrCreateDeviceId } from '../../api/enrollment-service';
+import assessmentService from '../../api/assessment-service';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import VideoPlayerEmbed from '../../components/common/VideoPlayerEmbed';
 import { getRoleRedirectPath, SYSTEM_ROLES } from '../../utils/roleRouting';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Mapping ID đề thi chuẩn hóa đã lưu trữ trong Assessment DB theo khóa học
+const KNOWN_COURSE_QUIZZES = {
+  'eee1af67-4db6-4f68-8571-e72da396fdf7': '1abecf1c-a51b-4644-9283-0806617f5353'
+};
 
 // Format seconds to mm:ss (hàm thuần túy nằm ngoài component để không bị tái tạo khi re-render)
 function formatTime(secs) {
@@ -35,6 +41,7 @@ export default function LearnPlayerPage() {
   const [courseDetail, setCourseDetail] = useState(null);
   const [curriculumModules, setCurriculumModules] = useState([]);
   const [curriculumLoading, setCurriculumLoading] = useState(false);
+  const [quizOverviewData, setQuizOverviewData] = useState(null);
   const [courseProgressPercent, setCourseProgressPercent] = useState(0);
   const [unlockedLessonIds, setUnlockedLessonIds] = useState(new Set());
   const [lessonProgressMap, setLessonProgressMap] = useState({});
@@ -122,6 +129,21 @@ export default function LearnPlayerPage() {
     });
     return list;
   }, [curriculumModules]);
+
+  // Danh sách toàn bộ bài thi trắc nghiệm của khóa học
+  const allQuizzes = useMemo(() => {
+    const list = [];
+    curriculumModules.forEach((m) => {
+      if (Array.isArray(m?.quizzes)) {
+        m.quizzes.forEach((q) => list.push(q));
+      }
+    });
+    return list;
+  }, [curriculumModules]);
+
+  const finalQuiz = useMemo(() => {
+    return allQuizzes.length > 0 ? allQuizzes[allQuizzes.length - 1] : null;
+  }, [allQuizzes]);
 
   // Chuyển sang bài học tiếp theo theo tiến độ thực tế
   const handleGoToNextLesson = useCallback(async () => {
@@ -430,6 +452,79 @@ export default function LearnPlayerPage() {
 
         const modulesList = Array.isArray(rawModules) ? rawModules : [];
         setCurriculumModules(modulesList);
+
+        // Phân giải bài thi trắc nghiệm của khóa học (Assessment Service)
+        let resolvedQuizId = null;
+        for (const m of modulesList) {
+          if (Array.isArray(m?.quizzes) && m.quizzes.length > 0) {
+            resolvedQuizId = m.quizzes[0].id || m.quizzes[0].quizId;
+            break;
+          }
+        }
+        if (!resolvedQuizId && searchParams.get('quizId')) {
+          resolvedQuizId = searchParams.get('quizId');
+        }
+        if (!resolvedQuizId) {
+          try {
+            resolvedQuizId = localStorage.getItem(`quiz_course_${courseId}`);
+            if (!resolvedQuizId) {
+              for (const m of modulesList) {
+                const chId = m.id || m.chapterId;
+                const cached = localStorage.getItem(`quiz_chapter_${chId}`);
+                if (cached) {
+                  resolvedQuizId = cached;
+                  break;
+                }
+              }
+            }
+          } catch (e) {}
+        }
+        if (!resolvedQuizId && KNOWN_COURSE_QUIZZES[courseId]) {
+          resolvedQuizId = KNOWN_COURSE_QUIZZES[courseId];
+        }
+
+        if (resolvedQuizId && isMounted) {
+          try {
+            // Gọi GET /api/v1/quizzes/{id}/overview (UC-STU-07) để lấy tiêu đề & thông số bài thi hiển thị trên UI
+            const ovRes = await assessmentService.getQuizOverview(resolvedQuizId);
+            const ovData = ovRes?.data || ovRes;
+            if (ovData && isMounted) {
+              setQuizOverviewData(ovData);
+
+              // Tự động đính kèm quiz vào chương nếu đề cương chưa có
+              setCurriculumModules((prev) => {
+                const hasQuizAlready = prev.some((mod) =>
+                  Array.isArray(mod.quizzes) && mod.quizzes.some((q) => (q.id || q.quizId) === ovData.quizId)
+                );
+                if (!hasQuizAlready && prev.length > 0) {
+                  return prev.map((mod, idx) => {
+                    if (idx === 0) {
+                      const existingQuizzes = Array.isArray(mod.quizzes) ? mod.quizzes : [];
+                      return {
+                        ...mod,
+                        quizzes: [
+                          ...existingQuizzes,
+                          {
+                            id: ovData.quizId,
+                            quizId: ovData.quizId,
+                            title: ovData.title,
+                            durationMinutes: ovData.durationMinutes,
+                            totalQuestions: ovData.totalQuestions,
+                            passingScorePercent: ovData.passingScorePercent
+                          }
+                        ]
+                      };
+                    }
+                    return mod;
+                  });
+                }
+                return prev;
+              });
+            }
+          } catch (quizErr) {
+            console.warn('[LearnPlayer] getQuizOverview notice:', quizErr?.message);
+          }
+        }
 
         // Chuẩn hóa và tự động chọn bài học ban đầu
         if (modulesList.length > 0) {
@@ -1482,6 +1577,29 @@ export default function LearnPlayerPage() {
                             </div>
                           );
                         })}
+
+                        {/* Quizzes theo chương mục (Assessment Service) */}
+                        {Array.isArray(mod.quizzes) && mod.quizzes.map((q, qIdx) => {
+                          const quizKey = q.id || q.quizId;
+                          return (
+                            <Link
+                              key={quizKey || qIdx}
+                              to={`/quiz-room?quizId=${quizKey}&courseId=${courseId}`}
+                              className="flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer transition-colors bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/90 text-[#0E1424] font-medium"
+                            >
+                              <span className="flex items-center gap-1.5 truncate">
+                                <span className="material-symbols-outlined text-sm shrink-0 text-amber-700">quiz</span>
+                                <span className="truncate">{q.title || `Bài kiểm tra trắc nghiệm`}</span>
+                                <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300 shrink-0">
+                                  QUIZ
+                                </span>
+                              </span>
+                              <span className="font-mono text-xs text-amber-900 shrink-0">
+                                {q.totalQuestions ? `${q.totalQuestions} câu` : ''} {q.durationMinutes ? `• ${q.durationMinutes}p` : ''}
+                              </span>
+                            </Link>
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -1498,19 +1616,35 @@ export default function LearnPlayerPage() {
               )}
 
               {/* Assessment Exam Link */}
-              <div className="rounded-2xl border border-dashed border-[#E5382E] bg-white p-5 text-center space-y-3 shadow-xs">
-                <div className="w-12 h-12 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto">
-                  <span className="material-symbols-outlined text-2xl">quiz</span>
+              {(finalQuiz || quizOverviewData) ? (
+                <div className="rounded-2xl border border-amber-300/80 bg-amber-50/40 p-5 text-center space-y-3 shadow-xs animate-pop-in">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto border border-amber-200">
+                    <span className="material-symbols-outlined text-2xl">quiz</span>
+                  </div>
+                  <div className="font-bold text-sm text-[#0E1424]">
+                    {quizOverviewData?.title || finalQuiz?.title || 'Bài Thi Trắc Nghiệm Khảo Thí'}
+                  </div>
+                  <p className="text-xs text-[#6E6E7A]">
+                    {(quizOverviewData?.totalQuestions ?? finalQuiz?.totalQuestions) ? `${quizOverviewData?.totalQuestions ?? finalQuiz?.totalQuestions} câu hỏi • ` : ''}
+                    {(quizOverviewData?.durationMinutes ?? finalQuiz?.durationMinutes) ? `${quizOverviewData?.durationMinutes ?? finalQuiz?.durationMinutes} phút • ` : ''}
+                    Đạt chuẩn ≥ {quizOverviewData?.passingScorePercent ?? 80}% để nhận Chứng chỉ số Ed25519 cấp bởi BrainZone LMS.
+                  </p>
+                  <Link
+                    to={`/quiz-room?quizId=${quizOverviewData?.quizId || finalQuiz?.id || finalQuiz?.quizId}&courseId=${courseId}`}
+                    className="tactile-btn inline-block px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-sm cursor-pointer"
+                  >
+                    Vào Phòng Thi Đánh Giá
+                  </Link>
                 </div>
-                <div className="font-bold text-sm text-[#0E1424]">Bài Thi Trắc Nghiệm Cuối Khóa</div>
-                <p className="text-xs text-[#6E6E7A]">Đạt 80% để nhận Chứng chỉ số Ed25519 cấp bởi BrainZone LMS.</p>
-                <Link
-                  to={`/quiz-room?courseId=${courseId}`}
-                  className="tactile-btn inline-block px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-sm cursor-pointer"
-                >
-                  Vào Phòng Thi Đánh Giá
-                </Link>
-              </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-[#ECECF1] bg-[#F8FAFC] p-5 text-center space-y-2">
+                  <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <span className="material-symbols-outlined text-xl">assignment_late</span>
+                  </div>
+                  <div className="font-bold text-xs text-[#0E1424]">Chưa có bài thi trắc nghiệm</div>
+                  <p className="text-[11px] text-[#6E6E7A]">Khóa học này hiện chưa có bài thi khảo thí nào được công bố.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

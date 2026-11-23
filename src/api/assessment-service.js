@@ -12,8 +12,10 @@ export const assessmentClient = createServiceClient(ASSESSMENT_SERVICE_BASE_URL,
 
 /**
  * =========================================================================
- * ASSESSMENT SERVICE API CLIENT
- * Điều hướng qua LMS API Gateway (Cổng 8080)
+ * ASSESSMENT SERVICE API CLIENT (DES-SRV-05)
+ * Cổng Backend: 8084 | Điều phối Ingress qua LMS API Gateway: 8080
+ * Quản lý bài kiểm tra trắc nghiệm (Quiz), Ngân hàng đề thi (Question Banks),
+ * chấm điểm thời gian thực, lưu vết lịch sử thi và phân tích phổ điểm.
  * =========================================================================
  */
 const assessmentService = {
@@ -79,6 +81,22 @@ const assessmentService = {
   },
 
   /**
+   * Học viên lưu tạm đáp án từng câu trong quá trình làm bài (Real-time Draft Saving)
+   * Controller: StudentQuizController.java -> PUT /api/v1/quizzes/attempts/{attemptId}/answers
+   * @param {string} attemptId UUID lượt làm bài
+   * @param {{ questionId: string, selectedAnswerIds: string[] }} data
+   * @returns {Promise<{
+   *   attemptId: string,
+   *   questionId: string,
+   *   selectedAnswerIds: string[],
+   *   savedAt: string
+   * }>}
+   */
+  saveDraftAnswer: (attemptId, data) => {
+    return assessmentClient.put(`/api/v1/quizzes/attempts/${attemptId}/answers`, data);
+  },
+
+  /**
    * Học viên nộp bài thi - Chấm điểm tức thì & Ghi Transactional Outbox
    * Controller: StudentQuizController.java -> POST /api/v1/quizzes/attempts/{attemptId}/submit
    * @param {string} attemptId UUID lượt làm bài
@@ -131,24 +149,25 @@ const assessmentService = {
    * @param {string} quizId UUID bài thi
    * @param {{ page?: number, size?: number, sort?: string }} [params]
    * @returns {Promise<{
-   *   quizId: string,
-   *   title: string,
-   *   maxRetakes: number,
-   *   totalAttempts: number,
-   *   bestScore: number,
-   *   hasPassed: boolean,
-   *   attempts: Array<{
-   *     attemptId: string,
-   *     attemptNumber: number,
-   *     totalScore: number,
-   *     maxScore: number,
-   *     scorePercent: number,
-   *     passed: boolean,
-   *     status: string,
-   *     startedAt: string,
-   *     submittedAt: string
-   *   }>,
-   *   pagination: { page: number, size: number, totalElements: number, totalPages: number }
+   *   data: {
+   *     quizId: string,
+   *     maxRetakes: number,
+   *     remainingRetakes: number,
+   *     bestScore: number,
+   *     hasPassed: boolean,
+   *     attempts: Array<{
+   *       attemptId: string,
+   *       attemptNumber: number,
+   *       totalScore: number,
+   *       maxScore: number,
+   *       scorePercent: number,
+   *       passed: boolean,
+   *       status: string,
+   *       startedAt: string,
+   *       submittedAt: string
+   *     }>
+   *   },
+   *   pagination: { page: number, size: number, totalElements: number, totalPages: number, last: boolean }
    * }>}
    */
   getQuizAttemptsHistory: (quizId, params = {}) => {
@@ -193,9 +212,17 @@ const assessmentService = {
   // ==========================================
 
   /**
-   * Tạo ngân hàng câu hỏi mới
+   * Tạo ngân hàng câu hỏi mới của giảng viên (UC-INS-05)
    * Controller: InstructorQuestionBankController.java -> POST /api/v1/instructor/question-banks
    * @param {{ name: string, description?: string }} data
+   * @returns {Promise<{
+   *   id: string,
+   *   instructorId: string,
+   *   name: string,
+   *   description: string,
+   *   createdAt: string,
+   *   totalQuestions?: number
+   * }>}
    */
   createQuestionBank: (data) => {
     return assessmentClient.post('/api/v1/instructor/question-banks', data);
@@ -205,15 +232,44 @@ const assessmentService = {
    * Lấy danh sách ngân hàng câu hỏi của giảng viên (phân trang & tìm kiếm)
    * Controller: InstructorQuestionBankController.java -> GET /api/v1/instructor/question-banks
    * @param {{ keyword?: string, page?: number, size?: number, sort?: string }} [params]
+   * @returns {Promise<{
+   *   data: Array<{
+   *     id: string,
+   *     instructorId: string,
+   *     name: string,
+   *     description: string,
+   *     createdAt: string,
+   *     totalQuestions: number
+   *   }>,
+   *   pagination: { page: number, size: number, totalElements: number, totalPages: number, last: boolean }
+   * }>}
    */
   getQuestionBanks: (params = {}) => {
     return assessmentClient.get('/api/v1/instructor/question-banks', { params });
   },
 
   /**
-   * Xem chi tiết ngân hàng câu hỏi kèm danh mục câu hỏi
+   * Xem chi tiết ngân hàng câu hỏi kèm danh mục câu hỏi (UC-INS-05)
    * Controller: InstructorQuestionBankController.java -> GET /api/v1/instructor/question-banks/{bankId}
    * @param {string} bankId UUID ngân hàng câu hỏi
+   * @returns {Promise<{
+   *   id: string,
+   *   instructorId: string,
+   *   name: string,
+   *   description: string,
+   *   createdAt: string,
+   *   totalQuestions: number,
+   *   questions: Array<{
+   *     id: string,
+   *     bankId: string,
+   *     questionText: string,
+   *     questionType: 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE',
+   *     defaultPoints: number,
+   *     explanation: string,
+   *     answers: Array<{ id: string, answerText: string, isCorrect: boolean, displayOrder: number }>,
+   *     createdAt: string
+   *   }>
+   * }>}
    */
   getQuestionBankDetail: (bankId) => {
     return assessmentClient.get(`/api/v1/instructor/question-banks/${bankId}`);
@@ -224,7 +280,7 @@ const assessmentService = {
   // ==========================================
 
   /**
-   * Tạo câu hỏi mới trong ngân hàng câu hỏi
+   * Tạo câu hỏi mới trong ngân hàng câu hỏi (UC-INS-05)
    * Controller: InstructorQuestionController.java -> POST /api/v1/instructor/questions
    * @param {{
    *   bankId: string,
@@ -234,9 +290,42 @@ const assessmentService = {
    *   explanation?: string,
    *   answers: Array<{ answerText: string, isCorrect: boolean, displayOrder?: number }>
    * }} data
+   * @returns {Promise<{
+   *   id: string,
+   *   bankId: string,
+   *   questionText: string,
+   *   questionType: string,
+   *   defaultPoints: number,
+   *   explanation: string,
+   *   answers: Array<{ id: string, answerText: string, isCorrect: boolean, displayOrder: number }>,
+   *   createdAt: string
+   * }>}
    */
-  createQuestion: (data) => {
-    return assessmentClient.post('/api/v1/instructor/questions', data);
+  createQuestion: async (data) => {
+    let payload = { ...data };
+    // Nếu chưa có bankId hợp lệ, tự động gọi API /question-banks để lấy mã ngân hàng hoặc tạo mới
+    if (!payload.bankId || payload.bankId === '11111111-1111-1111-1111-111111111111') {
+      try {
+        const banksRes = await assessmentService.getQuestionBanks().catch(() => null);
+        const pageData = banksRes?.data || banksRes;
+        const bankList = pageData?.data || pageData?.content || (Array.isArray(pageData) ? pageData : []);
+        if (bankList.length > 0 && bankList[0]?.id) {
+          payload.bankId = bankList[0].id;
+        } else {
+          const newBank = await assessmentService.createQuestionBank({
+            name: 'Ngân Hàng Đề Thi Chính',
+            description: 'Khởi tạo tự động bởi Studio'
+          });
+          const createdBank = newBank?.data || newBank;
+          if (createdBank?.id) {
+            payload.bankId = createdBank.id;
+          }
+        }
+      } catch (err) {
+        console.warn('[assessmentService.createQuestion] Auto bank resolution warning:', err.message);
+      }
+    }
+    return assessmentClient.post('/api/v1/instructor/questions', payload);
   },
 
   /**
@@ -264,12 +353,45 @@ const assessmentService = {
     return assessmentClient.delete(`/api/v1/instructor/questions/${questionId}`);
   },
 
+  /**
+   * Lấy danh sách câu hỏi (truy vấn chuẩn qua ngân hàng đề thi GET /api/v1/instructor/question-banks)
+   * Tránh hoàn toàn lỗi 405 Method Not Allowed do backend không mở GET /api/v1/instructor/questions
+   * @param {{ bankId?: string, keyword?: string }} [params]
+   */
+  getQuestions: async (params = {}) => {
+    try {
+      if (params.bankId) {
+        const detailRes = await assessmentService.getQuestionBankDetail(params.bankId);
+        const detail = detailRes?.data || detailRes;
+        return detail?.questions || [];
+      }
+      const banksRes = await assessmentService.getQuestionBanks(params).catch(() => null);
+      const pageData = banksRes?.data || banksRes;
+      const bankList = pageData?.data || pageData?.content || (Array.isArray(pageData) ? pageData : []);
+      if (!bankList.length) return [];
+
+      const allQuestions = [];
+      for (const bank of bankList) {
+        if (!bank?.id) continue;
+        const detailRes = await assessmentService.getQuestionBankDetail(bank.id).catch(() => null);
+        const detail = detailRes?.data || detailRes;
+        if (detail?.questions && Array.isArray(detail.questions)) {
+          allQuestions.push(...detail.questions);
+        }
+      }
+      return allQuestions;
+    } catch (err) {
+      console.warn('[assessmentService.getQuestions] fallback:', err.message);
+      return [];
+    }
+  },
+
   // ==========================================
   // 4. Instructor Quizzes (/api/v1/instructor/quizzes)
   // ==========================================
 
   /**
-   * Giảng viên tạo cấu hình đề thi cho chương mục
+   * Giảng viên tạo cấu hình đề thi cho chương mục (UC-INS-06)
    * Controller: InstructorQuizController.java -> POST /api/v1/instructor/quizzes
    * @param {{
    *   courseId: string,
@@ -281,9 +403,56 @@ const assessmentService = {
    *   maxRetakes?: number,
    *   questionAssignments?: Array<{ questionId: string, questionOrder?: number, points?: number }>
    * }} data
+   * @returns {Promise<{
+   *   id: string,
+   *   courseId: string,
+   *   chapterId: string,
+   *   title: string,
+   *   description: string,
+   *   durationMinutes: number,
+   *   passingScorePercent: number,
+   *   maxRetakes: number,
+   *   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED',
+   *   totalQuestions: number,
+   *   maxScore: number,
+   *   createdAt: string
+   * }>}
    */
   createQuiz: (data) => {
     return assessmentClient.post('/api/v1/instructor/quizzes', data);
+  },
+
+  /**
+   * Xem chi tiết cấu hình và danh sách câu hỏi gán trong bài quiz (UC-INS-06)
+   * Controller: InstructorQuizController.java -> GET /api/v1/instructor/quizzes/{id}
+   * @param {string} quizId UUID bài thi
+   * @returns {Promise<{
+   *   id: string,
+   *   courseId: string,
+   *   chapterId: string,
+   *   title: string,
+   *   description: string,
+   *   durationMinutes: number,
+   *   passingScorePercent: number,
+   *   maxRetakes: number,
+   *   status: string,
+   *   totalQuestions: number,
+   *   maxScore: number,
+   *   createdAt: string,
+   *   questions: Array<{
+   *     id: string,
+   *     questionId: string,
+   *     questionText: string,
+   *     questionType: string,
+   *     questionOrder: number,
+   *     points: number,
+   *     explanation: string,
+   *     answers: Array<{ id: string, answerText: string, isCorrect: boolean, displayOrder: number }>
+   *   }>
+   * }>}
+   */
+  getInstructorQuizDetail: (quizId) => {
+    return assessmentClient.get(`/api/v1/instructor/quizzes/${quizId}`);
   },
 
   /**
@@ -304,44 +473,37 @@ const assessmentService = {
   },
 
   /**
-   * Đóng băng đề thi & Phát hành cho học viên làm bài
+   * Đóng băng đề thi & Phát hành cho học viên làm bài (UC-INS-06)
    * Controller: InstructorQuizController.java -> POST /api/v1/instructor/quizzes/{id}/publish
    * @param {string} quizId UUID bài thi
+   * @returns {Promise<{
+   *   quizId: string,
+   *   title: string,
+   *   status: 'PUBLISHED',
+   *   totalQuestions: number,
+   *   maxScore: number,
+   *   publishedAt: string
+   * }>}
    */
   publishQuiz: (quizId) => {
     return assessmentClient.post(`/api/v1/instructor/quizzes/${quizId}/publish`);
   },
 
   /**
-   * Xem chi tiết cấu hình và danh sách câu hỏi gán trong bài quiz
-   * Controller: InstructorQuizController.java -> GET /api/v1/instructor/quizzes/{id}
-   * @param {string} quizId UUID bài thi
-   */
-  getInstructorQuizDetail: (quizId) => {
-    return assessmentClient.get(`/api/v1/instructor/quizzes/${quizId}`);
-  },
-
-  /**
-   * Xem báo cáo phổ điểm, tỷ lệ đạt và phân tích câu hỏi khó của bài quiz
+   * Xem báo cáo phổ điểm, tỷ lệ đạt và phân tích câu hỏi khó của bài quiz (UC-INS-10)
    * Controller: InstructorQuizController.java -> GET /api/v1/instructor/quizzes/{id}/analytics
    * @param {string} quizId UUID bài thi
    * @returns {Promise<{
    *   quizId: string,
    *   title: string,
    *   totalAttempts: number,
-   *   totalStudents: number,
-   *   passedStudents: number,
+   *   totalPassed: number,
    *   passRatePercent: number,
-   *   averageScore: number,
-   *   highestScore: number,
-   *   lowestScore: number,
+   *   averageScorePercent: number,
    *   scoreDistribution: Record<string, number>,
    *   hardestQuestions: Array<{
    *     questionId: string,
-   *     questionText: string,
-   *     totalAnswers: number,
-   *     wrongAnswersCount: number,
-   *     wrongRatePercent: number
+   *     incorrectRatePercent: number
    *   }>
    * }>}
    */
@@ -350,7 +512,7 @@ const assessmentService = {
   },
 
   // ==========================================
-  // 6. Certificates & Cryptographic Verification
+  // 5. Certificates & Cryptographic Verification
   // ==========================================
 
   /**
@@ -421,11 +583,9 @@ const assessmentService = {
    * Nộp bài thi (hỗ trợ cả quizId và attemptId để tương thích ngược)
    */
   submitQuizAttempt: (attemptIdOrQuizId, payload = {}) => {
-    // Nếu payload có dạng { answers: [...] }, gửi trực tiếp sang submitQuiz
     if (payload.answers && Array.isArray(payload.answers)) {
       return assessmentService.submitQuiz(attemptIdOrQuizId, payload);
     }
-    // Nếu answers là Record<number, string> từ UI cũ, chuyển đổi sang format chuẩn của backend
     const formattedAnswers = payload.answers
       ? Object.entries(payload.answers).map(([qId, val]) => ({
           questionId: qId,
@@ -447,15 +607,6 @@ const assessmentService = {
    */
   getAttemptResult: (attemptId) => {
     return assessmentService.getAttemptDetail(attemptId);
-  },
-
-  /**
-   * Lấy danh sách câu hỏi (tương thích giao diện studio)
-   */
-  getQuestions: (params = {}) => {
-    return assessmentClient.get('/api/v1/instructor/questions', { params }).catch(() => {
-      return assessmentClient.get('/api/v1/assessments/questions', { params });
-    });
   },
 
   /**

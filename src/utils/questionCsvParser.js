@@ -266,14 +266,29 @@ export function parseQuestionCsv(csvRaw) {
       }
     }
 
+    const backendQuestionType =
+      normalizedType === 'boolean'
+        ? 'TRUE_FALSE'
+        : normalizedType === 'multiple'
+        ? 'MULTIPLE_CHOICE'
+        : 'SINGLE_CHOICE';
+
     const questionItem = {
       id: `QB-CSV-${Date.now().toString(36).slice(-4)}-${i}`,
       module: moduleVal,
       type: normalizedType,
       difficulty: normalizedDiff,
       points: pointsVal,
+      defaultPoints: pointsVal,
       content: contentVal,
+      questionText: contentVal,
+      questionType: backendQuestionType,
       options,
+      answers: options.map((opt, oIdx) => ({
+        answerText: opt.text,
+        isCorrect: opt.isCorrect,
+        displayOrder: oIdx + 1
+      })),
       explanation: explanationVal,
       rowNumber,
       isValid: errors.length === 0,

@@ -34,6 +34,7 @@ import NewCourseModal from '../../components/instructor/modals/NewCourseModal';
 import AddModuleModal from '../../components/instructor/modals/AddModuleModal';
 import AddLessonModal from '../../components/instructor/modals/AddLessonModal';
 import QuestionModal from '../../components/instructor/modals/QuestionModal';
+import CreateQuestionBankModal from '../../components/instructor/modals/CreateQuestionBankModal';
 import AssignQuestionsModal from '../../components/instructor/modals/AssignQuestionsModal';
 import QuizScoreModal from '../../components/instructor/modals/QuizScoreModal';
 import AnnouncementModal from '../../components/instructor/modals/AnnouncementModal';
@@ -239,18 +240,25 @@ export default function InstructorStudioPage() {
     freePreview: false
   });
 
-  // Question Modal State
+  // Question Banks & Question Modal State (chuẩn luồng /question-banks & /questions)
+  const [questionBanks, setQuestionBanks] = useState([]);
+  const [activeBankId, setActiveBankId] = useState('');
+  const [isCreateBankModalOpen, setIsCreateBankModalOpen] = useState(false);
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
   const [isCsvUploadModalOpen, setIsCsvUploadModalOpen] = useState(false);
   const [editingQuestionId, setEditingQuestionId] = useState(null);
   const [questionForm, setQuestionForm] = useState({
+    bankId: '',
     module: 'Module 1',
     type: 'single',
     difficulty: 'medium',
+    defaultPoints: 1.0,
     content: '',
     explanation: '',
     options: [
       { text: '', isCorrect: true },
+      { text: '', isCorrect: false },
+      { text: '', isCorrect: false },
       { text: '', isCorrect: false }
     ]
   });
@@ -314,6 +322,20 @@ export default function InstructorStudioPage() {
     return courseData.modules[0]?.lessons[0] || null;
   }, [courseData, activeMediaLessonId]);
 
+  // Tự động đồng bộ activeMediaLessonId khi danh sách bài học có sẵn hoặc khi ID hiện tại không tồn tại
+  useEffect(() => {
+    if (!courseData.modules || courseData.modules.length === 0) return;
+    const exists = courseData.modules.some((m) =>
+      (m.lessons || []).some((l) => (l.lessonId || l.id) === activeMediaLessonId)
+    );
+    if (!exists) {
+      const firstLesson = courseData.modules[0]?.lessons?.[0];
+      if (firstLesson) {
+        setActiveMediaLessonId(firstLesson.lessonId || firstLesson.id);
+      }
+    }
+  }, [courseData.modules, activeMediaLessonId]);
+
   useEffect(() => {
     if (activeLesson) {
       setReadingContentDraft(activeLesson.content || '');
@@ -355,7 +377,15 @@ export default function InstructorStudioPage() {
                 ...m,
                 lessons: (m.lessons || []).map((l) =>
                   (l.lessonId || l.id) === targetLessonId
-                    ? { ...l, attachments: mapped }
+                    ? {
+                        ...l,
+                        attachments: [
+                          ...mapped,
+                          ...(l.attachments || []).filter(
+                            (att) => att.isNewInDraft && !mapped.some((m) => (m.attachmentId || m.id) === (att.attachmentId || att.id))
+                          )
+                        ]
+                      }
                     : l
                 )
               }))
@@ -542,6 +572,29 @@ export default function InstructorStudioPage() {
             setCourseData((prev) => ({ ...prev, title: data?.title || prev.title, modules: [] }));
           }
         }
+
+        // Đồng bộ trạng thái thực tế mới nhất từ CSDL máy chủ vào danh sách khóa học
+        if (data?.status) {
+          const fetchedStatus = String(data.status).toLowerCase();
+          setInstructorCourses((prev) =>
+            prev.map((c) => {
+              if (c.id === currentSelectedCourseId) {
+                const isPublished = fetchedStatus === 'published';
+                const isPending = fetchedStatus === 'pending_review' || fetchedStatus === 'review';
+                return {
+                  ...c,
+                  status: fetchedStatus,
+                  statusLabel: isPublished ? 'ĐANG CHẠY' : (isPending ? 'ĐANG DUYỆT' : 'BẢN NHÁP'),
+                  statusBadgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700',
+                  badgeClass: isPublished ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200',
+                  statusText: isPublished ? 'ĐÃ XUẤT BẢN' : (isPending ? 'CHỜ DUYỆT' : 'BẢN NHÁP (Draft)'),
+                  version: data.version !== undefined ? data.version : c.version
+                };
+              }
+              return c;
+            })
+          );
+        }
       } catch (err) {
         console.warn('[InstructorStudio] getInstructorCourseById fallback:', err.message);
       }
@@ -617,23 +670,57 @@ export default function InstructorStudioPage() {
     }
   }, [activeTab, currentSelectedCourseId]);
 
-  // 5. Đồng bộ Ngân hàng câu hỏi từ Assessment Service (mục 5.1 GET /api/v1/instructor/question-banks)
+  // 5. Đồng bộ Ngân hàng câu hỏi từ Assessment Service (GET /api/v1/instructor/question-banks)
   useEffect(() => {
-    if (activeTab === 'quizBank') {
+    if (activeTab === 'quizbank' || activeTab === 'quizBank') {
       assessmentService.getQuestionBanks()
-        .then((res) => {
-          const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
-          if (Array.isArray(list)) {
-            if (list.length > 0 && Array.isArray(list[0]?.questions)) {
-              setQuestionBank(list[0].questions);
-            } else {
+        .then(async (res) => {
+          const pageData = res?.data || res;
+          const list = pageData?.data || pageData?.content || (Array.isArray(pageData) ? pageData : []);
+          if (list.length > 0) {
+            setQuestionBanks(list);
+            const currentId = activeBankId && list.some((b) => b.id === activeBankId)
+              ? activeBankId
+              : list[0].id;
+            setActiveBankId(currentId);
+
+            // Tải chi tiết ngân hàng câu hỏi để lấy danh sách questions
+            const detailRes = await assessmentService.getQuestionBankDetail(currentId).catch(() => null);
+            const detail = detailRes?.data || detailRes;
+            const rawQuestions = detail?.questions || [];
+            const mapped = rawQuestions.map((q) => ({
+              id: q.id,
+              bankId: q.bankId || currentId,
+              module: 'Module 1',
+              type: q.questionType === 'MULTIPLE_CHOICE' ? 'multiple' : (q.questionType === 'TRUE_FALSE' ? 'boolean' : 'single'),
+              difficulty: 'medium',
+              defaultPoints: q.defaultPoints ?? 1.0,
+              content: q.questionText,
+              explanation: q.explanation || '',
+              options: (q.answers || []).map((a) => ({
+                id: a.id,
+                text: a.answerText,
+                isCorrect: Boolean(a.isCorrect)
+              }))
+            }));
+            setQuestionBank(mapped);
+          } else {
+            // Khởi tạo ngân hàng mặc định nếu chưa có
+            const newBankRes = await assessmentService.createQuestionBank({
+              name: 'Ngân Hàng Đề Thi Chính',
+              description: 'Ngân hàng lưu trữ câu hỏi khảo thí của giảng viên'
+            }).catch(() => null);
+            const created = newBankRes?.data || newBankRes;
+            if (created?.id) {
+              setQuestionBanks([created]);
+              setActiveBankId(created.id);
               setQuestionBank([]);
             }
           }
         })
         .catch((err) => console.warn('[InstructorStudio] getQuestionBanks fallback:', err.message));
     }
-  }, [activeTab]);
+  }, [activeTab, activeBankId]);
 
   // =========================================================================
   // ACTIONS & HANDLERS
@@ -696,7 +783,8 @@ export default function InstructorStudioPage() {
           return l.videoUrl ? 'READY' : 'PENDING_UPLOAD';
         })(),
         readingContent: l.content || l.readingContent || '',
-        readingEstimatedMinutes: l.readingEstimatedMinutes || 15
+        readingEstimatedMinutes: l.readingEstimatedMinutes || 15,
+        attachments: l.attachments || []
       }))
     }));
 
@@ -1366,7 +1454,6 @@ export default function InstructorStudioPage() {
       file = fileOrData;
       fileName = file.name;
       fileSizeBytes = file.size;
-      fileType = file.type || 'application/octet-stream';
       localBlobUrl = URL.createObjectURL(file);
     } else if (fileOrData && typeof fileOrData === 'object' && fileOrData.url) {
       isExternalUrl = true;
@@ -1382,15 +1469,34 @@ export default function InstructorStudioPage() {
 
     if (!fileName) return;
 
+    // Chuẩn hóa phần mở rộng và MIME type hợp lệ với backend MinioStorageService
     const ext = (fileName.split('.').pop() || 'pdf').toLowerCase();
+    const mimeMap = {
+      pdf: 'application/pdf',
+      zip: 'application/zip',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      doc: 'application/msword',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+    };
+    fileType = mimeMap[ext] || (file?.type && file.type !== 'application/octet-stream' ? file.type : 'application/pdf');
+
     const formattedSize = fileSizeBytes > 1024 * 1024
       ? `${(fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`
       : `${Math.max(1, Math.round(fileSizeBytes / 1024))} KB`;
 
-    const targetLessonId = activeLesson?.lessonId || activeLesson?.id || activeMediaLessonId;
+    const targetLesson = activeLesson || courseData.modules[0]?.lessons[0];
+    const targetLessonId = targetLesson?.lessonId || targetLesson?.id || activeMediaLessonId;
     if (!targetLessonId) {
       addToast('Lỗi Bài học', 'Vui lòng chọn bài học cần đính kèm tài liệu.', 'error');
       return;
+    }
+
+    // Nếu khóa học đã PUBLISHED nhưng giao diện đang ở chế độ xem trực tiếp (Live), tự động chuyển sang Bản nháp (Shadow Draft)
+    if (currentCourseStatus === 'published' && currentVersionMode === 'live') {
+      setCurrentVersionMode('draft');
+      addToast('Chuyển sang Bản nháp', 'Đã chuyển sang Bản nháp (Shadow Draft) để đính kèm tài liệu.', 'info');
     }
 
     setIsUploadingAttachment(true);
@@ -1400,9 +1506,11 @@ export default function InstructorStudioPage() {
     }, 150);
 
     let uploadedAtt = null;
+    let isPublishedMode = (currentCourseStatus === 'published');
 
-    // Thực thi quy trình API Attachment chuẩn (API 24 -> Upload MinIO -> API 25)
-    if (!isExternalUrl && isValidBackendId(targetLessonId)) {
+    // Thực thi quy trình API Attachment:
+    // Nếu khóa học đang ở trạng thái DRAFT trực tiếp trong DB (chưa PUBLISHED) và lessonId đã có UUID trong CSDL:
+    if (!isExternalUrl && isValidBackendId(targetLessonId) && !isPublishedMode) {
       try {
         // API 24: POST /api/v1/instructor/lessons/{id}/attachments/upload-url (Lấy Pre-signed URL)
         const urlRes = await courseService.getAttachmentUploadUrl(targetLessonId, {
@@ -1416,27 +1524,31 @@ export default function InstructorStudioPage() {
 
         // Upload trực tiếp file nhị phân (PUT) lên Pre-signed URL
         let uploadTarget = uploadData?.uploadUrl;
-        if (uploadTarget && uploadTarget.includes('minio:9000')) {
+        if (uploadTarget && uploadTarget.includes('://minio:9000') && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
           uploadTarget = uploadTarget.replace('http://minio:9000', 'http://localhost:9000');
         }
 
         if (uploadTarget && file) {
-          const putRes = await fetch(uploadTarget, {
-            method: 'PUT',
-            body: file,
-            headers: {
-              'Content-Type': fileType
+          try {
+            const putRes = await fetch(uploadTarget, {
+              method: 'PUT',
+              body: file,
+              headers: {
+                'Content-Type': fileType
+              }
+            });
+            if (!putRes.ok) {
+              console.warn('[uploadAttachment] Direct PUT returned:', putRes.status);
             }
-          });
-          if (!putRes.ok) {
-            console.warn('[uploadAttachment] Direct PUT returned:', putRes.status);
+          } catch (putErr) {
+            console.warn('[uploadAttachment] Direct PUT network error:', putErr.message);
           }
         }
 
         setAttachmentUploadProgress(85);
 
         // API 25: POST /api/v1/instructor/lessons/{id}/attachments (Lưu bản ghi tài liệu đính kèm sau tải lên)
-        const storagePath = uploadData?.storageKey || uploadData?.storagePath || `attachments/${targetLessonId}/${fileName}`;
+        const storagePath = uploadData?.storagePath || uploadData?.storageKey || `attachments/${targetLessonId}/${fileName}`;
         const res = await courseService.createAttachment(targetLessonId, {
           fileName,
           fileType,
@@ -1445,9 +1557,13 @@ export default function InstructorStudioPage() {
         });
         uploadedAtt = res?.data || res;
       } catch (err) {
-        console.warn('[handleAddAttachment] attachment API notice:', err?.message);
-        if (currentCourseStatus !== 'published') {
-          addToast('Lỗi lưu tài liệu', err?.response?.data?.message || err.message, 'error');
+        console.warn('[handleAddAttachment] attachment API error:', err);
+        const errMsg = err?.response?.data?.message || err?.message || 'Lỗi lưu tài liệu đính kèm.';
+        // Nếu backend phản hồi khóa học đã PUBLISHED (do khóa học đã xuất bản), kích hoạt lưu vào Shadow Draft thay vì báo lỗi
+        if (errMsg.includes('PUBLISHED') || err?.response?.data?.errorCode === 'COURSE_ALREADY_PUBLISHED_USE_DRAFT') {
+          isPublishedMode = true;
+        } else {
+          addToast('Lỗi lưu tài liệu', errMsg, 'error');
           clearInterval(progressInterval);
           setIsUploadingAttachment(false);
           setAttachmentUploadProgress(0);
@@ -1494,27 +1610,31 @@ export default function InstructorStudioPage() {
 
     setCourseData((prev) => ({ ...prev, modules: updatedModules }));
 
-    if (currentCourseStatus === 'published') {
+    if (isPublishedMode || currentCourseStatus === 'published' || currentVersionMode === 'draft') {
+      setCurrentVersionMode('draft');
       await syncPublishedShadowDraft(updatedModules);
-      addToast('Tải tài liệu đính kèm', `Đã lưu tài liệu "${newAtt.name}" vào bản nháp cập nhật (Shadow Draft).`, 'success');
+      addToast('Đã lưu vào Bản nháp', `Đã lưu tài liệu "${newAtt.name}" vào bản nháp cập nhật (Shadow Draft).`, 'success');
     } else {
       addToast('Tải tài liệu thành công', `Đã tải lên và lưu tài liệu "${newAtt.name}" vào bài giảng thành công!`, 'success');
     }
-  }, [activeLesson, activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, addToast]);
+  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, addToast]);
 
   const handleDeleteAttachment = useCallback(async (attId, attName = '') => {
     if (!attId) return;
 
-    const targetLessonId = activeLesson?.lessonId || activeLesson?.id || activeMediaLessonId;
+    const targetLesson = activeLesson || courseData.modules[0]?.lessons[0];
+    const targetLessonId = targetLesson?.lessonId || targetLesson?.id || activeMediaLessonId;
+    const isPublishedMode = (currentCourseStatus === 'published');
 
-    // API 26: DELETE /api/v1/instructor/attachments/{id} (Xóa tài liệu đính kèm)
-    if (isValidBackendId(attId)) {
+    // Chỉ gọi API DELETE trực tiếp nếu khóa học không ở chế độ Published
+    if (isValidBackendId(attId) && !isPublishedMode) {
       try {
         await courseService.deleteAttachment(attId);
       } catch (err) {
         console.warn('[handleDeleteAttachment] deleteAttachment error:', err);
-        if (currentCourseStatus !== 'published') {
-          addToast('Lỗi xóa tài liệu', err?.response?.data?.message || err.message, 'error');
+        const errMsg = err?.response?.data?.message || err.message;
+        if (!errMsg.includes('PUBLISHED') && err?.response?.data?.errorCode !== 'COURSE_ALREADY_PUBLISHED_USE_DRAFT') {
+          addToast('Lỗi xóa tài liệu', errMsg, 'error');
           return;
         }
       }
@@ -1537,13 +1657,13 @@ export default function InstructorStudioPage() {
 
     setCourseData((prev) => ({ ...prev, modules: updatedModules }));
 
-    if (currentCourseStatus === 'published') {
+    if (isPublishedMode || currentCourseStatus === 'published' || currentVersionMode === 'draft') {
       await syncPublishedShadowDraft(updatedModules);
       addToast('Xóa tài liệu', `Đã xóa tài liệu "${attName || 'đính kèm'}" khỏi bản nháp cập nhật.`, 'info');
     } else {
       addToast('Xóa tài liệu', `Đã xóa tài liệu "${attName || 'đính kèm'}" khỏi cơ sở dữ liệu thành công.`, 'info');
     }
-  }, [activeLesson, activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, addToast]);
+  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, addToast]);
 
   // Question Bank
   const filteredQuestionBank = useMemo(() => {
@@ -1560,12 +1680,58 @@ export default function InstructorStudioPage() {
     });
   }, [questionBank, qBankModuleFilter, qBankDiffFilter, qBankSearch]);
 
+  const handleSelectBank = useCallback(async (bankId) => {
+    setActiveBankId(bankId);
+    try {
+      const detailRes = await assessmentService.getQuestionBankDetail(bankId);
+      const detail = detailRes?.data || detailRes;
+      const rawQuestions = detail?.questions || [];
+      const mapped = rawQuestions.map((q) => ({
+        id: q.id,
+        bankId: q.bankId || bankId,
+        module: 'Module 1',
+        type: q.questionType === 'MULTIPLE_CHOICE' ? 'multiple' : (q.questionType === 'TRUE_FALSE' ? 'boolean' : 'single'),
+        difficulty: 'medium',
+        defaultPoints: q.defaultPoints ?? 1.0,
+        content: q.questionText,
+        explanation: q.explanation || '',
+        options: (q.answers || []).map((a) => ({
+          id: a.id,
+          text: a.answerText,
+          isCorrect: Boolean(a.isCorrect)
+        }))
+      }));
+      setQuestionBank(mapped);
+    } catch (err) {
+      console.warn('[InstructorStudio] handleSelectBank fallback:', err.message);
+    }
+  }, []);
+
+  const handleCreateQuestionBank = useCallback(async (name, description = '') => {
+    try {
+      const res = await assessmentService.createQuestionBank({ name, description });
+      const created = res?.data || res;
+      if (created?.id) {
+        setQuestionBanks((prev) => [created, ...prev]);
+        setActiveBankId(created.id);
+        setQuestionBank([]);
+        addToast('Tạo ngân hàng đề thi', `Đã tạo thành công ngân hàng "${created.name}"`, 'success');
+        return true;
+      }
+    } catch (err) {
+      addToast('Lỗi tạo ngân hàng', err.response?.data?.message || err.message, 'error');
+    }
+    return false;
+  }, [addToast]);
+
   const handleOpenAddQuestion = useCallback(() => {
     setEditingQuestionId(null);
     setQuestionForm({
+      bankId: activeBankId || (questionBanks[0]?.id || ''),
       module: 'Module 1',
       type: 'single',
       difficulty: 'medium',
+      defaultPoints: 1.0,
       content: '',
       explanation: '',
       options: [
@@ -1576,37 +1742,89 @@ export default function InstructorStudioPage() {
       ]
     });
     setIsQuestionModalOpen(true);
-  }, []);
+  }, [activeBankId, questionBanks]);
 
   const handleOpenEditQuestion = useCallback((q) => {
     setEditingQuestionId(q.id);
     setQuestionForm({
-      module: q.module,
-      type: q.type,
-      difficulty: q.difficulty,
+      bankId: q.bankId || activeBankId || (questionBanks[0]?.id || ''),
+      module: q.module || 'Module 1',
+      type: q.type || 'single',
+      difficulty: q.difficulty || 'medium',
+      defaultPoints: q.defaultPoints ?? 1.0,
       content: q.content,
       explanation: q.explanation || '',
-      options: q.options.map((opt) => ({ ...opt }))
+      options: q.options ? q.options.map((opt) => ({ ...opt })) : [
+        { text: '', isCorrect: true },
+        { text: '', isCorrect: false }
+      ]
     });
     setIsQuestionModalOpen(true);
-  }, []);
+  }, [activeBankId, questionBanks]);
 
   const handleSaveQuestion = useCallback(async (e) => {
     e.preventDefault();
-    if (!questionForm.content.trim()) return;
+    if (!questionForm.content.trim()) {
+      addToast('Thiếu thông tin', 'Nội dung câu hỏi (questionText) không được để trống.', 'warning');
+      return;
+    }
+
+    if (!questionForm.options || questionForm.options.length < 2) {
+      addToast('Thiếu thông tin', 'Câu hỏi phải có tối thiểu 2 phương án trả lời.', 'warning');
+      return;
+    }
+
+    const hasEmptyOption = questionForm.options.some((opt) => !opt.text.trim());
+    if (hasEmptyOption) {
+      addToast('Thiếu thông tin', 'Nội dung các phương án trả lời không được để trống.', 'warning');
+      return;
+    }
+
+    const correctCount = questionForm.options.filter((opt) => Boolean(opt.isCorrect)).length;
 
     const questionType = questionForm.type === 'multiple'
       ? 'MULTIPLE_CHOICE'
-      : (questionForm.type === 'true_false' ? 'TRUE_FALSE' : 'SINGLE_CHOICE');
+      : (questionForm.type === 'boolean' || questionForm.type === 'true_false' ? 'TRUE_FALSE' : 'SINGLE_CHOICE');
+
+    if (questionType === 'SINGLE_CHOICE' || questionType === 'TRUE_FALSE') {
+      if (correctCount !== 1) {
+        addToast('Phương án không hợp lệ', 'Câu hỏi một đáp án / Đúng-Sai phải có chính xác 01 đáp án đúng.', 'warning');
+        return;
+      }
+    } else if (questionType === 'MULTIPLE_CHOICE') {
+      if (correctCount < 1 || correctCount === questionForm.options.length) {
+        addToast('Phương án không hợp lệ', 'Câu hỏi nhiều đáp án phải có ít nhất 01 đáp án đúng và 01 đáp án sai.', 'warning');
+        return;
+      }
+    }
+
+    // Đảm bảo có bankId hợp lệ theo đúng luồng: gọi api /question-banks để tạo bảng -> lấy mã bankId tạo câu hỏi
+    let targetBankId = questionForm.bankId || activeBankId || (questionBanks[0]?.id || null);
+    if (!targetBankId || !isValidBackendId(targetBankId)) {
+      try {
+        const newBankRes = await assessmentService.createQuestionBank({
+          name: 'Ngân Hàng Đề Thi Chính',
+          description: 'Ngân hàng lưu trữ câu hỏi khảo thí của giảng viên'
+        });
+        const createdBank = newBankRes?.data || newBankRes;
+        if (createdBank?.id) {
+          targetBankId = createdBank.id;
+          setQuestionBanks((prev) => [createdBank, ...prev]);
+          setActiveBankId(createdBank.id);
+        }
+      } catch (bankErr) {
+        console.warn('[handleSaveQuestion] Auto create bank failed:', bankErr.message);
+      }
+    }
 
     const backendPayload = {
-      bankId: '11111111-1111-1111-1111-111111111111',
-      questionText: questionForm.content,
+      bankId: targetBankId,
+      questionText: questionForm.content.trim(),
       questionType: questionType,
-      defaultPoints: 1.0,
-      explanation: questionForm.explanation,
+      defaultPoints: Number(questionForm.defaultPoints) >= 0.25 ? Number(questionForm.defaultPoints) : 1.0,
+      explanation: questionForm.explanation?.trim() || '',
       answers: questionForm.options.map((opt, idx) => ({
-        answerText: opt.text,
+        answerText: opt.text.trim(),
         isCorrect: Boolean(opt.isCorrect),
         displayOrder: idx + 1
       }))
@@ -1615,13 +1833,26 @@ export default function InstructorStudioPage() {
     if (editingQuestionId) {
       try {
         if (isValidBackendId(editingQuestionId)) {
-          await assessmentService.updateQuestion(editingQuestionId, backendPayload);
+          await assessmentService.updateQuestion(editingQuestionId, {
+            questionText: backendPayload.questionText,
+            questionType: backendPayload.questionType,
+            defaultPoints: backendPayload.defaultPoints,
+            explanation: backendPayload.explanation,
+            answers: backendPayload.answers
+          });
         }
       } catch (err) {
         console.warn('[assessmentService.updateQuestion] fallback local:', err.message);
       }
       setQuestionBank((prev) =>
-        prev.map((q) => (q.id === editingQuestionId ? { ...questionForm, id: q.id } : q))
+        prev.map((q) => (q.id === editingQuestionId ? {
+          ...questionForm,
+          id: q.id,
+          bankId: targetBankId,
+          content: backendPayload.questionText,
+          defaultPoints: backendPayload.defaultPoints,
+          options: backendPayload.answers.map((a) => ({ text: a.answerText, isCorrect: a.isCorrect }))
+        } : q))
       );
       addToast('Cập nhật câu hỏi', `Đã lưu câu hỏi #${editingQuestionId}`, 'success');
     } else {
@@ -1635,11 +1866,22 @@ export default function InstructorStudioPage() {
       } catch (err) {
         console.warn('[assessmentService.createQuestion] fallback local:', err.message);
       }
-      setQuestionBank((prev) => [{ ...questionForm, id: createdId }, ...prev]);
+      const newQuestionObj = {
+        id: createdId,
+        bankId: targetBankId,
+        module: questionForm.module || 'Module 1',
+        type: questionForm.type,
+        difficulty: questionForm.difficulty,
+        defaultPoints: backendPayload.defaultPoints,
+        content: backendPayload.questionText,
+        explanation: backendPayload.explanation,
+        options: backendPayload.answers.map((a) => ({ text: a.answerText, isCorrect: a.isCorrect }))
+      };
+      setQuestionBank((prev) => [newQuestionObj, ...prev]);
       addToast('Thêm câu hỏi mới', `Đã tạo câu hỏi #${createdId} vào Ngân hàng đề thi`, 'success');
     }
     setIsQuestionModalOpen(false);
-  }, [questionForm, editingQuestionId, addToast]);
+  }, [questionForm, editingQuestionId, activeBankId, questionBanks, addToast]);
 
   const handleDeleteQuestion = useCallback((qId) => {
     setConfirmModal({
@@ -1664,16 +1906,44 @@ export default function InstructorStudioPage() {
   }, [addToast]);
 
   const handleImportCsvQuestions = useCallback(
-    (newQuestions) => {
+    async (newQuestions) => {
       if (!newQuestions || newQuestions.length === 0) return;
       setQuestionBank((prev) => [...newQuestions, ...prev]);
+
+      // Đồng bộ câu hỏi hợp lệ từ CSV lên Backend Assessment Service
+      let targetBank = activeBankId;
+      if (!targetBank && questionBanks.length > 0) {
+        targetBank = questionBanks[0].id;
+      }
+
+      if (targetBank && isValidBackendId(targetBank)) {
+        try {
+          for (const q of newQuestions) {
+            await assessmentService.createQuestion({
+              bankId: targetBank,
+              questionText: q.questionText || q.content,
+              questionType: q.questionType || 'SINGLE_CHOICE',
+              defaultPoints: q.defaultPoints || 1.0,
+              explanation: q.explanation || '',
+              answers: q.answers || (q.options?.map((o, idx) => ({
+                answerText: o.text,
+                isCorrect: Boolean(o.isCorrect),
+                displayOrder: idx + 1
+              })) || [])
+            });
+          }
+        } catch (err) {
+          console.warn('[handleImportCsvQuestions] sync to backend warning:', err.message);
+        }
+      }
+
       addToast(
         'Tạo câu hỏi từ CSV',
-        `Đã tạo thành công ${newQuestions.length} câu hỏi mới vào Ngân hàng đề thi theo đúng quy tắc backend.`,
+        `Đã nạp thành công ${newQuestions.length} câu hỏi vào Ngân hàng đề thi theo đúng chuẩn Backend.`,
         'success'
       );
     },
-    [addToast]
+    [activeBankId, questionBanks, addToast]
   );
 
   // Q&A Handlers (mục 5.1 community-service: pin, resolve, add answer)
@@ -2973,6 +3243,9 @@ export default function InstructorStudioPage() {
                 handleSaveReadingContent={handleSaveReadingContent}
                 handleAddAttachment={handleAddAttachment}
                 handleDeleteAttachment={handleDeleteAttachment}
+                currentCourseStatus={currentCourseStatus}
+                currentVersionMode={currentVersionMode}
+                handleSetVersionMode={handleSetVersionMode}
               />
             )}
 
@@ -2980,6 +3253,10 @@ export default function InstructorStudioPage() {
               <InstructorQuizBankTab
                 courseData={courseData}
                 questionBank={questionBank}
+                questionBanks={questionBanks}
+                activeBankId={activeBankId}
+                handleSelectBank={handleSelectBank}
+                handleOpenCreateBank={() => setIsCreateBankModalOpen(true)}
                 qBankModuleFilter={qBankModuleFilter}
                 setQBankModuleFilter={setQBankModuleFilter}
                 qBankDiffFilter={qBankDiffFilter}
@@ -3087,6 +3364,15 @@ export default function InstructorStudioPage() {
         handleSaveQuestion={handleSaveQuestion}
         setIsCsvUploadModalOpen={setIsCsvUploadModalOpen}
         courseData={courseData}
+        questionBanks={questionBanks}
+        activeBankId={activeBankId}
+        onOpenCreateBank={() => setIsCreateBankModalOpen(true)}
+      />
+
+      <CreateQuestionBankModal
+        isOpen={isCreateBankModalOpen}
+        onClose={() => setIsCreateBankModalOpen(false)}
+        onCreateBank={handleCreateQuestionBank}
       />
 
       <AssignQuestionsModal
@@ -3096,6 +3382,7 @@ export default function InstructorStudioPage() {
         courseData={courseData}
         assignQuizModuleIndex={assignQuizModuleIndex}
         questionBank={questionBank}
+        questionBanks={questionBanks}
         selectedQuestionIdsForQuiz={selectedQuestionIdsForQuiz}
         setSelectedQuestionIdsForQuiz={setSelectedQuestionIdsForQuiz}
         setCourseData={setCourseData}

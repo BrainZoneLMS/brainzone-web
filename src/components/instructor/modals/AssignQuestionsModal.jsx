@@ -9,6 +9,7 @@ export default function AssignQuestionsModal({
   courseData,
   assignQuizModuleIndex,
   questionBank = [],
+  questionBanks = [],
   selectedQuestionIdsForQuiz = [],
   setSelectedQuestionIdsForQuiz,
   setCourseData,
@@ -33,9 +34,81 @@ export default function AssignQuestionsModal({
     existingQuiz?.shuffleQuestions !== undefined ? existingQuiz.shuffleQuestions : true
   );
 
-  // Bộ lọc tìm kiếm câu hỏi
+  // Bộ lọc tìm kiếm câu hỏi & Ngân hàng đề thi
   const [searchQuery, setSearchQuery] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
+  const [banksList, setBanksList] = useState(questionBanks || []);
+  const [selectedBankFilter, setSelectedBankFilter] = useState('all');
+  const [bankQuestionsMap, setBankQuestionsMap] = useState({});
+  const [isLoadingBankQuestions, setIsLoadingBankQuestions] = useState(false);
+
+  // Đồng bộ danh sách ngân hàng đề thi khi mở modal
+  useEffect(() => {
+    if (!isOpen) return;
+    if (questionBanks && questionBanks.length > 0) {
+      setBanksList(questionBanks);
+    } else {
+      assessmentService.getQuestionBanks()
+        .then((res) => {
+          const pageData = res?.data || res;
+          const list = pageData?.data || pageData?.content || (Array.isArray(pageData) ? pageData : []);
+          if (list && list.length > 0) {
+            setBanksList(list);
+          }
+        })
+        .catch((err) => console.warn('[AssignQuestionsModal] getQuestionBanks error:', err.message));
+    }
+  }, [isOpen, questionBanks]);
+
+  // Xử lý khi người dùng chọn lọc theo một ngân hàng câu hỏi cụ thể
+  const handleBankFilterChange = async (bankId) => {
+    setSelectedBankFilter(bankId);
+    if (bankId !== 'all' && !bankQuestionsMap[bankId]) {
+      setIsLoadingBankQuestions(true);
+      try {
+        const res = await assessmentService.getQuestionBankDetail(bankId);
+        const detail = res?.data || res;
+        const rawQuestions = detail?.questions || [];
+        const mapped = rawQuestions.map((q) => ({
+          id: q.id,
+          bankId: q.bankId || bankId,
+          module: 'Module 1',
+          type: q.questionType === 'MULTIPLE_CHOICE' ? 'multiple' : (q.questionType === 'TRUE_FALSE' ? 'boolean' : 'single'),
+          difficulty: 'medium',
+          defaultPoints: q.defaultPoints ?? 1.0,
+          questionText: q.questionText,
+          content: q.questionText,
+          explanation: q.explanation || '',
+          options: (q.answers || []).map((a) => ({
+            id: a.id,
+            text: a.answerText,
+            isCorrect: Boolean(a.isCorrect)
+          }))
+        }));
+        setBankQuestionsMap((prev) => ({ ...prev, [bankId]: mapped }));
+      } catch (err) {
+        console.warn('[AssignQuestionsModal] getQuestionBankDetail error:', err.message);
+      } finally {
+        setIsLoadingBankQuestions(false);
+      }
+    }
+  };
+
+  // Tổng hợp toàn bộ câu hỏi từ prop ban đầu và các ngân hàng đã tải
+  const allAvailableQuestions = useMemo(() => {
+    const map = new Map();
+    (questionBank || []).forEach((q) => {
+      if (q && q.id) map.set(q.id, q);
+    });
+    Object.values(bankQuestionsMap).forEach((qList) => {
+      (qList || []).forEach((q) => {
+        if (q && q.id) {
+          map.set(q.id, { ...(map.get(q.id) || {}), ...q });
+        }
+      });
+    });
+    return Array.from(map.values());
+  }, [questionBank, bankQuestionsMap]);
 
   useEffect(() => {
     if (existingQuiz) {
@@ -48,15 +121,15 @@ export default function AssignQuestionsModal({
 
   const filteredQuestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return questionBank.filter((item) => {
+    return allAvailableQuestions.filter((item) => {
+      const matchBank = selectedBankFilter === 'all' || item.bankId === selectedBankFilter;
       const matchDiff = difficultyFilter === 'all' || item.difficulty === difficultyFilter;
-      const matchQuery =
-        !q ||
-        item.id?.toLowerCase().includes(q) ||
-        item.content?.toLowerCase().includes(q);
-      return matchDiff && matchQuery;
+      const text = (item.questionText || item.content || '').toLowerCase();
+      const id = (item.id || '').toLowerCase();
+      const matchQuery = !q || id.includes(q) || text.includes(q);
+      return matchBank && matchDiff && matchQuery;
     });
-  }, [questionBank, difficultyFilter, searchQuery]);
+  }, [allAvailableQuestions, selectedBankFilter, difficultyFilter, searchQuery]);
 
   const handleSaveAssignments = async (e) => {
     if (e) e.preventDefault();
@@ -83,24 +156,58 @@ export default function AssignQuestionsModal({
       return;
     }
 
+    let createdQuizId = null;
     try {
       const targetCourseId = courseId || currentModule?.courseId;
       const targetChapterId = currentModule?.chapterId || currentModule?.id;
       const validQuestionIds = selectedQuestionIdsForQuiz.filter(Boolean);
       if (targetCourseId && targetChapterId && validQuestionIds.length > 0) {
-        await assessmentService.createQuiz({
+        const createRes = await assessmentService.createQuiz({
           courseId: targetCourseId,
           chapterId: targetChapterId,
           title: quizTitle.trim(),
+          description: quizDescription.trim(),
           durationMinutes: Number(durationMinutes),
           passingScorePercent: Number(passingScorePercent),
           maxRetakes: Number(maxRetakes),
-          questionAssignments: validQuestionIds.map((qId, idx) => ({
-            questionId: qId,
-            questionOrder: idx + 1,
-            points: 1.0
-          }))
+          questionAssignments: validQuestionIds.map((qId, idx) => {
+            const foundQ = allAvailableQuestions.find((item) => item.id === qId);
+            return {
+              questionId: qId,
+              questionOrder: idx + 1,
+              points: Number(foundQ?.defaultPoints || 1.0)
+            };
+          })
         });
+
+        const resData = createRes?.data || createRes;
+        createdQuizId = resData?.id || resData?.quizId;
+
+        if (createdQuizId) {
+          // Xuất bản đề thi sang trạng thái PUBLISHED để học viên có thể vào thi (UC-INS-06)
+          await assessmentService.publishQuiz(createdQuizId).catch((err) => {
+            console.warn('[AssignQuestionsModal] publishQuiz notice:', err?.message);
+          });
+
+          // Lưu mapping tham chiếu để Frontend đồng bộ với CSDL
+          try {
+            localStorage.setItem(`quiz_course_${targetCourseId}`, createdQuizId);
+            localStorage.setItem(`quiz_chapter_${targetChapterId}`, createdQuizId);
+            localStorage.setItem(
+              `quiz_meta_${createdQuizId}`,
+              JSON.stringify({
+                id: createdQuizId,
+                title: quizTitle.trim(),
+                courseId: targetCourseId,
+                chapterId: targetChapterId,
+                durationMinutes: Number(durationMinutes),
+                passingScorePercent: Number(passingScorePercent)
+              })
+            );
+          } catch (e) {
+            console.warn('localStorage cache notice:', e);
+          }
+        }
       }
     } catch (err) {
       console.warn('[AssignQuestionsModal] createQuiz fallback local:', err.message);
@@ -113,7 +220,7 @@ export default function AssignQuestionsModal({
           ...next[assignQuizModuleIndex],
           hasDraftEdits: true,
           quiz: {
-            id: next[assignQuizModuleIndex].quiz?.id || `quiz-${assignQuizModuleIndex + 1}`,
+            id: createdQuizId || next[assignQuizModuleIndex].quiz?.id || `quiz-${assignQuizModuleIndex + 1}`,
             title: quizTitle.trim(),
             description: quizDescription.trim(),
             duration: Number(durationMinutes),
@@ -298,7 +405,25 @@ export default function AssignQuestionsModal({
             </div>
 
             {/* Filter controls */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              {/* Dropdown Ngân hàng đề thi */}
+              <div className="relative min-w-[200px] sm:max-w-[240px] shrink-0">
+                <select
+                  value={selectedBankFilter}
+                  onChange={(e) => handleBankFilterChange(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs focus:outline-none focus:border-blue-600 truncate transition-colors"
+                  title="Lọc câu hỏi theo Ngân hàng đề thi"
+                >
+                  <option value="all">Tất cả ngân hàng ({banksList.length})</option>
+                  {banksList.map((bank) => (
+                    <option key={bank.id} value={bank.id}>
+                      {bank.name || `Ngân hàng #${bank.id.slice(0, 8)}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Ô tìm kiếm nội dung câu hỏi */}
               <div className="relative flex-1">
                 <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#98A2B3] text-base">
                   search
@@ -311,10 +436,12 @@ export default function AssignQuestionsModal({
                   className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-blue-600 shadow-2xs"
                 />
               </div>
+
+              {/* Lọc theo độ khó */}
               <select
                 value={difficultyFilter}
                 onChange={(e) => setDifficultyFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
+                className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs shrink-0"
               >
                 <option value="all">Mọi độ khó</option>
                 <option value="easy">Dễ</option>
@@ -323,15 +450,24 @@ export default function AssignQuestionsModal({
               </select>
             </div>
 
+            {/* Thông báo đang tải câu hỏi từ ngân hàng */}
+            {isLoadingBankQuestions && (
+              <div className="p-3 text-center text-xs text-blue-700 bg-blue-50/70 rounded-xl border border-blue-100 flex items-center justify-center gap-2">
+                <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
+                <span>Đang tải danh sách câu hỏi từ ngân hàng đã chọn...</span>
+              </div>
+            )}
+
             {/* Questions list */}
             <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
               {filteredQuestions.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[#667085] bg-slate-50 rounded-2xl border border-dashed border-[#EAECF0]">
-                  Không tìm thấy câu hỏi phù hợp. Hãy tạo thêm câu hỏi trong tab Ngân Hàng Đề Thi.
+                  Không tìm thấy câu hỏi phù hợp. Hãy tạo thêm câu hỏi trong tab Ngân Hàng Đề Thi hoặc chọn ngân hàng khác.
                 </div>
               ) : (
                 filteredQuestions.map((q) => {
                   const isSelected = selectedQuestionIdsForQuiz.includes(q.id);
+                  const matchedBank = banksList.find((b) => b.id === q.bankId);
                   return (
                     <label
                       key={q.id}
@@ -358,6 +494,14 @@ export default function AssignQuestionsModal({
                           <span className="font-mono font-bold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-md">
                             #{q.id}
                           </span>
+                          {matchedBank?.name && (
+                            <span
+                              className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-100 font-medium max-w-[160px] truncate"
+                              title={matchedBank.name}
+                            >
+                              {matchedBank.name}
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[#475467] font-medium">
                             {q.module || 'Chung'}
                           </span>
@@ -371,9 +515,14 @@ export default function AssignQuestionsModal({
                             {q.difficulty === 'hard' ? 'KHÓ' : q.difficulty === 'medium' ? 'TRUNG BÌNH' : 'DỄ'}
                           </span>
                           <span className="text-[#667085]">• {q.options?.length || 4} phương án</span>
+                          {q.defaultPoints != null && (
+                            <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                              {Number(q.defaultPoints).toFixed(2)} điểm
+                            </span>
+                          )}
                         </div>
                         <div className="font-bold text-[#101828] mt-1 leading-snug line-clamp-2">
-                          {q.content}
+                          {q.questionText || q.content}
                         </div>
                       </div>
                     </label>

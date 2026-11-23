@@ -346,15 +346,36 @@ const courseService = {
    * 24. Lấy Pre-signed URL tải tài liệu đính kèm (UC-INS-04)
    * POST /api/v1/instructor/lessons/{id}/attachments/upload-url (ROLE_INSTRUCTOR)
    * @param {string} lessonId
-   * @param {{ fileName: string, fileSize: number, contentType?: string }} data
+   * @param {{ fileName: string, fileSize?: number, fileSizeBytes?: number, contentType?: string, fileType?: string }} data
    */
-  getAttachmentUploadUrl: (lessonId, data) => {
+  getAttachmentUploadUrl: async (lessonId, data) => {
     const payload = {
       fileName: data?.fileName || 'document.pdf',
       fileSizeBytes: Number(data?.fileSizeBytes || data?.fileSize || 5242880),
       fileType: data?.fileType || data?.contentType || 'application/pdf'
     };
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments/upload-url`, payload);
+    try {
+      return await courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments/upload-url`, payload);
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        try {
+          return await courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments/upload_url`, payload);
+        } catch (err2) {
+          if (err2?.response?.status === 404 || err2?.response?.status === 405) {
+            try {
+              return await courseClient.post(`/api/v1/instructor/attachments/upload-url`, { ...payload, lessonId });
+            } catch (err3) {
+              if (err3?.response?.status === 404 || err3?.response?.status === 405) {
+                return await courseClient.post(`/api/v1/instructor/attachments/upload_url`, { ...payload, lessonId });
+              }
+              throw err3;
+            }
+          }
+          throw err2;
+        }
+      }
+      throw err;
+    }
   },
 
   /**
@@ -363,14 +384,35 @@ const courseService = {
    * @param {string} lessonId
    * @param {{ fileName: string, fileType: string, fileSizeBytes: number, storagePath: string, storageKey?: string, sortOrder?: number }} data
    */
-  createAttachment: (lessonId, data) => {
+  createAttachment: async (lessonId, data) => {
     const payload = {
       fileName: data?.fileName || 'document.pdf',
       fileType: data?.fileType || 'application/pdf',
       fileSizeBytes: Number(data?.fileSizeBytes || data?.fileSize || 5242880),
       storagePath: data?.storagePath || data?.storageKey || `attachments/${lessonId}/${data?.fileName || 'document.pdf'}`
     };
-    return courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments`, payload);
+    try {
+      return await courseClient.post(`/api/v1/instructor/lessons/${lessonId}/attachments`, payload);
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        try {
+          return await courseClient.post(`/api/v1/instructor/attachments`, { ...payload, lessonId });
+        } catch (err2) {
+          if (err2?.response?.status === 404 || err2?.response?.status === 405) {
+            try {
+              return await courseClient.post(`/api/v1/lessons/${lessonId}/attachments`, payload);
+            } catch (err3) {
+              if (err3?.response?.status === 404 || err3?.response?.status === 405) {
+                return await courseClient.post(`/api/v1/lesson/${lessonId}/attachments`, payload);
+              }
+              throw err3;
+            }
+          }
+          throw err2;
+        }
+      }
+      throw err;
+    }
   },
 
   /**
@@ -645,12 +687,8 @@ const courseService = {
   getLessonVideo: async (lessonId, courseId) => {
     if (!lessonId) return null;
     const urlsToTry = [
-      `/api/v1/courses/lessons/${lessonId}/video`,
       courseId ? `/api/v1/courses/${courseId}/lessons/${lessonId}/video` : null,
       courseId ? `/api/v1/courses/${courseId}/preview-lessons/${lessonId}` : null,
-      `/api/v1/courses/lessons/${lessonId}`,
-      `/api/v1/lessons/${lessonId}/video`,
-      `/internal/lessons/${lessonId}/video-url`,
       `/api/v1/instructor/lessons/${lessonId}`
     ].filter(Boolean);
 
