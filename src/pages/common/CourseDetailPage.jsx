@@ -5,7 +5,7 @@ import { InstructorCard, CourseCard, ReviewCard } from '../../components/cards';
 import '../../styles/course-detail.css';
 import { useAuth, useEnrollment } from '../../hooks';
 import courseService from '../../api/course-service';
-import communityService from '../../api/community-service';
+import communityService, { extractProblemMessage } from '../../api/community-service';
 import enrollmentService from '../../api/enrollment-service';
 
 
@@ -107,8 +107,10 @@ export default function CourseDetailPage() {
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('qr');
 
-  // Reviews State (Tải từ Community Service: GET /api/v1/courses/:id/reviews)
+  // Reviews State (Tải từ Community Service: GET /api/v1/courses/:id/reviews & summary)
   const [reviews, setReviews] = useState([]);
+  const [reviewSummary, setReviewSummary] = useState(null);
+  const [myReview, setMyReview] = useState(null);
   const [starFilter, setStarFilter] = useState('all');
   const [sortOption, setSortOption] = useState('recent');
   const [curriculum, setCurriculum] = useState(null);
@@ -158,7 +160,10 @@ export default function CourseDetailPage() {
       });
 
     // 3. Tải danh sách đánh giá từ Community Service (mục 5.1 GET /api/v1/courses/{id}/reviews)
-    communityService.getCourseReviews(courseId)
+    communityService.getCourseReviews(courseId, {
+      sort: sortOption === 'highest' ? 'rating,desc' : 'createdAt,desc',
+      rating: starFilter !== 'all' ? starFilter : undefined
+    })
       .then((res) => {
         const list = res?.content || res?.data?.content || res?.data || (Array.isArray(res) ? res : null);
         if (isMounted) {
@@ -166,7 +171,7 @@ export default function CourseDetailPage() {
             const mapped = list.map((r) => ({
               id: r.id || r.reviewId,
               isOwn: user?.userId ? r.studentId === user.userId : false,
-              author: r.studentName || r.author || 'Học viên',
+              author: r.studentName || r.author || (user?.userId && r.studentId === user.userId ? (user.fullName || 'Bạn') : 'Học viên'),
               role: r.role || 'Học viên khóa học',
               avatarBg: 'bg-[#E5382E]',
               avatarText: (r.studentName || 'HV').slice(0, 2).toUpperCase(),
@@ -185,6 +190,28 @@ export default function CourseDetailPage() {
         console.warn(`[CourseDetailPage] getCourseReviews(${courseId}) notice:`, err.message);
         if (isMounted) setReviews([]);
       });
+
+    // 3.1 Tải tổng hợp điểm số và phân bổ sao (mục 5.1 GET /api/v1/courses/{id}/reviews/summary)
+    communityService.getCourseReviewsSummary(courseId)
+      .then((summary) => {
+        if (isMounted && summary) {
+          setReviewSummary(summary);
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getCourseReviewsSummary(${courseId}) notice:`, err.message);
+      });
+
+    // 3.2 Tải đánh giá của chính học viên (mục 5.1 GET /api/v1/courses/{id}/reviews/me)
+    if (isAuthenticated) {
+      communityService.getMyReview(courseId)
+        .then((myRev) => {
+          if (isMounted && myRev) {
+            setMyReview(myRev);
+          }
+        })
+        .catch(() => {});
+    }
 
     // 4. Kiểm tra trạng thái ghi danh từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/enrollment-status)
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -265,10 +292,14 @@ export default function CourseDetailPage() {
       navigate('/login');
       return;
     }
-    const myRev = reviews.find(r => r.isOwn);
-    if (myRev) {
+    const targetRev = myReview || reviews.find(r => r.isOwn);
+    if (targetRev) {
       setIsEditingReview(true);
-      setReviewFormData({ rating: myRev.rating, comment: myRev.comment, reviewId: myRev.id });
+      setReviewFormData({
+        rating: targetRev.rating || 5,
+        comment: targetRev.comment || '',
+        reviewId: targetRev.id || targetRev.reviewId
+      });
     } else {
       setIsEditingReview(false);
       setReviewFormData({ rating: 5, comment: '', reviewId: null });
@@ -288,27 +319,29 @@ export default function CourseDetailPage() {
     try {
       if (isEditingReview) {
         // PUT /api/v1/courses/{courseId}/reviews/me
-        await communityService.updateMyReview(courseId, {
+        const updated = await communityService.updateMyReview(courseId, {
           rating: reviewFormData.rating,
           comment: reviewFormData.comment
         });
-        setReviews(prev => prev.map(r => r.id === reviewFormData.reviewId ? {
+        setMyReview(updated);
+        setReviews(prev => prev.map(r => r.id === reviewFormData.reviewId || r.isOwn ? {
           ...r,
           rating: reviewFormData.rating,
           comment: reviewFormData.comment,
           isEdited: true,
           date: 'Vừa xong'
         } : r));
+        communityService.getCourseReviewsSummary(courseId).then(s => s && setReviewSummary(s)).catch(() => {});
         if (typeof window.showToast === 'function') {
           window.showToast('Cập nhật đánh giá', 'Đánh giá của bạn đã được cập nhật thành công.', 'success');
         }
       } else {
         // POST /api/v1/courses/{courseId}/reviews
-        const res = await communityService.createReview(courseId, {
+        const created = await communityService.createReview(courseId, {
           rating: reviewFormData.rating,
           comment: reviewFormData.comment
         });
-        const created = res?.data || res;
+        setMyReview(created);
         const newRev = {
           id: created?.id || `rev-${Date.now()}`,
           isOwn: true,
@@ -321,32 +354,31 @@ export default function CourseDetailPage() {
           isEdited: false,
           comment: reviewFormData.comment
         };
-        setReviews(prev => [newRev, ...prev]);
+        setReviews(prev => [newRev, ...prev.filter(r => !r.isOwn)]);
+        communityService.getCourseReviewsSummary(courseId).then(s => s && setReviewSummary(s)).catch(() => {});
         if (typeof window.showToast === 'function') {
           window.showToast('Gửi đánh giá', 'Cảm ơn bạn đã đóng góp nhận xét cho khóa học!', 'success');
         }
       }
+      setIsReviewModalOpen(false);
     } catch (err) {
-      console.warn('[handleSubmitReview] Fallback cập nhật local:', err.message);
-      // Giữ trải nghiệm optimistic update cho người dùng
-      const newRev = {
-        id: `rev-${Date.now()}`,
-        isOwn: true,
-        author: user?.fullName || 'Bạn',
-        role: 'Học viên khóa học',
-        avatarBg: 'bg-[#E5382E]',
-        avatarText: (user?.fullName || 'ME').slice(0, 2).toUpperCase(),
-        rating: reviewFormData.rating,
-        date: 'Vừa xong',
-        isEdited: false,
-        comment: reviewFormData.comment
-      };
-      setReviews(prev => [newRev, ...prev]);
-      if (typeof window.showToast === 'function') {
-        window.showToast('Gửi đánh giá', 'Đánh giá của bạn đã được lưu tạm.', 'info');
+      const status = err?.response?.status;
+      const detail = extractProblemMessage(err);
+      if (status === 409) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Đã đánh giá', 'Bạn đã đánh giá khóa học này trước đó. Vui lòng chuyển sang chỉnh sửa đánh giá.', 'info');
+        }
+        setIsEditingReview(true);
+      } else if (status === 403) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Chưa thể đánh giá', detail.includes('ghi danh') ? detail : 'Bạn cần ghi danh vào khóa học để có thể gửi đánh giá.', 'warning');
+        }
+      } else {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Lỗi gửi đánh giá', detail, 'error');
+        }
       }
     }
-    setIsReviewModalOpen(false);
   };
 
   const handleDeleteReview = (id) => {
@@ -358,15 +390,21 @@ export default function CourseDetailPage() {
     try {
       // DELETE /api/v1/courses/{courseId}/reviews/me
       await communityService.deleteMyReview(courseId);
+      setMyReview(null);
+      setReviews(prev => prev.filter(r => r.id !== reviewToDeleteId && !r.isOwn));
+      communityService.getCourseReviewsSummary(courseId).then(s => s && setReviewSummary(s)).catch(() => {});
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã xóa', 'Đánh giá của bạn đã được xóa khỏi hệ thống.', 'info');
+      }
     } catch (err) {
-      console.warn('[handleConfirmDelete] Fallback xóa local:', err.message);
+      console.warn('[handleConfirmDelete] Fallback xóa local:', extractProblemMessage(err));
+      setReviews(prev => prev.filter(r => r.id !== reviewToDeleteId));
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã xóa', 'Đánh giá đã được xóa khỏi hệ thống.', 'info');
+      }
     }
-    setReviews(prev => prev.filter(r => r.id !== reviewToDeleteId));
     setIsDeleteReviewModalOpen(false);
     setReviewToDeleteId(null);
-    if (typeof window.showToast === 'function') {
-      window.showToast('Đã xóa', 'Đánh giá của bạn đã được xóa khỏi hệ thống.', 'info');
-    }
   };
 
   const handleOpenLockedLesson = (title, type = 'video') => {
@@ -706,7 +744,11 @@ export default function CourseDetailPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#ECECF1] pb-6">
             <div>
               <h3 className="font-extrabold text-xl sm:text-2xl text-[#0E1424]">Đánh Giá Của Học Viên</h3>
-              <p className="text-sm text-[#6E6E7A] mt-0.5">Tổng hợp {reviews.length} nhận xét từ các kỹ sư đã tham gia khóa học</p>
+              <p className="text-sm text-[#6E6E7A] mt-0.5">
+                {reviewSummary?.totalReviews !== undefined
+                  ? `Điểm trung bình ${Number(reviewSummary.averageRating || 5).toFixed(1)}/5 từ ${reviewSummary.totalReviews} học viên đã tham gia`
+                  : `Tổng hợp ${reviews.length} nhận xét từ các kỹ sư đã tham gia khóa học`}
+              </p>
             </div>
             <button
               type="button"
@@ -714,8 +756,63 @@ export default function CourseDetailPage() {
               className="tactile-btn px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm shadow-xs flex items-center gap-2 cursor-pointer self-start sm:self-auto"
             >
               <span className="material-symbols-outlined text-lg">edit</span>
-              <span>Viết Đánh Giá Của Bạn</span>
+              <span>{myReview ? 'Chỉnh Sửa Đánh Giá' : 'Viết Đánh Giá Của Bạn'}</span>
             </button>
+          </div>
+
+          {/* Rating Summary Breakdown (GET /api/v1/courses/{courseId}/reviews/summary) */}
+          <div className="p-6 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            <div className="md:col-span-4 text-center md:text-left space-y-2 border-b md:border-b-0 md:border-r border-[#ECECF1] pb-4 md:pb-0 md:pr-6">
+              <div className="text-4xl sm:text-5xl font-black text-[#0E1424] tracking-tight">
+                {reviewSummary?.averageRating ? Number(reviewSummary.averageRating).toFixed(1) : (courseDetail?.rating || '5.0')}
+              </div>
+              <div className="flex items-center justify-center md:justify-start gap-1 text-amber-500">
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const avg = Number(reviewSummary?.averageRating || courseDetail?.rating || 5);
+                  return (
+                    <span
+                      key={star}
+                      className="material-symbols-outlined text-xl"
+                      style={{ fontVariationSettings: star <= Math.round(avg) ? "'FILL' 1" : "'FILL' 0" }}
+                    >
+                      star
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="text-xs font-semibold text-[#6E6E7A]">
+                {reviewSummary?.totalReviews !== undefined ? reviewSummary.totalReviews : reviews.length} lượt đánh giá thực tế
+              </div>
+            </div>
+
+            <div className="md:col-span-8 space-y-2">
+              {[5, 4, 3, 2, 1].map((s) => {
+                const count = reviewSummary?.breakdown?.[`star${s}Count`] ?? reviews.filter((r) => r.rating === s).length;
+                const total = reviewSummary?.totalReviews || reviews.length || 1;
+                const rawPercent = reviewSummary?.breakdownPercent?.[`star${s}Percent`];
+                const percent = rawPercent !== undefined ? rawPercent : Math.round((count / total) * 100);
+
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStarFilter(starFilter === s ? 'all' : s)}
+                    className="w-full flex items-center gap-3 text-left group hover:opacity-85 cursor-pointer py-0.5"
+                  >
+                    <span className="text-xs font-bold text-[#3F3F49] w-12 shrink-0">{s} sao</span>
+                    <div className="flex-1 h-2.5 rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 rounded-full transition-all duration-300"
+                        style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+                      />
+                    </div>
+                    <span className="text-xs font-medium text-[#6E6E7A] w-20 text-right shrink-0">
+                      {percent}% ({count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Star Filter Pills */}

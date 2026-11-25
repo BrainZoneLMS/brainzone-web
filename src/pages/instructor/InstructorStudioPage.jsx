@@ -45,13 +45,16 @@ import ConfirmModal from '../../components/instructor/modals/ConfirmModal';
 
 // Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories
 export const DEFAULT_BACKEND_CATEGORIES = [
-  { id: '11111111-1111-1111-1111-111111111111', name: 'Công Nghệ Thông Tin & Phần Mềm', slug: 'cong-nghe-thong-tin' },
-  { id: '22222222-2222-2222-2222-222222222222', name: 'Lập Trình Backend & Cloud Native', slug: 'lap-trinh-backend' },
-  { id: '33333333-3333-3333-3333-333333333333', name: 'Frontend & Web Architecture', slug: 'frontend-engineering' },
-  { id: '44444444-4444-4444-4444-444444444444', name: 'Khoa Học Dữ Liệu & AI/ML', slug: 'khoa-hoc-du-lieu' },
-  { id: '55555555-5555-5555-5555-555555555555', name: 'DevOps & Hệ Thống Phân Tán', slug: 'devops-distributed-systems' },
-  { id: '66666666-6666-6666-6666-666666666666', name: 'An Toàn Thông Tin & Mạng Máy Tính', slug: 'cybersecurity-network' },
+  { id: '8ced8ac8-983e-4f01-a377-8b122a22afa2', name: 'Công nghệ thông tin', slug: 'cong-nghe-thong-tin' },
+  { id: '536e8215-495c-4c2c-8973-50384dc6986c', name: 'Khóa học lập trình Python', slug: 'khoa-hoc-lap-trinh-python' },
+  { id: '6b0f3e6d-a1ce-422e-a3c9-632e97994333', name: 'Khóa học Merching Learning', slug: 'khoa-hoc-merching-learning' },
+  { id: 'b7c89f95-5ee2-48dd-b15f-1535a8ccbda1', name: 'Khóa học Security', slug: 'khoa-hoc-security' },
+  { id: '4a82aef4-0d13-4d7f-aea4-96eb299a94e1', name: 'Khóa học DevOps', slug: 'khoa-hoc-devops' },
+  { id: '8693bc50-8c19-43d8-8557-78f28c300f5e', name: 'Khóa học lập trình Website', slug: 'khoa-hoc-lap-trinh-website' },
+  { id: '547fcb43-3013-428b-9b5d-2a0612042799', name: 'Khóa học Data Science', slug: 'khoa-hoc-data-science' }
 ];
+
+export const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
  * Kiểm tra ID hợp lệ từ backend CSDL (hỗ trợ cả UUID lẫn định danh chuỗi như c-01, CRS-1001)
@@ -266,7 +269,7 @@ export default function InstructorStudioPage() {
   // Assign Questions to Quiz Modal State
   const [isAssignQuestionsModalOpen, setIsAssignQuestionsModalOpen] = useState(false);
   const [assignQuizModuleIndex, setAssignQuizModuleIndex] = useState(null);
-  const [selectedQuestionIdsForQuiz, setSelectedQuestionIdsForQuiz] = useState(['Q-DDD-01', 'Q-DDD-02']);
+  const [selectedQuestionIdsForQuiz, setSelectedQuestionIdsForQuiz] = useState([]);
 
   // Quiz Score Detail Modal State
   const [isQuizScoreModalOpen, setIsQuizScoreModalOpen] = useState(false);
@@ -478,7 +481,7 @@ export default function InstructorStudioPage() {
             status: (c.status || 'draft').toLowerCase(),
             statusLabel: c.status === 'PUBLISHED' ? 'ĐANG CHẠY' : (c.status === 'PENDING_REVIEW' ? 'ĐANG DUYỆT' : 'BẢN NHÁP'),
             statusBadgeClass: c.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700',
-            badgeClass: c.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200',
+            badgeClass: c.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700',
             statusText: c.status === 'PUBLISHED' ? 'ĐÃ XUẤT BẢN' : (c.status === 'PENDING_REVIEW' ? 'CHỜ DUYỆT' : 'BẢN NHÁP (Draft)'),
             categoryId: c.categoryId,
             category: categoryName,
@@ -586,7 +589,7 @@ export default function InstructorStudioPage() {
                   status: fetchedStatus,
                   statusLabel: isPublished ? 'ĐANG CHẠY' : (isPending ? 'ĐANG DUYỆT' : 'BẢN NHÁP'),
                   statusBadgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700',
-                  badgeClass: isPublished ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200',
+                  badgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700',
                   statusText: isPublished ? 'ĐÃ XUẤT BẢN' : (isPending ? 'CHỜ DUYỆT' : 'BẢN NHÁP (Draft)'),
                   version: data.version !== undefined ? data.version : c.version
                 };
@@ -606,9 +609,8 @@ export default function InstructorStudioPage() {
   // 3. Đồng bộ Danh sách Thảo luận Q&A từ Community Service (mục 5.1)
   useEffect(() => {
     if (activeTab === 'qa' && currentSelectedCourseId && currentSelectedCourseId !== 'NONE') {
-      communityService.getCourseDiscussions(currentSelectedCourseId)
-        .then((res) => {
-          const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
+      communityService.getCourseDiscussions(currentSelectedCourseId, { modules: courseData.modules })
+        .then((list) => {
           if (Array.isArray(list)) {
             if (list.length > 0) {
               const mapped = list.map((t) => ({
@@ -616,7 +618,7 @@ export default function InstructorStudioPage() {
                 lessonId: t.lessonId || 'les-1-1',
                 lessonTitle: t.lessonTitle || 'Bài giảng',
                 studentName: t.authorName || t.studentName || 'Học viên',
-                studentInitials: (t.authorName || 'HV').slice(0, 2).toUpperCase(),
+                studentInitials: (t.authorName || t.studentName || 'HV').slice(0, 2).toUpperCase(),
                 time: t.createdAt ? new Date(t.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
                 title: t.title || 'Câu hỏi thảo luận',
                 content: t.content || '',
@@ -627,8 +629,8 @@ export default function InstructorStudioPage() {
                 isPinned: Boolean(t.isPinned),
                 replies: (t.answers || []).map((a) => ({
                   id: a.id || a.answerId,
-                  author: a.authorName || 'Giảng viên',
-                  role: a.authorRole || 'Giảng viên',
+                  author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
+                  role: a.authorRole || (a.isInstructorAnswer ? 'Giảng viên' : 'Thành viên'),
                   time: a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
                   content: a.content || ''
                 }))
@@ -641,7 +643,7 @@ export default function InstructorStudioPage() {
         })
         .catch((err) => console.warn('[InstructorStudio] getCourseDiscussions fallback:', err.message));
     }
-  }, [activeTab, currentSelectedCourseId]);
+  }, [activeTab, currentSelectedCourseId, courseData.modules]);
 
   // 4. Đồng bộ Danh sách Bản tin thông báo từ Community Service (mục 5.1)
   useEffect(() => {
@@ -732,6 +734,7 @@ export default function InstructorStudioPage() {
     setIsAllCoursesModalOpen(false);
     const found = instructorCourses.find((c) => c.id === courseId);
     if (found) {
+      setCurrentVersionMode(found.status === 'published' ? 'live' : 'draft');
       addToast('Chuyển đổi khóa học', `Đang quản trị: ${found.title} (#${found.id})`, 'info');
     }
   }, [instructorCourses, addToast]);
@@ -809,6 +812,7 @@ export default function InstructorStudioPage() {
   // Helper: Tự động đồng bộ đề cương vào bảng course_drafts (Shadow Draft) cho khóa học PUBLISHED (BR-COURSE-04)
   const syncPublishedShadowDraft = useCallback(async (updatedModules) => {
     if (!currentSelectedCourseId || !isValidBackendId(currentSelectedCourseId)) return;
+    if (currentCourseStatus !== 'published') return;
     try {
       try {
         await courseService.getShadowDraft(currentSelectedCourseId);
@@ -826,7 +830,7 @@ export default function InstructorStudioPage() {
     } catch (err) {
       console.warn('[syncPublishedShadowDraft] Failed to sync shadow draft:', err.message);
     }
-  }, [currentSelectedCourseId, courseData, formatShadowDraftPayload]);
+  }, [currentSelectedCourseId, currentCourseStatus, courseData, formatShadowDraftPayload]);
 
   const handleSaveModule = useCallback(async (e) => {
     e.preventDefault();
@@ -1989,18 +1993,19 @@ export default function InstructorStudioPage() {
     const text = qaReplyInputs[threadId]?.trim();
     if (!text) return;
 
+    let savedAnswer = null;
     try {
       // POST /api/v1/qa/threads/{threadId}/answers (mục 5.1 community-service)
-      await communityService.addQaAnswer(threadId, { content: text });
+      savedAnswer = await communityService.addQaAnswer(threadId, { content: text });
     } catch (err) {
       console.warn('[handleSubmitQaReply] Fallback local answer:', err.message);
     }
 
     const newReply = {
-      id: `rep-${Date.now()}`,
+      id: savedAnswer?.id || `rep-${Date.now()}`,
       author: `${instructorName} (Giảng viên)`,
       time: 'Vừa xong',
-      content: text,
+      content: savedAnswer?.content || text,
       isInstructor: true
     };
 
@@ -2013,7 +2018,7 @@ export default function InstructorStudioPage() {
     );
 
     setQaReplyInputs((prev) => ({ ...prev, [threadId]: '' }));
-    addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo ngay tức thì.', 'success');
+    addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo phản hồi của bạn.', 'success');
   }, [qaReplyInputs, instructorName, addToast]);
 
   // Announcements Handlers (mục 5.1 community-service: create, update, delete)
@@ -2045,20 +2050,21 @@ export default function InstructorStudioPage() {
     if (!announcementForm.title.trim() || !announcementForm.content.trim()) return;
 
     const courseId = currentSelectedCourseId || '11111111-1111-1111-1111-111111111111';
+    let savedAnc = null;
 
     try {
       if (editingAnnouncementIndex !== null) {
         const anc = announcements[editingAnnouncementIndex];
         // PUT /api/v1/instructor/courses/{courseId}/announcements/{id} (ROLE_INSTRUCTOR)
         if (anc?.id && isValidBackendId(anc.id)) {
-          await communityService.updateAnnouncement(courseId, anc.id, {
+          savedAnc = await communityService.updateAnnouncement(courseId, anc.id, {
             title: announcementForm.title.trim(),
             content: announcementForm.content.trim()
           });
         }
       } else {
         // POST /api/v1/instructor/courses/{courseId}/announcements (ROLE_INSTRUCTOR)
-        await communityService.createAnnouncement(courseId, {
+        savedAnc = await communityService.createAnnouncement(courseId, {
           title: announcementForm.title.trim(),
           content: announcementForm.content.trim()
         });
@@ -2072,8 +2078,8 @@ export default function InstructorStudioPage() {
         const next = [...prev];
         next[editingAnnouncementIndex] = {
           ...next[editingAnnouncementIndex],
-          title: announcementForm.title.trim(),
-          content: announcementForm.content.trim(),
+          title: savedAnc?.title || announcementForm.title.trim(),
+          content: savedAnc?.content || announcementForm.content.trim(),
           isEdited: true
         };
         return next;
@@ -2081,18 +2087,18 @@ export default function InstructorStudioPage() {
       addToast('Cập nhật bản tin', 'Bản tin khóa học đã được chỉnh sửa thành công.', 'success');
     } else {
       const newAnc = {
-        id: `anc-${Date.now()}`,
-        title: announcementForm.title.trim(),
-        content: announcementForm.content.trim(),
+        id: savedAnc?.id || `anc-${Date.now()}`,
+        title: savedAnc?.title || announcementForm.title.trim(),
+        content: savedAnc?.content || announcementForm.content.trim(),
         time: 'Vừa xong',
-        inAppSent: 14820,
-        emailSent: 12450,
+        inAppSent: 0,
+        emailSent: 0,
         isEdited: false
       };
       setAnnouncements((prev) => [newAnc, ...prev]);
       addToast(
         'Phát bản tin thành công',
-        'Đã gửi thông báo đến 14,820 học viên trong khóa học.',
+        'Bản tin đã được phát hành đến toàn bộ học viên ghi danh.',
         'success'
       );
     }
@@ -2126,7 +2132,7 @@ export default function InstructorStudioPage() {
   // Version Mode & Publishing (Shadow Draft Lifecycle - mục 5.1 course-service)
   const handleSetVersionMode = useCallback(async (mode) => {
     setCurrentVersionMode(mode);
-    if (mode === 'draft') {
+    if (mode === 'draft' && currentCourseStatus === 'published') {
       try {
         if (currentSelectedCourseId && isValidBackendId(currentSelectedCourseId)) {
           try {
@@ -2180,9 +2186,10 @@ export default function InstructorStudioPage() {
       mode === 'live' ? 'Đang xem Bản Trực Tiếp v1.2 (Chỉ đọc)' : 'Đang soạn thảo Bản Nháp Song Song v1.3 (Shadow Draft)',
       mode === 'live' ? 'info' : 'warning'
     );
-  }, [currentSelectedCourseId, addToast]);
+  }, [currentSelectedCourseId, currentCourseStatus, addToast]);
 
   const handleSaveShadowDraft = useCallback(async () => {
+    if (currentCourseStatus !== 'published') return;
     try {
       if (currentSelectedCourseId && isValidBackendId(currentSelectedCourseId)) {
         try {
@@ -2204,7 +2211,7 @@ export default function InstructorStudioPage() {
       console.warn('[handleSaveShadowDraft] Error saving shadow draft:', err.message);
       addToast('Lưu bản nháp cục bộ', 'Đã lưu thay đổi vào phiên làm việc hiện tại.', 'info');
     }
-  }, [currentSelectedCourseId, courseData, formatShadowDraftPayload, addToast]);
+  }, [currentSelectedCourseId, currentCourseStatus, courseData, formatShadowDraftPayload, addToast]);
 
   const handleDiscardDraft = useCallback(() => {
     setConfirmModal({
@@ -2216,7 +2223,7 @@ export default function InstructorStudioPage() {
       onConfirm: async () => {
         try {
           // DELETE /api/v1/instructor/courses/{id}/shadow-draft (mục 5.1 course-service)
-          if (currentSelectedCourseId && isValidBackendId(currentSelectedCourseId)) {
+          if (currentSelectedCourseId && isValidBackendId(currentSelectedCourseId) && currentCourseStatus === 'published') {
             await courseService.discardShadowDraft(currentSelectedCourseId);
           }
         } catch (err) {
@@ -2373,10 +2380,13 @@ export default function InstructorStudioPage() {
 
     const selectedCategory = categories.find((c) => String(c.id || c.categoryId) === String(newCourseForm.categoryId))
       || DEFAULT_BACKEND_CATEGORIES.find((c) => String(c.id) === String(newCourseForm.categoryId))
-      || categories[0]
+      || categories.find((c) => UUID_REGEX.test(c.id || c.categoryId))
       || DEFAULT_BACKEND_CATEGORIES[0];
 
-    const categoryUuid = newCourseForm.categoryId || selectedCategory?.id;
+    let categoryUuid = newCourseForm.categoryId || selectedCategory?.id || selectedCategory?.categoryId;
+    if (!categoryUuid || !UUID_REGEX.test(categoryUuid)) {
+      categoryUuid = DEFAULT_BACKEND_CATEGORIES[0].id;
+    }
 
     const coursePayload = {
       title: newCourseForm.title.trim(),
@@ -2439,13 +2449,18 @@ export default function InstructorStudioPage() {
       const res = await courseService.createCourse(coursePayload);
       createdCourseData = res?.data || res;
     } catch (err) {
-      console.warn('[handleCreateCourseSubmit] Create course API warning:', err.message);
+      const errorMsg = err.response?.data?.detail || err.response?.data?.message || err.message;
+      console.error('[handleCreateCourseSubmit] Create course API error:', errorMsg);
+      addToast('Lỗi tạo khóa học', errorMsg || 'Không thể tạo khóa học trên máy chủ.', 'error');
+      return;
     }
 
     // Lấy ID THẬT từ Backend (UUID do PostgreSQL / Hibernate sinh ra)
-    const realCourseId = createdCourseData?.courseId
-      || createdCourseData?.id
-      || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : null);
+    const realCourseId = createdCourseData?.courseId || createdCourseData?.id;
+    if (!realCourseId) {
+      addToast('Lỗi tạo khóa học', 'Máy chủ không trả về mã định danh khóa học hợp lệ.', 'error');
+      return;
+    }
 
     const newCourseItem = {
       id: realCourseId,
@@ -2489,12 +2504,13 @@ export default function InstructorStudioPage() {
     setCourseData({ title: newCourseItem.title, modules: [] });
     setIsNewCourseModalOpen(false);
     setActiveTab('curriculum'); // Chuyển sang UC-INS-02: Xây dựng đề cương
+    fetchInstructorCourses();
     addToast(
       'Khởi tạo khóa học thành công (UC-INS-01)',
       `Đã tạo bản nháp với ID máy chủ: #${String(realCourseId).slice(0, 8).toUpperCase()}. Đang chuyển sang Xây dựng đề cương (UC-INS-02).`,
       'success'
     );
-  }, [newCourseForm, isEditingCourse, editingCourseId, categories, addToast]);
+  }, [newCourseForm, isEditingCourse, editingCourseId, categories, fetchInstructorCourses, addToast]);
 
   // Xóa Khóa Học Nháp (UML Use Case: Xóa khóa học nháp & UC-INS-01 / UC-INS-11)
   const handleDeleteDraftCourse = useCallback((courseId) => {
@@ -2614,7 +2630,7 @@ export default function InstructorStudioPage() {
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full border ${currentCourse?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${currentCourse?.badgeClass || 'bg-slate-100 text-slate-700'}`}>
                     {currentCourse?.statusText || 'BẢN NHÁP'}
                   </span>
                 </div>
@@ -2659,11 +2675,11 @@ export default function InstructorStudioPage() {
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className={`text-xs font-mono font-bold ${isActive ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                            <span className={`text-xs font-mono font-semibold ${isActive ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
                               #{c.id}
                             </span>
-                            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full border ${c.badgeClass}`}>
-                              {c.status === 'live' ? 'LIVE' : c.status === 'draft' ? 'NHÁP' : 'CHỜ DUYỆT'}
+                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.badgeClass}`}>
+                              {c.status === 'live' ? 'Live' : c.status === 'draft' ? 'Nháp' : 'Chờ duyệt'}
                             </span>
                             <span className="text-xs text-[#667085]">{c.updatedAt}</span>
                           </div>
@@ -2697,7 +2713,7 @@ export default function InstructorStudioPage() {
                       setIsCourseDropdownOpen(false);
                       setIsNewCourseModalOpen(true);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold cursor-pointer transition-colors flex items-center gap-1"
+                    className="h-8 px-2.5 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1"
                   >
                     <span className="material-symbols-outlined text-sm">add</span>
                     <span>Tạo mới</span>
@@ -2709,14 +2725,14 @@ export default function InstructorStudioPage() {
         </div>
 
         {/* Right: Version Switcher, Action Buttons, Role Switcher & Profile */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5">
           {/* Dual Version Mode Switcher Pill - Chỉ hiển thị khi khóa học ĐÃ XUẤT BẢN (PUBLISHED) */}
           {currentCourseStatus === 'published' ? (
             <div className="bg-[#F2F4F7] border border-[#EAECF0] rounded-xl p-1 flex items-center gap-1 text-xs">
               <button
                 type="button"
                 onClick={() => handleSetVersionMode('live')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   currentVersionMode === 'live'
                     ? 'bg-white text-emerald-800 border border-emerald-200 shadow-2xs'
                     : 'text-[#667085] hover:text-[#101828]'
@@ -2728,7 +2744,7 @@ export default function InstructorStudioPage() {
               <button
                 type="button"
                 onClick={() => handleSetVersionMode('draft')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   currentVersionMode === 'draft'
                     ? 'bg-amber-100 text-amber-950 border border-amber-300 shadow-2xs'
                     : 'text-[#667085] hover:text-[#101828]'
@@ -2739,8 +2755,8 @@ export default function InstructorStudioPage() {
               </button>
             </div>
           ) : (
-            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border font-mono ${currentCourse?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-              {currentCourse?.statusText || (currentCourseStatus === 'draft' ? 'BẢN NHÁP' : currentCourseStatus === 'pending_review' ? 'CHỜ DUYỆT' : 'KHÓA HỌC')}
+            <span className={`px-2.5 py-1 rounded-xl text-xs font-semibold ${currentCourse?.badgeClass || 'bg-slate-100 text-slate-700'}`}>
+              {currentCourse?.statusText || (currentCourseStatus === 'draft' ? 'Bản nháp' : currentCourseStatus === 'pending_review' ? 'Chờ duyệt' : 'Khóa học')}
             </span>
           )}
 
@@ -2749,7 +2765,7 @@ export default function InstructorStudioPage() {
             <button
               type="button"
               onClick={handleSaveShadowDraft}
-              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer"
+              className="h-9 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs transition-colors flex items-center gap-1 cursor-pointer"
               title="Lưu nội dung sửa đổi vào bản nháp"
             >
               <span className="material-symbols-outlined text-base text-amber-700">save</span>
@@ -2762,7 +2778,7 @@ export default function InstructorStudioPage() {
             <button
               type="button"
               onClick={handleDiscardDraft}
-              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer"
+              className="h-9 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs transition-colors flex items-center gap-1 cursor-pointer"
               title="Hủy toàn bộ bản nháp song song"
             >
               <span className="material-symbols-outlined text-base text-rose-700">delete_sweep</span>
@@ -2772,7 +2788,7 @@ export default function InstructorStudioPage() {
 
           {/* Dynamic Action Button: Submit for Review (API 27 / 32) */}
           {currentCourseStatus === 'pending_review' ? (
-            <div className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs flex items-center gap-1.5 font-mono shadow-2xs">
+            <div className="h-9 px-3 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-xs flex items-center gap-1.5 shadow-2xs">
               <span className="material-symbols-outlined text-base">lock_clock</span>
               <span className="hidden sm:inline">Đang Chờ Duyệt</span>
               <span className="sm:hidden">Chờ Duyệt</span>
@@ -2781,7 +2797,7 @@ export default function InstructorStudioPage() {
             <button
               type="button"
               onClick={() => setIsSubmitReviewModalOpen(true)}
-              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs sm:text-sm shadow-xs flex items-center gap-1 cursor-pointer transition-all"
+              className="h-9 px-3.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <span className="material-symbols-outlined text-base">send</span>
               <span className="hidden sm:inline">Gửi Duyệt</span>
@@ -3246,6 +3262,8 @@ export default function InstructorStudioPage() {
                 currentCourseStatus={currentCourseStatus}
                 currentVersionMode={currentVersionMode}
                 handleSetVersionMode={handleSetVersionMode}
+                setActiveTab={setActiveTab}
+                handleOpenCreateCourse={handleOpenCreateCourse}
               />
             )}
 
@@ -3268,6 +3286,7 @@ export default function InstructorStudioPage() {
                 handleOpenAddQuestion={handleOpenAddQuestion}
                 handleOpenEditQuestion={handleOpenEditQuestion}
                 handleDeleteQuestion={handleDeleteQuestion}
+                setActiveTab={setActiveTab}
               />
             )}
 

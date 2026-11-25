@@ -68,19 +68,22 @@ export default function InstructorAnalyticsTab({
 
   return (
     <section className="space-y-6 animate-pop-in">
-      {/* Header & Course / Range Selector */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+      {/* Header & Course / Range Selector (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-              UC-INS-10
+          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              Phân Tích &amp; Đo Lường
             </span>
-            <span className="text-xs font-mono font-bold text-emerald-700">FR-ASSESS-06 &amp; FR-ENROLL-05</span>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>Dữ liệu thời gian thực</span>
+            </span>
           </div>
-          <h2 className="text-xl font-bold text-[#101828] tracking-tight mt-0.5">
-            Dashboard Báo Cáo Hiệu Năng &amp; Phổ Điểm Khóa Học
-          </h2>
-          <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+            Báo Cáo Hiệu Năng &amp; Phổ Điểm
+          </h1>
+          <p className="text-sm text-[#475467] mt-1">
             Giám sát số lượng học viên ghi danh, tỷ lệ hoàn thành đề cương và thống kê câu hỏi trắc nghiệm
           </p>
         </div>
@@ -91,7 +94,7 @@ export default function InstructorAnalyticsTab({
             <select
               value={currentCourse?.id || ''}
               onChange={(e) => handleSelectCourse?.(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#101828] cursor-pointer shadow-2xs max-w-xs truncate"
+              className="h-9 sm:h-10 px-3 py-1.5 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#101828] cursor-pointer shadow-2xs max-w-xs truncate"
             >
               {instructorCourses.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -108,7 +111,7 @@ export default function InstructorAnalyticsTab({
               setAnalyticsRange?.(e.target.value);
               addToast?.('Cập nhật khung thời gian', `Đang lọc số liệu: ${e.target.value}`, 'info');
             }}
-            className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
+            className="h-9 sm:h-10 px-3 py-1.5 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
           >
             <option value="7d">7 ngày qua</option>
             <option value="30d">30 ngày qua (Mặc định)</option>
@@ -120,7 +123,7 @@ export default function InstructorAnalyticsTab({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-xs font-bold text-[#344054] shadow-2xs cursor-pointer flex items-center gap-1.5 transition-colors"
+            className="h-9 sm:h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer flex items-center gap-1.5 transition-colors"
           >
             <span className="material-symbols-outlined text-base text-[#D92D20]">download</span>
             <span>Xuất Báo Cáo CSV</span>

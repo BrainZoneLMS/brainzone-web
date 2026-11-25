@@ -29,6 +29,7 @@ import ServiceDetailModal from '../../components/admin/modals/ServiceDetailModal
 import CourseAnalyticsModal from '../../components/admin/modals/CourseAnalyticsModal';
 import CommandPaletteModal from '../../components/admin/modals/CommandPaletteModal';
 import UserDetailModal from '../../components/admin/modals/UserDetailModal';
+import CategoryIcon, { isImageUrl, sanitizeIconSymbol } from '../../components/admin/CategoryIcon';
 
 import {
   extractRolesFromToken,
@@ -1124,12 +1125,29 @@ export default function AdminConsolePage() {
           const rawId = c.id || c.categoryId;
           const validId = rawId ? String(rawId) : '';
           const count = countMap[validId] !== undefined ? countMap[validId] : (c.courseCount || 0);
+
+          const rawIcon = String(c.icon || '').trim();
+          const rawIconUrl = String(c.iconUrl || c.imageUrl || '').trim();
+          const isIconAnUrl = isImageUrl(rawIcon);
+          const finalIconUrl = rawIconUrl || (isIconAnUrl ? rawIcon : null);
+          const finalIconSymbol = (!isIconAnUrl && /^[a-z0-9_-]+$/i.test(rawIcon) && !rawIcon.includes('.'))
+            ? rawIcon
+            : 'category';
+
+          const rawThumbnail = c.thumbnail_url || c.thumbnailUrl || '';
+          const rawImageUrl = rawThumbnail || c.imageUrl || c.image_url || c.bannerUrl || c.banner_url || c.coverUrl || c.cover_url || finalIconUrl;
+
           return {
             id: validId,
             categoryId: validId,
             name: safeString(c.name || c.title, 'Danh mục'),
             desc: safeString(c.description || c.desc, ''),
-            icon: c.icon || c.iconUrl || 'category',
+            thumbnail_url: rawThumbnail,
+            thumbnailUrl: rawThumbnail,
+            icon: finalIconSymbol,
+            iconUrl: finalIconUrl,
+            imageUrl: rawImageUrl,
+            iconSymbol: finalIconSymbol,
             slug: c.slug || '',
             sortOrder: c.sortOrder || 0,
             courseCount: count,
@@ -1269,13 +1287,20 @@ export default function AdminConsolePage() {
       console.warn('[handleAddCategory] API call fallback locally:', err.message);
     }
 
+    const rawIcon = String(createdCat?.icon || newCat.icon || '').trim();
+    const isUrl = isImageUrl(rawIcon);
+    const finalSymbol = (!isUrl && /^[a-z0-9_-]+$/i.test(rawIcon) && !rawIcon.includes('.')) ? rawIcon : 'category';
+    const finalUrl = isUrl ? rawIcon : (createdCat?.iconUrl || newCat.iconUrl || null);
+
     const id = createdCat?.id || `cat-${Date.now()}`;
     setCategoriesList((prev) => [
       {
         id,
         name: createdCat?.name || newCat.name,
         desc: createdCat?.description || newCat.desc,
-        icon: createdCat?.icon || newCat.icon || 'category',
+        icon: finalSymbol,
+        iconUrl: finalUrl,
+        iconSymbol: finalSymbol,
         courseCount: 0,
         status: 'VISIBLE',
         ...newCat,
@@ -1288,19 +1313,30 @@ export default function AdminConsolePage() {
 
   const handleSaveCategory = useCallback(async (updatedCat) => {
     const targetId = updatedCat.id || updatedCat.categoryId;
+    const rawIcon = String(updatedCat.icon || '').trim();
+    const isUrl = isImageUrl(rawIcon);
+    const finalSymbol = (!isUrl && /^[a-z0-9_-]+$/i.test(rawIcon) && !rawIcon.includes('.')) ? rawIcon : (updatedCat.iconSymbol || 'category');
+    const finalUrl = isUrl ? rawIcon : (updatedCat.iconUrl || null);
+
     try {
       // PUT /api/v1/admin/categories/{id}
       await courseService.updateCategory(targetId, {
         name: updatedCat.name || updatedCat.title,
         description: updatedCat.desc || updatedCat.description,
-        iconUrl: updatedCat.icon || updatedCat.iconUrl
+        iconUrl: finalUrl || finalSymbol
       });
       fetchCategories();
     } catch (err) {
       console.warn('[handleSaveCategory] API call fallback locally:', err.message);
     }
     setCategoriesList((prev) =>
-      prev.map((c) => ((c.id || c.categoryId) === targetId ? { ...c, ...updatedCat } : c))
+      prev.map((c) => ((c.id || c.categoryId) === targetId ? {
+        ...c,
+        ...updatedCat,
+        icon: finalSymbol,
+        iconUrl: finalUrl,
+        iconSymbol: finalSymbol
+      } : c))
     );
     addToast('Cập nhật danh mục', `Danh mục "${updatedCat.name || updatedCat.title}" đã được lưu thành công.`, 'success');
   }, [addToast, fetchCategories]);

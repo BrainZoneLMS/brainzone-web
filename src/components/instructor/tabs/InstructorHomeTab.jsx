@@ -106,18 +106,18 @@ export default function InstructorHomeTab({
 
   // Format trạng thái
   const rawStatus = (currentCourse?.status || 'draft').toUpperCase();
-  let statusBadgeText = 'BẢN NHÁP (DRAFT)';
-  let statusBadgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
+  let statusBadgeText = 'Bản nháp';
+  let statusBadgeClass = 'bg-amber-50 text-amber-700';
 
   if (rawStatus === 'PUBLISHED') {
-    statusBadgeText = 'ĐÃ XUẤT BẢN (PUBLISHED)';
-    statusBadgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    statusBadgeText = 'Đã xuất bản';
+    statusBadgeClass = 'bg-emerald-50 text-emerald-700';
   } else if (rawStatus === 'PENDING_REVIEW') {
-    statusBadgeText = 'ĐANG CHỜ DUYỆT (PENDING_REVIEW)';
-    statusBadgeClass = 'bg-blue-50 text-blue-700 border-blue-200';
+    statusBadgeText = 'Đang chờ duyệt';
+    statusBadgeClass = 'bg-blue-50 text-blue-700';
   } else if (rawStatus === 'REJECTED') {
-    statusBadgeText = 'BỊ TỪ CHỐI (REJECTED)';
-    statusBadgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+    statusBadgeText = 'Cần chỉnh sửa';
+    statusBadgeClass = 'bg-rose-50 text-rose-700';
   }
 
   // Tính % hoàn thiện chuẩn bị nộp duyệt
@@ -128,40 +128,46 @@ export default function InstructorHomeTab({
 
   return (
     <section className="space-y-6 animate-pop-in">
-      {/* Welcome & Overview Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+      {/* Welcome & Overview Header (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border font-mono ${statusBadgeClass}`}>
+          <div className="flex items-center gap-2 flex-wrap mb-1.5">
+            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusBadgeClass}`}>
               {statusBadgeText}
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/60 font-mono">
-              {pendingTasks.length > 0 ? `${pendingTasks.length} VIỆC CẦN XỬ LÝ` : 'ĐÃ TỐI ƯU'}
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
+              {pendingTasks.length > 0 ? `${pendingTasks.length} việc cần xử lý` : 'Đã tối ưu'}
             </span>
           </div>
-          <h1 className="text-lg sm:text-xl font-bold text-[#101828] tracking-tight mt-1">
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
             {currentCourse?.title || 'Trang Chủ Giảng Viên'}
           </h1>
-          <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
-            Mã khóa học: <strong className="font-mono text-[#101828]">{currentCourse?.code || currentCourse?.id?.slice(0, 8)}</strong> • Danh mục: <strong className="text-[#101828]">{currentCourse?.category || 'Chung'}</strong>
-          </p>
+          <div className="flex items-center gap-3 text-xs text-[#667085] mt-1.5 flex-wrap">
+            <span>
+              Mã khóa học: <span className="font-mono font-semibold text-[#101828]">{currentCourse?.code || currentCourse?.id?.slice(0, 8)}</span>
+            </span>
+            <span>•</span>
+            <span>
+              Danh mục: <span className="font-medium text-[#101828]">{currentCourse?.category || 'Chung'}</span>
+            </span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('curriculum')}
-            className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-base">edit_note</span>
+            <span className="material-symbols-outlined text-lg">edit_note</span>
             <span>Soạn Đề Cương</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('analytics')}
-            className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs"
+            className="h-9 sm:h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-[#344054] font-medium text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
           >
-            <span className="material-symbols-outlined text-base">analytics</span>
+            <span className="material-symbols-outlined text-lg">analytics</span>
             <span>Xem Báo Cáo</span>
           </button>
         </div>
@@ -173,30 +179,34 @@ export default function InstructorHomeTab({
         <div className="xl:col-span-7 rounded-2xl border border-[#EAECF0] bg-white p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/60 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl">layers</span>
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                rawStatus === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              }`}>
+                <span className="material-symbols-outlined text-xl">
+                  {rawStatus === 'PUBLISHED' ? 'verified' : 'layers'}
+                </span>
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 font-mono">
-                    QUẢN TRỊ XUẤT BẢN
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                    Quản trị xuất bản
                   </span>
-                  <span className="text-[10px] font-bold font-mono text-slate-600">
+                  <span className="text-xs font-mono font-medium text-slate-500">
                     {currentCourse?.version || 'v1.0'}
                   </span>
                 </div>
-                <h2 className="text-base sm:text-lg font-bold text-[#101828] mt-1 tracking-tight">
+                <h2 className="text-base font-bold text-[#101828] mt-1 tracking-tight">
                   {rawStatus === 'PUBLISHED'
-                    ? 'Khóa Học Đang Hoạt Động Trực Tuyến (Live)'
+                    ? 'Khóa học đang hoạt động trực tuyến (Live)'
                     : rawStatus === 'PENDING_REVIEW'
-                    ? 'Khóa Học Đang Trong Hàng Đợi Kiểm Duyệt'
-                    : 'Tiến Trình Soạn Thảo & Chuẩn Bị Kiểm Duyệt'}
+                    ? 'Khóa học đang trong hàng đợi kiểm duyệt'
+                    : 'Tiến trình chuẩn bị nộp kiểm duyệt'}
                 </h2>
               </div>
             </div>
           </div>
 
-          <p className="text-xs text-[#475467] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#475467] leading-relaxed">
             {rawStatus === 'PUBLISHED' ? (
               <>
                 Khóa học hiện đang mở trực tuyến cho toàn bộ học viên ghi danh. Nếu bạn cần nâng cấp chương mục lớn hoặc cập nhật video mới, bạn có thể tạo <strong>Bản Nháp Song Song (Shadow Draft)</strong> để chỉnh sửa mà không gây gián đoạn học viên đang học.
@@ -215,12 +225,18 @@ export default function InstructorHomeTab({
           <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#F2F4F7]">
             <div className="flex items-center gap-3">
               <div className="text-2xl font-bold font-mono text-[#101828]">{readinessPercent}%</div>
-              <div className="text-xs text-[#475467]">
+              <div className="text-xs text-[#475467] leading-normal">
                 Tiến độ điều kiện nộp duyệt<br />
                 {isRuleCourse01Valid ? (
-                  <span className="text-emerald-700 font-bold">✓ Đủ điều kiện BR-COURSE-01</span>
+                  <span className="text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                    <span className="material-symbols-outlined text-sm">check_circle</span>
+                    <span>Đủ điều kiện BR-COURSE-01</span>
+                  </span>
                 ) : (
-                  <span className="text-rose-600 font-semibold">⚠ Chưa đủ điều kiện nộp duyệt</span>
+                  <span className="text-rose-600 font-semibold flex items-center gap-1 mt-0.5">
+                    <span className="material-symbols-outlined text-sm">warning</span>
+                    <span>Chưa đủ điều kiện nộp duyệt</span>
+                  </span>
                 )}
               </div>
             </div>
@@ -229,24 +245,28 @@ export default function InstructorHomeTab({
               {rawStatus === 'DRAFT' && (
                 <button
                   type="button"
+                  disabled={!isRuleCourse01Valid}
                   onClick={() => setIsSubmitReviewModalOpen(true)}
-                  className={`px-3.5 py-2 rounded-xl text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all ${
+                  className={`h-9 px-3.5 rounded-xl font-medium text-xs shadow-xs flex items-center gap-1.5 transition-all ${
                     isRuleCourse01Valid
-                      ? 'bg-[#D92D20] hover:bg-[#B42318] cursor-pointer'
-                      : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                      ? 'bg-[#D92D20] hover:bg-[#B42318] text-white cursor-pointer'
+                      : 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
                   }`}
                 >
                   <span className="material-symbols-outlined text-base">verified</span>
                   <span>Gửi Kiểm Duyệt</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setActiveTab('curriculum')}
-                className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-bold text-xs cursor-pointer shadow-2xs transition-all"
-              >
-                Soạn Bài Giảng
-              </button>
+              {rawStatus === 'PUBLISHED' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('courses')}
+                  className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-medium text-xs cursor-pointer shadow-2xs transition-all flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-base">visibility</span>
+                  <span>Xem Khóa Học</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -256,7 +276,7 @@ export default function InstructorHomeTab({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#F2F4F7]">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 border border-slate-200/60">
+                <div className="w-9 h-9 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
                   <span className="material-symbols-outlined text-xl">checklist</span>
                 </div>
                 <div>
@@ -296,7 +316,7 @@ export default function InstructorHomeTab({
                     <button
                       type="button"
                       onClick={task.onClick}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs"
+                      className="h-7 px-2.5 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs transition-colors"
                     >
                       {task.actionText}
                     </button>
@@ -313,15 +333,15 @@ export default function InstructorHomeTab({
         {/* Metric 1: Students */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Học Viên Ghi Danh</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+            <span className="text-xs font-semibold text-[#667085]">Học viên ghi danh</span>
+            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
               <span className="material-symbols-outlined text-lg">group</span>
             </span>
           </div>
           <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
             {(currentCourse?.studentsCount || 0).toLocaleString('vi-VN')}
           </div>
-          <div className="text-xs text-[#667085] font-medium mt-1">
+          <div className="text-xs text-[#667085] mt-1">
             {(currentCourse?.studentsCount || 0) > 0 ? 'Đang theo học thực tế' : 'Chưa có học viên ghi danh'}
           </div>
         </div>
@@ -329,15 +349,15 @@ export default function InstructorHomeTab({
         {/* Metric 2: Structure */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Cấu Trúc Đề Cương</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+            <span className="text-xs font-semibold text-[#667085]">Cấu trúc đề cương</span>
+            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
               <span className="material-symbols-outlined text-lg">menu_book</span>
             </span>
           </div>
           <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
             {totalChapters} <span className="text-sm font-normal text-[#667085]">chương</span> / {totalLessons} <span className="text-sm font-normal text-[#667085]">bài</span>
           </div>
-          <div className="text-xs text-[#667085] font-medium mt-1">
+          <div className="text-xs text-[#667085] mt-1">
             Thời lượng: {currentCourse?.durationHours || '0h'}
           </div>
         </div>
@@ -345,15 +365,15 @@ export default function InstructorHomeTab({
         {/* Metric 3: Rating */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Đánh Giá Khóa Học</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+            <span className="text-xs font-semibold text-[#667085]">Đánh giá khóa học</span>
+            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
               <span className="material-symbols-outlined text-lg">star</span>
             </span>
           </div>
           <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
             {currentCourse?.rating || '0.0'} <span className="text-sm font-normal text-[#667085]">/ 5.0</span>
           </div>
-          <div className="text-xs text-[#667085] font-medium mt-1">
+          <div className="text-xs text-[#667085] mt-1">
             {currentCourse?.reviewCount || 0} lượt đánh giá thực tế
           </div>
         </div>
@@ -361,8 +381,8 @@ export default function InstructorHomeTab({
         {/* Metric 4: Revenue */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">Doanh Thu Ước Tính</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 border border-slate-100 flex items-center justify-center">
+            <span className="text-xs font-semibold text-[#667085]">Doanh thu ước tính</span>
+            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
               <span className="material-symbols-outlined text-lg">payments</span>
             </span>
           </div>
@@ -371,7 +391,7 @@ export default function InstructorHomeTab({
               ? `${((currentCourse.price || 0) * (currentCourse.studentsCount || 0)).toLocaleString('vi-VN')} đ`
               : '0 đ'}
           </div>
-          <div className="text-xs text-[#667085] font-medium mt-1">
+          <div className="text-xs text-[#667085] mt-1">
             {currentCourse?.price > 0
               ? `Giá bán: ${(currentCourse.price).toLocaleString('vi-VN')} đ`
               : 'Khóa học miễn phí (FREE)'}
@@ -386,48 +406,56 @@ export default function InstructorHomeTab({
             <h3 className="text-base font-bold text-[#101828]">Truy Cập Nhanh Nghiệp Vụ Studio</h3>
             <p className="text-xs text-[#667085] mt-0.5">Các thao tác quản lý trực tiếp khóa học</p>
           </div>
-          <span className="text-xs font-mono font-bold text-[#98A2B3]">4 CHỨC NĂNG</span>
+          <span className="text-xs font-medium text-[#667085] bg-slate-100 px-2.5 py-0.5 rounded-full">4 chức năng</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button
             type="button"
             onClick={handleOpenAddModule}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
           >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">create_new_folder</span>
-            <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Thêm Chương Mục</div>
-            <div className="text-xs text-[#667085] mt-0.5">Mở rộng đề cương bài giảng</div>
+            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">create_new_folder</span>
+            <div>
+              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Thêm Chương Mục</div>
+              <div className="text-xs text-[#667085] mt-0.5">Mở rộng đề cương bài giảng</div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('media')}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
           >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">cloud_upload</span>
-            <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Quản Lý Media</div>
-            <div className="text-xs text-[#667085] mt-0.5">Tải video MinIO - YouTube</div>
+            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">cloud_upload</span>
+            <div>
+              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Quản Lý Media</div>
+              <div className="text-xs text-[#667085] mt-0.5">Tải video MinIO - YouTube</div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={handleOpenAddQuestion}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
           >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">post_add</span>
-            <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Soạn Câu Hỏi Thi</div>
-            <div className="text-xs text-[#667085] mt-0.5">Ngân hàng đề trắc nghiệm</div>
+            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">post_add</span>
+            <div>
+              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Soạn Câu Hỏi Thi</div>
+              <div className="text-xs text-[#667085] mt-0.5">Ngân hàng đề trắc nghiệm</div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={handleOpenCreateAnnouncement}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs"
+            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
           >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mb-2 block">send</span>
-            <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Phát Bản Tin</div>
-            <div className="text-xs text-[#667085] mt-0.5">Thông báo đến học viên</div>
+            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">send</span>
+            <div>
+              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Phát Bản Tin</div>
+              <div className="text-xs text-[#667085] mt-0.5">Thông báo đến học viên</div>
+            </div>
           </button>
         </div>
       </div>

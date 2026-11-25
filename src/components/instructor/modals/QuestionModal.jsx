@@ -18,7 +18,7 @@ export default function QuestionModal({
 
   return (
     <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-pop-in">
-      <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
+      <div className="bg-white rounded-3xl border border-[#EAECF0] shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-3">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#EAECF0] pb-3">
           <div className="flex items-center gap-2.5">

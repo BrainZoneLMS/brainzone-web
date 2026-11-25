@@ -23,35 +23,35 @@ export default function InstructorCurriculumTab({
 }) {
   return (
               <section className="space-y-6 animate-pop-in">
-                {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                {/* Header (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">
-                      Cấu Trúc Đề Cương - Danh Sách Bài Học
-                    </h2>
-                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                    <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+                      Cấu Trúc Đề Cương
+                    </h1>
+                    <p className="text-sm text-[#475467] mt-1">
                       Đang quản trị {(courseData?.modules || []).length} modules • {(courseData?.modules || []).reduce((acc, m) => acc + (m?.lessons?.length || 0), 0)} bài giảng
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                     <button
                       type="button"
                       onClick={() => handleExpandAllModules(true)}
-                      className="px-3 py-2 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer"
+                      className="h-9 sm:h-10 px-3.5 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs sm:text-sm font-medium text-[#344054] shadow-2xs cursor-pointer transition-colors"
                     >
                       Mở rộng tất cả
                     </button>
                     <button
                       type="button"
                       onClick={() => handleExpandAllModules(false)}
-                      className="px-3 py-2 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer"
+                      className="h-9 sm:h-10 px-3.5 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs sm:text-sm font-medium text-[#344054] shadow-2xs cursor-pointer transition-colors"
                     >
                       Thu gọn
                     </button>
                     <button
                       type="button"
                       onClick={handleOpenAddModule}
-                      className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                      className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <span className="material-symbols-outlined text-base">add</span>
                       <span>Thêm Module</span>
@@ -98,11 +98,11 @@ export default function InstructorCurriculumTab({
                             </span>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-mono font-bold text-[#D92D20]">
-                                  MODULE {modIdx + 1}
+                                <span className="text-xs font-bold text-[#D92D20]">
+                                  Module {modIdx + 1}
                                 </span>
                                 {mod.hasDraftEdits && (
-                                  <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
                                     Đã chỉnh sửa nháp
                                   </span>
                                 )}

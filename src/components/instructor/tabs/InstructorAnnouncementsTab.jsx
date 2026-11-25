@@ -8,18 +8,20 @@ export default function InstructorAnnouncementsTab({
 }) {
   return (
               <section className="space-y-6 animate-pop-in">
-                {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                {/* Header (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Bản Tin - Thông Báo Khóa Học</h2>
-                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
-                      Gửi thông báo cập nhật, tài liệu bổ sung và lịch Office Hour trực tuyến đến 14,820 học viên
+                    <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+                      Bản Tin &amp; Thông Báo
+                    </h1>
+                    <p className="text-sm text-[#475467] mt-1">
+                      Gửi thông báo cập nhật, tài liệu bổ sung và lịch Office Hour trực tuyến đến học viên
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleOpenCreateAnnouncement}
-                    className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                    className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">campaign</span>
                     <span>Tạo Bản Tin Mới</span>

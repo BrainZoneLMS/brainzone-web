@@ -13,19 +13,21 @@ export default function InstructorQaTab({
 }) {
   return (
               <section className="space-y-6 animate-pop-in">
-                {/* Header & Filter Pills */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+                {/* Header & Filter Pills (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-bold text-[#101828] tracking-tight">Hỏi Đáp - Hỗ Trợ Học Viên</h2>
-                    <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+                    <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+                      Hỏi Đáp &amp; Thảo Luận
+                    </h1>
+                    <p className="text-sm text-[#475467] mt-1">
                       Giải đáp các thắc mắc kiến trúc kỹ thuật trực tiếp từ cộng đồng học viên
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                     <button
                       type="button"
                       onClick={() => setQaFilter('all')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`h-8 sm:h-9 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                         qaFilter === 'all'
                           ? 'bg-[#101828] text-white shadow-2xs'
                           : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
@@ -36,7 +38,7 @@ export default function InstructorQaTab({
                     <button
                       type="button"
                       onClick={() => setQaFilter('unresolved')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`h-8 sm:h-9 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                         qaFilter === 'unresolved'
                           ? 'bg-[#101828] text-white shadow-2xs'
                           : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'

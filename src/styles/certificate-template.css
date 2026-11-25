@@ -1,0 +1,666 @@
+/* =========================================================
+   BrainZone LMS — Certificate of Achievement Template Styles
+   Scoped under .bz-cert-frame / .bz-cert to avoid global CSS collisions
+   Uses Container Queries (cqi) for proportional scaling in modals & pages
+   ========================================================= */
+
+.bz-cert-frame {
+  container: certificate / inline-size;
+  width: min(1123px, 100%);
+  margin-inline: auto;
+}
+
+.bz-cert {
+  --cert-navy: #102b55;
+  --cert-navy-deep: #071d3d;
+  --cert-gold: #c38a22;
+  --cert-gold-light: #f4dc8b;
+  --cert-ink: #172c4d;
+
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 297 / 210;
+  overflow: hidden;
+  padding: 6.2% 7.2% 4.6%;
+  text-align: left;
+  color: var(--cert-ink);
+  font-family: "Playfair Display", Georgia, serif;
+
+  background:
+    radial-gradient(
+      ellipse at 52% 38%,
+      rgba(255, 255, 255, 0.98) 0 36%,
+      transparent 72%
+    ),
+    linear-gradient(
+      135deg,
+      #ffffff 0%,
+      #fbfaf6 48%,
+      #ffffff 100%
+    );
+
+  border: 3px solid #d4a43b;
+  box-shadow: 0 12px 36px rgba(15, 31, 54, 0.16);
+}
+
+/* Inner Border */
+.bz-cert::before {
+  content: "";
+  position: absolute;
+  inset: clamp(6px, 0.9cqi, 10px);
+  border: 2px solid var(--cert-gold);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Decorative Background Waves */
+.bz-cert::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -8%;
+  right: -8%;
+  bottom: -25%;
+  height: 54%;
+  opacity: 0.55;
+  pointer-events: none;
+
+  background:
+    radial-gradient(
+      ellipse at 48% 100%,
+      transparent 0 35%,
+      rgba(205, 177, 115, 0.16) 35.2% 35.6%,
+      transparent 35.8%
+    ),
+    radial-gradient(
+      ellipse at 48% 100%,
+      transparent 0 43%,
+      rgba(205, 177, 115, 0.13) 43.2% 43.6%,
+      transparent 43.8%
+    ),
+    radial-gradient(
+      ellipse at 48% 100%,
+      transparent 0 51%,
+      rgba(205, 177, 115, 0.11) 51.2% 51.6%,
+      transparent 51.8%
+    );
+}
+
+/* Corner Decorations */
+.bz-cert-corner {
+  position: absolute;
+  z-index: -1;
+  width: 21.82cqi;
+  height: 13.36cqi;
+  pointer-events: none;
+
+  background: linear-gradient(
+    145deg,
+    var(--cert-navy-deep) 0 28%,
+    #173d70 28% 39%,
+    #e8bd56 39% 47%,
+    #fff0b2 47% 56%,
+    #d6a43a 56% 62%,
+    transparent 62%
+  );
+}
+
+.bz-cert-corner-tl {
+  top: clamp(8px, 1.16cqi, 13px);
+  left: clamp(8px, 1.16cqi, 13px);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.bz-cert-corner-br {
+  right: clamp(8px, 1.16cqi, 13px);
+  bottom: clamp(8px, 1.16cqi, 13px);
+  transform: rotate(180deg);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+/* Header */
+.bz-cert-header {
+  position: relative;
+  z-index: 1;
+  max-width: 74%;
+}
+
+.bz-cert-eyebrow {
+  margin: 0 0 1.07cqi;
+  color: var(--cert-gold);
+  font-family: "Montserrat", Arial, sans-serif;
+  font-weight: 600;
+  font-size: clamp(8px, 0.98cqi, 11px);
+  line-height: 1.4;
+  letter-spacing: 0.27cqi;
+  text-transform: uppercase;
+}
+
+.bz-cert-heading {
+  margin: 0;
+  color: var(--cert-navy);
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(32px, 8.2cqi, 96px);
+  font-weight: 500;
+  line-height: 0.95;
+  letter-spacing: 0.09cqi;
+  text-transform: uppercase;
+}
+
+.bz-cert-subtitle {
+  margin: 0.9cqi 0 1.96cqi;
+  color: var(--cert-gold);
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(16px, 3.65cqi, 42px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.45cqi;
+  text-transform: uppercase;
+}
+
+.bz-cert-intro {
+  margin: 0;
+  color: var(--cert-navy);
+  font-size: clamp(12px, 2.1cqi, 24px);
+  line-height: 1.3;
+}
+
+/* Gold Seal */
+.bz-cert-seal {
+  position: absolute;
+  top: 8%;
+  right: 8%;
+  width: 16.92cqi;
+  height: 19.59cqi;
+  display: grid;
+  justify-items: center;
+  z-index: 2;
+  user-select: none;
+}
+
+.bz-cert-seal-edge {
+  position: relative;
+  width: 14.07cqi;
+  height: 14.07cqi;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+
+  background: repeating-conic-gradient(
+    from 0deg,
+    #f8df8c 0 8deg,
+    #d8a63c 8deg 13deg,
+    #fff0b4 13deg 18deg
+  );
+
+  filter: drop-shadow(0 5px 5px rgba(112, 78, 16, 0.2));
+}
+
+.bz-cert-seal-inner {
+  width: 11.22cqi;
+  height: 11.22cqi;
+  border: max(1.5px, 0.18cqi) solid #b98520;
+  outline: max(1.5px, 0.18cqi) solid rgba(255, 245, 198, 0.95);
+  outline-offset: -0.62cqi;
+  border-radius: 50%;
+
+  background: radial-gradient(
+    circle at 35% 28%,
+    #fff6c8,
+    #e9c66c 68%,
+    #bd8424
+  );
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #805817;
+}
+
+.bz-cert-seal-star {
+  font-size: 2.49cqi;
+  line-height: 1;
+}
+
+.bz-cert-seal-brand {
+  margin-top: 0.45cqi;
+  font-family: "Montserrat", Arial, sans-serif;
+  font-weight: 700;
+  font-size: 0.89cqi;
+  letter-spacing: 0.09cqi;
+  line-height: 1.1;
+}
+
+.bz-cert-seal-label {
+  margin-top: 0.27cqi;
+  font-size: 1.96cqi;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* Seal Ribbons */
+.bz-cert-seal-ribbon {
+  position: absolute;
+  top: 11.13cqi;
+  width: 3.83cqi;
+  height: 8.46cqi;
+  z-index: -1;
+
+  background: linear-gradient(
+    90deg,
+    #bd8524,
+    #fff0a8 48%,
+    #d6a23a
+  );
+
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    50% 78%,
+    0 100%
+  );
+}
+
+.bz-cert-ribbon-left {
+  left: 4.19cqi;
+  transform: rotate(13deg);
+}
+
+.bz-cert-ribbon-right {
+  right: 4.19cqi;
+  transform: rotate(-13deg);
+}
+
+/* Student and Course */
+.bz-cert-recipient {
+  position: relative;
+  z-index: 1;
+  width: 82%;
+  margin-top: 2.31cqi;
+  text-align: center;
+}
+
+.bz-cert-student {
+  margin: 0;
+  color: var(--cert-navy);
+  font-family: "Great Vibes", "Brush Script MT", cursive;
+  font-size: clamp(32px, 7.6cqi, 88px);
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Decorative Divider */
+.bz-cert-ornament {
+  display: flex;
+  align-items: center;
+  gap: 1.34cqi;
+  width: 82%;
+  margin: 0.36cqi auto 1.25cqi;
+}
+
+.bz-cert-ornament::before,
+.bz-cert-ornament::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--cert-gold)
+  );
+}
+
+.bz-cert-ornament::after {
+  transform: rotate(180deg);
+}
+
+.bz-cert-ornament span {
+  width: clamp(7px, 0.98cqi, 11px);
+  height: clamp(7px, 0.98cqi, 11px);
+  background: var(--cert-gold-light);
+  border: 1px solid var(--cert-gold);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+
+.bz-cert-completion {
+  margin: 0 0 0.27cqi;
+  color: var(--cert-navy);
+  font-size: clamp(12px, 2.05cqi, 23px);
+  line-height: 1.35;
+}
+
+.bz-cert-course {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 2.14cqi 0.71cqi;
+  border-bottom: 1px solid var(--cert-gold);
+  color: var(--cert-navy);
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(18px, 3.6cqi, 43px);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.bz-cert-description {
+  margin: 1.16cqi 0 0;
+  color: var(--cert-navy);
+  font-size: clamp(11px, 1.78cqi, 20px);
+  line-height: 1.55;
+}
+
+/* Footer */
+.bz-cert-footer {
+  position: absolute;
+  left: 7.2%;
+  right: 7.2%;
+  bottom: 5.4%;
+
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2.5cqi;
+  z-index: 1;
+}
+
+/* Signature */
+.bz-cert-signature {
+  min-width: 22.26cqi;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--cert-navy);
+}
+
+.bz-cert-signature-mark {
+  height: 4.81cqi;
+  padding-left: 1.34cqi;
+  color: var(--cert-navy);
+  font-family: "Great Vibes", "Brush Script MT", cursive;
+  font-size: 4.01cqi;
+  line-height: 1;
+  transform: rotate(-7deg);
+}
+
+.bz-cert-signature-line {
+  width: 21.82cqi;
+  height: 1px;
+  margin-bottom: 0.71cqi;
+  background: var(--cert-gold);
+}
+
+.bz-cert-signature strong {
+  font-size: clamp(11px, 1.6cqi, 18px);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.bz-cert-signature span {
+  margin-top: 0.27cqi;
+  font-size: clamp(9px, 1.16cqi, 13px);
+  line-height: 1.2;
+}
+
+/* Certificate Metadata */
+.bz-cert-meta {
+  max-width: 58%;
+  padding-bottom: 0.36cqi;
+  color: var(--cert-navy);
+  font-size: clamp(10px, 1.34cqi, 15px);
+}
+
+.bz-cert-meta p {
+  display: flex;
+  align-items: baseline;
+  gap: 0.71cqi;
+  margin: 0.71cqi 0;
+  overflow-wrap: anywhere;
+}
+
+.bz-cert-meta strong {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.bz-cert-meta-icon {
+  width: 1.6cqi;
+  color: var(--cert-gold);
+  font-size: clamp(12px, 1.69cqi, 19px);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Responsive (Narrow Container / Mobile) */
+@container certificate (inline-size <= 620px) {
+  .bz-cert {
+    aspect-ratio: auto;
+    min-height: 640px;
+    padding: 68px 24px 36px;
+  }
+
+  .bz-cert-corner {
+    width: 150px;
+    height: 92px;
+  }
+
+  .bz-cert-corner-tl {
+    top: 10px;
+    left: 10px;
+  }
+
+  .bz-cert-corner-br {
+    right: 10px;
+    bottom: 10px;
+  }
+
+  .bz-cert-header {
+    max-width: 100%;
+  }
+
+  .bz-cert-eyebrow {
+    max-width: 68%;
+    font-size: 8.5px;
+    letter-spacing: 1.5px;
+    margin-bottom: 8px;
+  }
+
+  .bz-cert-heading {
+    font-size: clamp(34px, 11cqi, 54px);
+    letter-spacing: 0.5px;
+  }
+
+  .bz-cert-subtitle {
+    margin: 8px 0 16px;
+    font-size: clamp(18px, 5.5cqi, 28px);
+    letter-spacing: 2px;
+  }
+
+  .bz-cert-intro {
+    font-size: 16px;
+  }
+
+  .bz-cert-seal {
+    top: 18px;
+    right: 18px;
+    width: 118px;
+    height: 138px;
+    transform: scale(0.65);
+    transform-origin: top right;
+  }
+
+  .bz-cert-seal-edge {
+    width: 158px;
+    height: 158px;
+  }
+
+  .bz-cert-seal-inner {
+    width: 126px;
+    height: 126px;
+    border-width: 2px;
+    outline-width: 2px;
+    outline-offset: -7px;
+  }
+
+  .bz-cert-seal-star {
+    font-size: 28px;
+  }
+
+  .bz-cert-seal-brand {
+    margin-top: 5px;
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+
+  .bz-cert-seal-label {
+    margin-top: 3px;
+    font-size: 22px;
+  }
+
+  .bz-cert-seal-ribbon {
+    top: 125px;
+    width: 43px;
+    height: 95px;
+  }
+
+  .bz-cert-ribbon-left {
+    left: 47px;
+  }
+
+  .bz-cert-ribbon-right {
+    right: 47px;
+  }
+
+  .bz-cert-recipient {
+    width: 100%;
+    margin-top: 36px;
+  }
+
+  .bz-cert-student {
+    font-size: clamp(42px, 13cqi, 62px);
+  }
+
+  .bz-cert-ornament {
+    width: 88%;
+    gap: 12px;
+    margin: 6px auto 14px;
+  }
+
+  .bz-cert-completion {
+    font-size: 16px;
+  }
+
+  .bz-cert-course {
+    font-size: clamp(22px, 6.5cqi, 32px);
+    padding: 0 14px 8px;
+  }
+
+  .bz-cert-description {
+    margin-top: 12px;
+    font-size: 14px;
+  }
+
+  .bz-cert-footer {
+    position: static;
+    margin-top: 36px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  .bz-cert-signature {
+    min-width: 210px;
+  }
+
+  .bz-cert-signature-mark {
+    height: 40px;
+    padding-left: 12px;
+    font-size: 36px;
+  }
+
+  .bz-cert-signature-line {
+    width: 210px;
+    margin-bottom: 6px;
+  }
+
+  .bz-cert-signature strong {
+    font-size: 16px;
+  }
+
+  .bz-cert-signature span {
+    font-size: 12px;
+  }
+
+  .bz-cert-meta {
+    max-width: 100%;
+    font-size: 12px;
+  }
+
+  .bz-cert-meta p {
+    gap: 8px;
+    margin: 6px 0;
+  }
+
+  .bz-cert-meta-icon {
+    width: 16px;
+    font-size: 16px;
+  }
+}
+
+/* Print Portal Container (Hidden on Screen) */
+.bz-print-only-cert {
+  display: none;
+}
+
+/* A4 Landscape PDF Printing */
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  body.bz-cert-print-ready > *:not(.bz-print-only-cert) {
+    display: none !important;
+  }
+
+  .bz-print-only-cert {
+    display: block !important;
+    width: 297mm;
+    height: 210mm;
+    margin: 0;
+    padding: 0;
+  }
+
+  .bz-print-only-cert .bz-cert-frame {
+    width: 297mm;
+    max-width: none;
+  }
+
+  .bz-print-only-cert .bz-cert {
+    width: 297mm;
+    height: 210mm;
+    min-height: 0;
+    aspect-ratio: auto;
+    border-width: 2px;
+    box-shadow: none;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+}

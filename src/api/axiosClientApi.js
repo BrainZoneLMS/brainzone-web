@@ -262,21 +262,30 @@ export const resolveSessionIdentity = () => {
   const normalizedId = String(rawUserId).trim();
   let userId = UUID_REGEX.test(normalizedId) ? normalizedId : null;
 
-  // Fallback an toàn cho môi trường dev để đảm bảo luôn có X-User-Id hợp lệ
-  // Tránh bị chặn bởi CourseOwnershipAspect (@CheckCourseOwnership)
+  // Fallback an toàn cho môi trường dev khi chưa đăng nhập
   if (!userId) {
-    userId = '18639f08-81dc-4fcf-bcfe-7d7dc26f46c3';
+    userId = '7f41f089-afa4-4cf3-a065-a530e553faab';
   }
 
-  const rawRoles = currentUser?.roles || payload?.roles || payload?.authorities || ['ROLE_INSTRUCTOR'];
-  const roles = Array.isArray(rawRoles)
-    ? rawRoles.map((r) => (typeof r === 'string' ? r : r?.authority || r?.name)).filter(Boolean)
-    : typeof rawRoles === 'string'
-      ? rawRoles.split(',').map((s) => s.trim()).filter(Boolean)
-      : ['ROLE_INSTRUCTOR'];
+  const rawRoles = currentUser?.roles || payload?.roles || payload?.authorities;
+  let roles = [];
+  if (Array.isArray(rawRoles) && rawRoles.length > 0) {
+    roles = rawRoles.map((r) => (typeof r === 'string' ? r : r?.authority || r?.name)).filter(Boolean);
+  } else if (typeof rawRoles === 'string' && rawRoles.trim()) {
+    roles = rawRoles.split(',').map((s) => s.trim()).filter(Boolean);
+  }
 
-  if (!roles.includes('ROLE_INSTRUCTOR')) {
-    roles.push('ROLE_INSTRUCTOR');
+  // Tự động nhận diện vai trò phù hợp theo ngữ cảnh nếu chưa có vai trò từ phiên đăng nhập
+  if (roles.length === 0) {
+    const isInstructorPath = typeof window !== 'undefined' && window.location?.pathname?.startsWith('/instructor');
+    const isAdminPath = typeof window !== 'undefined' && window.location?.pathname?.startsWith('/admin');
+    if (isAdminPath) {
+      roles = ['ROLE_ADMIN'];
+    } else if (isInstructorPath) {
+      roles = ['ROLE_INSTRUCTOR'];
+    } else {
+      roles = ['ROLE_STUDENT'];
+    }
   }
 
   return { userId, roles };

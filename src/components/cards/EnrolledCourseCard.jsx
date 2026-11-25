@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { courseService } from '../../api';
 
 /**
  * Reusable Enrolled Course Card Component (Thẻ Khóa Học Đã Ghi Danh)
@@ -35,7 +36,8 @@ export default function EnrolledCourseCard({
 }) {
   // Normalizer: Hỗ trợ linh hoạt API camelCase lẫn data format ngắn gọn
   const id = course.id || course.courseId || 'c1';
-  const title = course.title || course.courseTitle || 'Khóa học chưa đặt tên';
+  // console.log("courseId:", id);
+  const title = course.title || 'lỗi title ko có trong enrolled';
   
   let instructorName = 'TS. Nguyễn Hoàng Nam';
   if (typeof course.instructor === 'string') {

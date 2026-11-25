@@ -5,6 +5,7 @@ import ProfileModal from './common/ProfileModal';
 import NotificationCenter from './common/NotificationCenter';
 import RequireRoleRoute from './common/RequireRoleRoute';
 import RoleSwitcher from './common/RoleSwitcher';
+import CertificateTemplate from './common/CertificateTemplate';
 
 // Reusable Dynamic Cards
 import {
@@ -27,6 +28,7 @@ export {
   NotificationCenter,
   RequireRoleRoute,
   RoleSwitcher,
+  CertificateTemplate,
   CourseCard,
   EnrolledCourseCard,
   ReviewCard,
@@ -46,6 +48,7 @@ export default {
   NotificationCenter,
   RequireRoleRoute,
   RoleSwitcher,
+  CertificateTemplate,
   CourseCard,
   EnrolledCourseCard,
   ReviewCard,

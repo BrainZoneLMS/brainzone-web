@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import courseService from '../../../api/course-service';
+import CategoryIcon from '../CategoryIcon';
 
 export default function CategoryDetailModal({
   isOpen,
@@ -182,10 +183,13 @@ export default function CategoryDetailModal({
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-[#EAECF0] flex items-center justify-between bg-[#F8F9FC]">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-rose-50 text-[#D92D20] flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-xl">
-                {categoryDetail?.iconUrl || category.icon || 'category'}
-              </span>
+            <span className="w-10 h-10 rounded-xl bg-rose-50 text-[#D92D20] flex items-center justify-center shrink-0 overflow-hidden">
+              <CategoryIcon
+                icon={categoryDetail?.icon || category?.icon}
+                iconUrl={categoryDetail?.iconUrl || category?.iconUrl}
+                name={title}
+                size="lg"
+              />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">

@@ -46,33 +46,33 @@ export default function InstructorCourseManagementTab({
 
   return (
     <section className="space-y-6 animate-pop-in">
-      {/* 1. Header & Quick Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+      {/* 1. Header & Quick Action (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-              PHÂN HỆ GIẢNG VIÊN
+          <div className="flex items-center gap-2 flex-wrap mb-1.5">
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              Phân hệ Giảng viên
             </span>
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-red-50 text-[#D92D20] border border-red-200">
-              QUẢN LÝ KHÓA HỌC
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-50 text-[#D92D20]">
+              {metrics.total} khóa học
             </span>
           </div>
-          <h2 className="text-xl font-bold text-[#101828] tracking-tight mt-1">
-            Không Gian Quản Lý Khóa Học
-          </h2>
-          <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+            Quản Lý Khóa Học
+          </h1>
+          <p className="text-sm text-[#475467] mt-1">
             Khởi tạo khóa học, tra cứu, hiệu đính metadata, xóa bản nháp và nộp duyệt xuất bản
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
           <button
             type="button"
             onClick={handleOpenCreateCourse}
-            className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-base">add_circle</span>
-            <span>Tạo Mới Khóa Học</span>
+            <span className="material-symbols-outlined text-lg">add_circle</span>
+            <span>Tạo Khóa Học Mới</span>
           </button>
         </div>
       </div>

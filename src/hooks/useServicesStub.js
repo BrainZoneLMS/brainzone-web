@@ -552,7 +552,9 @@ export function useCommunity() {
     setLoading(true);
     try {
       const lessonId = data.lessonId || '00000000-0000-0000-0000-000000000000';
+      const courseId = data.courseId || '00000000-0000-0000-0000-000000000000';
       const res = await communityService.createQaThread(lessonId, {
+        courseId,
         title: data.title,
         content: data.body || data.content,
         videoTimestampSeconds: data.videoTimestampSeconds || 0

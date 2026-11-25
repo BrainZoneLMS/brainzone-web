@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import VideoPlayerEmbed from '../../common/VideoPlayerEmbed';
 import AttachmentPreviewModal from '../../common/AttachmentPreviewModal';
 
@@ -24,15 +24,53 @@ export default function InstructorMediaTab({
   handleDeleteAttachment,
   currentCourseStatus = 'draft',
   currentVersionMode = 'draft',
-  handleSetVersionMode
+  handleSetVersionMode,
+  setActiveTab,
+  handleOpenCreateCourse
 }) {
   const [previewAttachment, setPreviewAttachment] = useState(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isUrlModalOpen, setIsUrlModalOpen] = useState(false);
   const [urlFormData, setUrlFormData] = useState({ name: '', url: '', type: 'PDF' });
-  const fileInputRef = useRef(null);
+  const [lessonSearch, setLessonSearch] = useState('');
+  const [isVideoDetailModalOpen, setIsVideoDetailModalOpen] = useState(false);
+  const [isReadingEditorOpen, setIsReadingEditorOpen] = useState(false);
 
-  // File extension helper cho icon
+  const fileInputRef = useRef(null);
+  const videoFileInputRef = useRef(null);
+
+  // Danh sách toàn bộ bài học trong khóa học
+  const allLessons = useMemo(() => {
+    if (!courseData?.modules) return [];
+    return courseData.modules.flatMap((m, mIdx) =>
+      (m.lessons || []).map((les, lIdx) => ({
+        ...les,
+        moduleIndex: mIdx + 1,
+        moduleTitle: m.title || `Chương ${mIdx + 1}`,
+        lessonOrder: `${mIdx + 1}.${lIdx + 1}`
+      }))
+    );
+  }, [courseData]);
+
+  // Lọc bài học theo tìm kiếm
+  const filteredLessons = useMemo(() => {
+    if (!lessonSearch.trim()) return allLessons;
+    const term = lessonSearch.toLowerCase();
+    return allLessons.filter(
+      (l) => l.title?.toLowerCase().includes(term) || l.moduleTitle?.toLowerCase().includes(term)
+    );
+  }, [allLessons, lessonSearch]);
+
+  // Kiểm tra xem bài học hiện tại đã có video hay chưa
+  const hasVideo = Boolean(
+    activeLesson?.videoUrl ||
+    activeLesson?.videoSource === 'minio' ||
+    activeLesson?.videoSource === 's3' ||
+    activeLesson?.videoKey ||
+    (activeVideoTab === 'youtube' && youtubeInputUrl?.trim())
+  );
+
+  // File extension helper cho icon tài liệu
   const getAttachmentIcon = (fileName = '') => {
     const ext = fileName.split('.').pop()?.toLowerCase();
     if (['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'].includes(ext)) return 'image';
@@ -67,6 +105,14 @@ export default function InstructorMediaTab({
     e.target.value = '';
   };
 
+  const handleVideoFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleSimulateVideoUpload?.(file);
+    }
+    e.target.value = '';
+  };
+
   const handleDragOver = (e) => {
     e.preventDefault();
     setIsDraggingOver(true);
@@ -91,107 +137,315 @@ export default function InstructorMediaTab({
 
   return (
     <section className="space-y-6 animate-pop-in">
-      {/* Header & Target Lesson Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+      {/* 1. Header & Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-[#101828] tracking-tight">
-            Quản Lý Video - Tài Liệu Đính Kèm
-          </h2>
-          <p className="text-xs sm:text-sm text-[#475467] mt-0.5">
-            Lưu trữ MinIO S3 nội bộ, mã hóa đa phân giải HLS và xem trước trực tiếp bài giảng
+          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
+            Video &amp; Tài Liệu
+          </h1>
+          <p className="text-sm text-[#475467] mt-1">
+            Quản lý video bài giảng, tài liệu đính kèm và nội dung đọc cho từng bài học.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-bold text-[#667085]">Chọn bài học:</span>
-          <select
-            value={activeMediaLessonId}
-            onChange={(e) => setActiveMediaLessonId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs cursor-pointer max-w-[260px]"
+
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab?.('curriculum')}
+            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            {courseData.modules.flatMap((m) =>
-              m.lessons.map((les) => (
-                <option key={les.lessonId || les.id} value={les.lessonId || les.id}>
-                  {les.title} ({les.type})
-                </option>
-              ))
-            )}
-          </select>
+            <span className="material-symbols-outlined text-lg">edit_note</span>
+            <span>Đề Cương Bài Học</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenCreateCourse}
+            className="h-9 sm:h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-[#344054] font-medium text-xs sm:text-sm shadow-2xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Tạo thêm khóa học mới"
+          >
+            <span className="material-symbols-outlined text-base">add</span>
+            <span>Tạo Khóa Học</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Media Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Video Uploader & Source Switcher (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Video Source Tabs Card */}
-          <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-xl text-[#D92D20]">videocam</span>
-                <h3 className="text-base font-bold text-[#101828]">Nguồn Video Bài Giảng</h3>
+      {/* 2. Top Notice Banner */}
+      <div className="p-3.5 bg-white border border-[#EAECF0] rounded-xl flex items-center gap-3 text-xs text-[#475467] shadow-2xs">
+        <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">info</span>
+        <span>Tạo khóa học và bài học trước khi thêm video hoặc tài liệu.</span>
+      </div>
+
+      {/* 3. Main 2-Column Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Danh sách bài học (4 / 12) */}
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-sm text-[#101828]">Danh sách bài học</h2>
+            <span className="text-xs font-mono font-semibold text-[#667085]">
+              {allLessons.length}
+            </span>
+          </div>
+
+          {/* Ô tìm kiếm bài học */}
+          <div className="relative">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#667085] text-base">
+              search
+            </span>
+            <input
+              type="text"
+              value={lessonSearch}
+              onChange={(e) => setLessonSearch(e.target.value)}
+              placeholder="Tìm bài học..."
+              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+            />
+          </div>
+
+          {/* Content bài học: Danh sách hoặc Trạng thái rỗng */}
+          {allLessons.length === 0 ? (
+            /* Trạng thái chưa có bài học như trong mockup */
+            <div className="py-10 text-center space-y-3">
+              <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center mx-auto text-slate-400">
+                <span className="material-symbols-outlined text-2xl">format_list_bulleted</span>
               </div>
-              <div className="flex items-center gap-1 bg-[#F2F4F7] p-1 rounded-xl text-xs">
+              <div className="font-bold text-sm text-[#101828]">Chưa có bài học</div>
+              <p className="text-xs text-[#667085] max-w-[200px] mx-auto leading-relaxed">
+                Tạo đề cương để tổ chức nội dung khóa học của bạn.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab?.('curriculum')}
+                className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer inline-flex items-center gap-1"
+              >
+                <span>Đề Cương &amp; Bài Học</span>
+                <span>→</span>
+              </button>
+            </div>
+          ) : (
+            /* Danh sách bài học cuộn */
+            <div className="space-y-1.5 max-h-[580px] overflow-y-auto custom-scrollbar -mr-1 pr-1">
+              {filteredLessons.map((les) => {
+                const isSelected = activeMediaLessonId === (les.lessonId || les.id);
+                const isVideo = les.type === 'video';
+                const hasVid = Boolean(les.videoUrl || les.videoSource);
+
+                return (
+                  <button
+                    key={les.lessonId || les.id}
+                    type="button"
+                    onClick={() => setActiveMediaLessonId(les.lessonId || les.id)}
+                    className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                      isSelected
+                        ? 'border-[#D92D20] bg-red-50/30 ring-1 ring-[#D92D20]/20'
+                        : 'border-[#EAECF0] hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`material-symbols-outlined text-lg shrink-0 ${
+                          isSelected
+                            ? 'text-[#D92D20]'
+                            : isVideo
+                            ? 'text-slate-500'
+                            : 'text-blue-500'
+                        }`}
+                      >
+                        {isVideo ? 'videocam' : 'article'}
+                      </span>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-xs font-semibold truncate ${
+                            isSelected ? 'text-[#D92D20]' : 'text-[#101828]'
+                          }`}
+                        >
+                          {les.title}
+                        </div>
+                        <div className="text-[10px] text-[#667085] flex items-center gap-1.5 mt-0.5">
+                          <span>{les.moduleTitle}</span>
+                          <span>•</span>
+                          <span>{les.duration || '15:00'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-1">
+                      {hasVid && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-emerald-500"
+                          title="Đã có video bài giảng"
+                        />
+                      )}
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {les.lessonOrder}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right Column: Video bài giảng & Tài liệu & Nội dung đọc (8 / 12) */}
+        <div className="lg:col-span-8 space-y-6">
+          {/* Card 1: Video Bài Giảng */}
+          <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-5">
+            {/* Header: Title + Lesson Badge */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-xl text-[#101828]">smart_display</span>
+                <h2 className="text-base font-bold text-[#101828]">Video bài giảng</h2>
+              </div>
+              <div>
+                {activeLesson ? (
+                  <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium">
+                    {activeLesson.title}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-500 text-xs font-medium">
+                    Chưa chọn bài học
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Sub-tabs Row: Tải lên trực tiếp | Amazon S3 | YouTube VÀ Đường dẫn chi tiết video căn phải */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F2F4F7] pb-3">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setActiveVideoTab('minio')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 'minio'
-                      ? 'bg-white text-[#101828] shadow-2xs'
+                      ? 'bg-red-50 text-[#D92D20]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
-                  MinIO (Nội bộ)
+                  Tải lên trực tiếp
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveVideoTab('s3')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 's3'
-                      ? 'bg-white text-[#101828] shadow-2xs'
+                      ? 'bg-red-50 text-[#D92D20]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
-                  AWS S3
+                  Amazon S3
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveVideoTab('youtube')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 'youtube'
-                      ? 'bg-white text-[#101828] shadow-2xs'
+                      ? 'bg-red-50 text-[#D92D20]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
                   YouTube
                 </button>
               </div>
+
+              {/* USER REQUIREMENT:
+                  "sẽ có thêm đường dẫn nằm cùng dòng với youtube nhưng được căng phải chữ màu đỏ khi rê chuột vào thì sẽ hiện đường kẽ chân. khi click vào thì nó sẽ hiện form video đã up lên"
+              */}
+              {hasVideo && (
+                <button
+                  type="button"
+                  onClick={() => setIsVideoDetailModalOpen(true)}
+                  className="text-[#D92D20] hover:underline text-xs font-semibold cursor-pointer sm:ml-auto flex items-center gap-1 transition-all self-start sm:self-auto"
+                  title="Nhấn để mở form chi tiết video đã tải lên"
+                >
+                  <span>Chi tiết video đã tải lên</span>
+                  <span className="material-symbols-outlined text-sm">open_in_new</span>
+                </button>
+              )}
             </div>
 
-            {/* Video Tab 1 & 2: MinIO / S3 Dropzone */}
-            {(activeVideoTab === 'minio' || activeVideoTab === 's3') && (
-              <div className="space-y-4">
-                <div className="border-2 border-dashed border-[#EAECF0] hover:border-[#D92D20] bg-slate-50/50 hover:bg-red-50/10 rounded-2xl p-8 text-center transition-all">
-                  <span className="material-symbols-outlined text-4xl text-[#D92D20] mb-2">cloud_upload</span>
-                  <div className="text-sm font-bold text-[#101828]">Kéo và thả video bài giảng vào đây</div>
-                  <p className="text-xs text-[#667085] mt-1">Hỗ trợ định dạng .MP4, .MOV, .MKV (Dung lượng tối đa 2GB)</p>
-                  <div className="mt-4 flex items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      disabled={isUploadingVideo}
-                      onClick={handleSimulateVideoUpload}
-                      className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50"
-                    >
-                      {isUploadingVideo ? 'Đang tải lên...' : 'Chọn file video từ máy'}
-                    </button>
-                  </div>
-                </div>
+            {/* Hidden native input for video upload */}
+            <input
+              type="file"
+              ref={videoFileInputRef}
+              onChange={handleVideoFileChange}
+              className="hidden"
+              accept=".mp4,.mov,.mkv,.webm"
+            />
 
-                {/* Progress Bar when uploading */}
+            {/* Video Body Content */}
+            {!activeLesson ? (
+              /* Chưa chọn bài học */
+              <div className="border-2 border-dashed border-[#EAECF0] rounded-2xl p-10 text-center space-y-2">
+                <div className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center mx-auto text-slate-400">
+                  <span className="material-symbols-outlined text-2xl">upload</span>
+                </div>
+                <div className="text-sm font-bold text-[#101828]">Chọn bài học để tải video lên</div>
+                <p className="text-xs text-[#667085]">Video sẽ được gắn với bài học bạn chọn.</p>
+              </div>
+            ) : (
+              /* Đã chọn bài học */
+              <div className="space-y-4">
+                {/* Tab: YouTube */}
+                {activeVideoTab === 'youtube' && (
+                  <form onSubmit={handleSaveYoutubeUrl} className="space-y-3">
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={youtubeInputUrl}
+                        onChange={(e) => setYoutubeInputUrl(e.target.value)}
+                        placeholder="Dán link YouTube (https://www.youtube.com/watch?v=...)"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer shrink-0"
+                      >
+                        Lưu link
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Tab: MinIO / S3 - Nếu chưa có video thì hiện khung upload */}
+                {(activeVideoTab === 'minio' || activeVideoTab === 's3') && !hasVideo && (
+                  <div
+                    onClick={() => videoFileInputRef.current?.click()}
+                    className="border-2 border-dashed border-[#EAECF0] hover:border-[#D92D20] bg-slate-50/50 hover:bg-red-50/10 rounded-2xl p-8 text-center transition-all cursor-pointer space-y-2"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center mx-auto">
+                      <span className="material-symbols-outlined text-2xl">cloud_upload</span>
+                    </div>
+                    <div className="text-sm font-bold text-[#101828]">
+                      Chọn video bài giảng để tải lên
+                    </div>
+                    <p className="text-xs text-[#667085]">
+                      Hỗ trợ MP4, MOV, MKV (Dung lượng tối đa 2GB)
+                    </p>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        disabled={isUploadingVideo}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          videoFileInputRef.current?.click();
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50 inline-flex items-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-base">upload_file</span>
+                        <span>{isUploadingVideo ? 'Đang tải lên...' : 'Chọn file từ máy'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Progress bar khi đang tải video */}
                 {isUploadingVideo && (
                   <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-2">
                     <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
-                      <span>Đang truyền phát trực tiếp đến cụm MinIO S3...</span>
-                      <span>{uploadProgress}%</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-sm animate-spin">sync</span>
+                        <span>Đang truyền phát tệp video đến máy chủ lưu trữ...</span>
+                      </span>
+                      <span className="font-mono font-bold">{uploadProgress}%</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-blue-200 overflow-hidden">
                       <div
@@ -202,299 +456,322 @@ export default function InstructorMediaTab({
                   </div>
                 )}
 
-                {/* Transcode Status Card */}
-                <div className="p-4 rounded-xl bg-slate-50 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-emerald-600 text-xl">check_circle</span>
-                    <div>
-                      <span className="font-bold text-[#101828]">Trạng thái video: Đã sẵn sàng phát</span>
-                      <p className="text-xs text-[#667085] mt-0.5">Thời lượng {activeLesson?.duration || '15:00'} • Định dạng video tải lên MinIO</p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    SẴN SÀNG
-                  </span>
-                </div>
-
-                {/* Live Video Preview cho MinIO / S3 */}
-                <div className="pt-3 border-t border-[#F2F4F7] space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#344054]">
-                    <span className="flex items-center gap-1.5 text-[#D92D20]">
-                      <span className="material-symbols-outlined text-base">visibility</span>
-                      <span>Xem trước Video Bài Giảng (HTML5 Video Player):</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-500">
-                      Thẻ &lt;video controls&gt;
-                    </span>
-                  </div>
-                  <div className="rounded-2xl overflow-hidden border border-[#EAECF0] bg-black shadow-xs">
-                    <VideoPlayerEmbed
-                      url={activeLesson?.videoUrl || (activeLesson?.videoSource === 'minio' ? 'http://localhost:9000/lms-docs/videos/sample.mp4' : '')}
-                      title={activeLesson?.title || 'Xem trước bài giảng'}
-                      aspectRatio="aspect-video"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Video Tab 3: YouTube */}
-            {activeVideoTab === 'youtube' && (
-              <div className="space-y-4">
-                <form onSubmit={handleSaveYoutubeUrl} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-[#344054]">Đường dẫn Video YouTube:</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="url"
-                        value={youtubeInputUrl}
-                        onChange={(e) => setYoutubeInputUrl(e.target.value)}
-                        placeholder="https://www.youtube.com/watch?v=..."
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                {/* USER REQUIREMENT:
+                    "khi upload video lên thì vẫn hiện xem trước"
+                    Hiển thị Video Preview khi đã có video
+                */}
+                {hasVideo && (
+                  <div className="space-y-3">
+                    <div className="rounded-2xl overflow-hidden border border-[#EAECF0] bg-black shadow-xs">
+                      <VideoPlayerEmbed
+                        url={
+                          activeVideoTab === 'youtube'
+                            ? youtubeInputUrl?.trim() || activeLesson?.videoUrl || 'https://www.youtube.com/watch?v=y8OnoxKotPQ'
+                            : activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'
+                        }
+                        title={activeLesson?.title || 'Xem trước bài giảng'}
+                        aspectRatio="aspect-video"
                       />
-                      <button
-                        type="submit"
-                        className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer"
-                      >
-                        Lưu URL
-                      </button>
+                    </div>
+
+                    {/* Dải trạng thái video bên dưới trình phát */}
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-[#EAECF0] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-emerald-600 text-lg">check_circle</span>
+                        <span className="font-medium text-[#101828]">
+                          Trạng thái: <strong>Sẵn sàng phát</strong> • Thời lượng: {activeLesson?.duration || '15:00'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => videoFileInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-100 text-[#344054] text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          Tải video khác
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <p className="text-xs text-[#667085]">
-                    Khuyến nghị sử dụng chế độ Unlisted (Không công khai) trên YouTube để bảo mật nội dung bài học.
-                  </p>
-                </form>
-
-                {/* Live Video Preview cho YouTube */}
-                <div className="pt-3 border-t border-[#F2F4F7] space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#344054]">
-                    <span className="flex items-center gap-1.5 text-[#D92D20]">
-                      <span className="material-symbols-outlined text-base">smart_display</span>
-                      <span>Xem trước Video YouTube (Nhúng thẻ &lt;iframe&gt;):</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-500">
-                      {youtubeInputUrl?.trim() ? 'Sẵn sàng nhúng' : 'Chờ nhập URL'}
-                    </span>
-                  </div>
-                  <div className="rounded-2xl overflow-hidden border border-[#EAECF0] bg-black shadow-xs">
-                    <VideoPlayerEmbed
-                      url={youtubeInputUrl?.trim() || activeLesson?.videoUrl || 'https://www.youtube.com/watch?v=y8OnoxKotPQ'}
-                      title={activeLesson?.title || 'Xem trước bài giảng YouTube'}
-                      aspectRatio="aspect-video"
-                    />
-                  </div>
-                </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Reading Lesson Content (If active lesson is type reading) */}
-          {activeLesson?.type === 'reading' && (
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
+          {/* Hàng 2 Cards bên dưới: Tài Liệu Đính Kèm & Nội Dung Đọc */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Card: Tài liệu đính kèm */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4 flex flex-col">
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-xl text-blue-600">article</span>
-                  <h3 className="text-base font-bold text-[#101828]">Nội Dung Bài Đọc (Markdown / Giáo Trình)</h3>
+                  <span className="material-symbols-outlined text-xl text-[#101828]">description</span>
+                  <h3 className="font-bold text-sm text-[#101828]">Tài liệu đính kèm</h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleSaveReadingContent}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
-                >
-                  Lưu nội dung bài đọc
-                </button>
+                <span className="text-xs font-mono font-semibold text-[#667085]">
+                  {activeLesson?.attachments?.length || 0}
+                </span>
               </div>
-              <textarea
-                rows={12}
-                value={readingContentDraft}
-                onChange={(e) => setReadingContentDraft(e.target.value)}
-                placeholder="Soạn nội dung giáo trình bài đọc tại đây..."
-                className="w-full p-4 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs leading-relaxed"
-              />
-            </div>
-          )}
-        </div>
 
-        {/* Right Column: Attachments Management with Real File Upload (5 cols) */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-xl text-[#D92D20]">attachment</span>
-                <h3 className="text-base font-bold text-[#101828]">Tài Liệu Đính Kèm</h3>
-                {currentCourseStatus === 'published' && (
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md border font-mono ${
-                      currentVersionMode === 'draft'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    }`}
-                  >
-                    {currentVersionMode === 'draft' ? 'Bản nháp' : 'Bản trực tiếp'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsUrlModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#344054] text-xs font-bold shadow-2xs cursor-pointer transition-colors flex items-center gap-1.5"
-                  title="Đính kèm từ URL / liên kết ngoài"
-                >
-                  <span className="material-symbols-outlined text-base text-slate-500">link</span>
-                  <span>Từ URL</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (currentCourseStatus === 'published' && currentVersionMode === 'live' && handleSetVersionMode) {
-                      handleSetVersionMode('draft');
-                    }
-                    fileInputRef.current?.click();
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer transition-colors flex items-center gap-1.5"
-                  title="Tải tệp từ máy tính"
-                >
-                  <span className="material-symbols-outlined text-base">upload_file</span>
-                  <span>Tải tệp lên</span>
-                </button>
-              </div>
-            </div>
+              <p className="text-xs text-[#667085]">Bổ sung tài liệu để học viên tải về.</p>
 
-            {/* Informational banner when viewing Live version of Published course */}
-            {currentCourseStatus === 'published' && currentVersionMode === 'live' && (
-              <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between text-xs text-emerald-900">
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-base text-emerald-700">verified</span>
-                  <span>Đang xem Bản trực tiếp. Chuyển sang Bản nháp để thêm tài liệu mới.</span>
-                </div>
-                {handleSetVersionMode && (
+              {/* Nút hành động */}
+              <div className="pt-2 text-center my-auto">
+                <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleSetVersionMode('draft')}
-                    className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] cursor-pointer transition-colors"
+                    disabled={!activeLesson}
+                    onClick={() => {
+                      if (currentCourseStatus === 'published' && currentVersionMode === 'live' && handleSetVersionMode) {
+                        handleSetVersionMode('draft');
+                      }
+                      fileInputRef.current?.click();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-[#344054] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
                   >
-                    Chuyển sang Bản nháp
+                    <span className="material-symbols-outlined text-base">add</span>
+                    <span>Thêm tài liệu</span>
                   </button>
+                  {activeLesson && (
+                    <button
+                      type="button"
+                      onClick={() => setIsUrlModalOpen(true)}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Đính kèm từ URL"
+                    >
+                      <span className="material-symbols-outlined text-sm">link</span>
+                      <span>Từ link</span>
+                    </button>
+                  )}
+                </div>
+
+                {!activeLesson && (
+                  <p className="text-[11px] text-[#94A3B8] mt-2">
+                    Chọn bài học để sử dụng chức năng này.
+                  </p>
                 )}
               </div>
-            )}
 
-            {/* Hidden native file input */}
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              className="hidden"
-              accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.rar,.tar,.gz,.png,.jpg,.jpeg,.webp,.svg,.txt,.sql"
-            />
-
-            {/* Drag & Drop Upload Dropzone */}
-            <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition-all ${
-                isDraggingOver
-                  ? 'border-[#D92D20] bg-red-50/50 scale-[1.01]'
-                  : 'border-[#EAECF0] hover:border-[#D92D20] bg-slate-50/60 hover:bg-red-50/15'
-              }`}
-            >
-              <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center mx-auto mb-2">
-                <span className="material-symbols-outlined text-2xl">cloud_upload</span>
-              </div>
-              <div className="text-xs font-bold text-[#101828]">
-                Kéo thả file vào đây hoặc <span className="text-[#D92D20] underline">chọn từ máy</span>
-              </div>
-              <p className="text-[11px] text-[#667085] mt-1">
-                Hỗ trợ PDF, Word, PowerPoint, Slide, ZIP, Ảnh (Tối đa 50MB)
-              </p>
-            </div>
-
-            {/* Upload Progress Bar when uploading */}
-            {isUploadingAttachment && (
-              <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/60 space-y-2 animate-pulse">
-                <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
-                  <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-sm animate-spin">sync</span>
-                    <span>Đang tải tệp đính kèm lên máy chủ MinIO...</span>
-                  </span>
-                  <span className="font-mono font-bold">{attachmentUploadProgress}%</span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-blue-200 overflow-hidden">
-                  <div
-                    className="h-full bg-blue-600 transition-all duration-300"
-                    style={{ width: `${attachmentUploadProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Attachment List */}
-            {(!activeLesson?.attachments || activeLesson.attachments.length === 0) ? (
-              <div className="py-6 text-center text-xs text-[#667085] space-y-1.5 border border-dashed border-[#EAECF0] rounded-xl bg-slate-50/40">
-                <span className="material-symbols-outlined text-2xl text-slate-300 block">folder_open</span>
-                <p className="font-semibold text-slate-600">Chưa có tài liệu đính kèm cho bài này.</p>
-                <p className="text-[11px] text-slate-400">Tải lên slide bài giảng, file lab thực hành hoặc sơ đồ kiến trúc.</p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-bold text-[#667085] uppercase tracking-wider px-0.5">
-                  Danh sách tài liệu ({activeLesson.attachments.length}):
-                </div>
-                {activeLesson.attachments.map((att) => {
-                  const attId = att.attachmentId || att.id;
-                  const attName = att.name || att.fileName || 'Tài liệu';
-                  const iconName = getAttachmentIcon(attName);
-                  return (
-                    <div
-                      key={attId}
-                      className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/70 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 text-xs shadow-2xs group"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="material-symbols-outlined text-2xl text-[#D92D20] shrink-0">
-                          {iconName}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-bold text-[#101828] truncate" title={attName}>{attName}</div>
-                          <div className="text-[11px] text-[#667085] flex items-center gap-1.5 mt-0.5">
-                            <span>{att.size || (att.fileSizeBytes ? `${Math.round(att.fileSizeBytes / 1024)} KB` : 'FILE')}</span>
-                            <span>•</span>
-                            <span className="uppercase font-mono text-[10px] text-slate-500 font-semibold">{att.ext || att.type || 'FILE'}</span>
-                          </div>
+              {/* Danh sách tài liệu hiện có (nếu có) */}
+              {activeLesson?.attachments && activeLesson.attachments.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#F2F4F7]">
+                  {activeLesson.attachments.map((att) => {
+                    const attId = att.attachmentId || att.id;
+                    const attName = att.name || att.fileName || 'Tài liệu';
+                    const iconName = getAttachmentIcon(attName);
+                    return (
+                      <div
+                        key={attId}
+                        className="p-2.5 rounded-xl border border-[#EAECF0] bg-slate-50/70 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">
+                            {iconName}
+                          </span>
+                          <span className="font-semibold text-[#101828] truncate text-xs" title={attName}>
+                            {attName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewAttachment(att)}
+                            className="p-1 rounded-md text-slate-500 hover:text-[#D92D20] cursor-pointer"
+                            title="Xem trước"
+                          >
+                            <span className="material-symbols-outlined text-sm">visibility</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAttachment(attId, attName)}
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Xóa"
+                          >
+                            <span className="material-symbols-outlined text-sm">delete</span>
+                          </button>
                         </div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {/* Nút Xem trước tệp đính kèm */}
-                        <button
-                          type="button"
-                          onClick={() => setPreviewAttachment(att)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:border-[#D92D20] hover:text-[#D92D20] text-[#344054] text-xs font-bold flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
-                          title="Xem trước tài liệu"
-                        >
-                          <span className="material-symbols-outlined text-sm">visibility</span>
-                          <span>Xem</span>
-                        </button>
-                        {/* Nút Xóa hình sọt rác (DELETE API) */}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAttachment(attId, attName)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 cursor-pointer transition-all flex items-center justify-center"
-                          title="Xóa tài liệu đính kèm"
-                        >
-                          <span className="material-symbols-outlined text-base">delete</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+            {/* Card: Nội dung đọc */}
+            <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4 flex flex-col">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-xl text-[#101828]">format_list_bulleted</span>
+                  <h3 className="font-bold text-sm text-[#101828]">Nội dung đọc</h3>
+                </div>
               </div>
-            )}
+
+              <p className="text-xs text-[#667085]">Soạn nội dung văn bản cho bài học.</p>
+
+              {/* Nút hành động */}
+              <div className="pt-2 text-center my-auto">
+                <button
+                  type="button"
+                  disabled={!activeLesson}
+                  onClick={() => setIsReadingEditorOpen((prev) => !prev)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-[#344054] font-medium text-xs transition-colors cursor-pointer"
+                >
+                  {isReadingEditorOpen ? 'Đóng soạn thảo' : 'Soạn nội dung'}
+                </button>
+
+                {!activeLesson && (
+                  <p className="text-[11px] text-[#94A3B8] mt-2">
+                    Chọn bài học để sử dụng chức năng này.
+                  </p>
+                )}
+              </div>
+
+              {/* Form soạn thảo mở rộng */}
+              {isReadingEditorOpen && activeLesson && (
+                <div className="pt-3 border-t border-[#F2F4F7] space-y-2">
+                  <textarea
+                    rows={6}
+                    value={readingContentDraft}
+                    onChange={(e) => setReadingContentDraft(e.target.value)}
+                    placeholder="Soạn nội dung giáo trình bài đọc tại đây..."
+                    className="w-full p-3 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveReadingContent}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                    >
+                      Lưu nội dung
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      {/* 4. Bottom Tip Banner */}
+      <div className="p-3.5 bg-slate-50 border border-[#EAECF0] rounded-xl flex items-center gap-2.5 text-xs text-[#475467]">
+        <span className="material-symbols-outlined text-base text-[#667085] shrink-0">info</span>
+        <span>Mẹo: Sắp xếp đề cương trước, sau đó thêm video và tài liệu cho từng bài học.</span>
+      </div>
+
+      {/* ================= MODAL: FORM VIDEO ĐÃ TẢI LÊN ================= */}
+      {/* USER REQUIREMENT:
+          "khi click vào thì nó sẽ hiện form video đã up lên"
+      */}
+      {isVideoDetailModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-pop-in space-y-5 p-6 sm:p-7">
+            {/* Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-[#EAECF0]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-2xl">movie</span>
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-[#101828]">Thông Tin Video Đã Tải Lên</h3>
+                  <p className="text-xs text-[#667085]">
+                    Bài học: <strong>{activeLesson?.title || 'Chưa đặt tên'}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVideoDetailModalOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            {/* Video preview nhỏ */}
+            <div className="rounded-xl overflow-hidden border border-[#EAECF0] bg-black">
+              <VideoPlayerEmbed
+                url={
+                  activeVideoTab === 'youtube'
+                    ? youtubeInputUrl?.trim() || activeLesson?.videoUrl || 'https://www.youtube.com/watch?v=y8OnoxKotPQ'
+                    : activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'
+                }
+                title={activeLesson?.title || 'Xem trước bài giảng'}
+                aspectRatio="aspect-video"
+              />
+            </div>
+
+            {/* Detailed Form Fields */}
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                  <div className="text-[11px] text-[#667085] font-medium">Nguồn lưu trữ</div>
+                  <div className="font-bold text-[#101828] mt-0.5">
+                    {activeVideoTab === 'youtube' ? 'YouTube Embed' : activeVideoTab === 's3' ? 'Amazon AWS S3' : 'MinIO S3 (Nội bộ)'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                  <div className="text-[11px] text-[#667085] font-medium">Thời lượng video</div>
+                  <div className="font-bold text-[#101828] mt-0.5">
+                    {activeLesson?.duration || '15:00'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                <div className="text-[11px] text-[#667085] font-medium">Đường dẫn tệp / URL</div>
+                <div className="font-mono text-xs text-[#101828] truncate mt-0.5" title={activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'}>
+                  {activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                  <div className="text-[11px] text-[#667085] font-medium">Định dạng mã hóa</div>
+                  <div className="font-semibold text-emerald-700 mt-0.5">
+                    HLS Multi-Bitrate (1080p, 720p, 480p)
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
+                  <div className="text-[11px] text-[#667085] font-medium">Trạng thái phát trực tiếp</div>
+                  <div className="font-semibold text-emerald-700 mt-0.5 flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span>Sẵn sàng phát</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Action buttons */}
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#EAECF0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsVideoDetailModalOpen(false);
+                  videoFileInputRef.current?.click();
+                }}
+                className="px-4 py-2 rounded-xl border border-[#EAECF0] hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+              >
+                Thay thế video khác
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsVideoDetailModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#0E1424] hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden file input for attachment upload */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        className="hidden"
+        accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.rar,.tar,.gz,.png,.jpg,.jpeg,.webp,.svg,.txt,.sql"
+      />
 
       {/* Modal Đính Kèm Tài Liệu Từ URL */}
       {isUrlModalOpen && (
@@ -581,7 +858,7 @@ export default function InstructorMediaTab({
         </div>
       )}
 
-      {/* Modal Xem Trước Tệp Đính Kèm (PDF, Image, Document) */}
+      {/* Modal Xem Trước Tệp Đính Kèm */}
       <AttachmentPreviewModal
         isOpen={Boolean(previewAttachment)}
         attachment={previewAttachment}

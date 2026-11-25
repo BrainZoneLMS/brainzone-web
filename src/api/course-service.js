@@ -172,6 +172,15 @@ const courseService = {
     return courseClient.get(`/api/v1/courses/${courseId}/preview-lessons/${lessonId}`);
   },
 
+  /**
+   * Lấy danh sách bài thi trắc nghiệm (Quiz) theo Chapter ID từ Course Service (BFF sang Assessment Service)
+   * GET /api/v1/courses/chapters/{chapterId}/quizzes
+   * @param {string} chapterId
+   */
+  getChapterQuizzes: (chapterId) => {
+    return courseClient.get(`/api/v1/courses/chapters/${chapterId}/quizzes`);
+  },
+
   // =======================================================================
   // 3. Nhóm API Giảng viên Quản lý Khóa học & Đề cương (ROLE_INSTRUCTOR)
   // =======================================================================

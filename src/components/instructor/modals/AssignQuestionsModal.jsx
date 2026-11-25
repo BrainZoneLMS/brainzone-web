@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import assessmentService from '../../../api/assessment-service';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function AssignQuestionsModal({
   isOpen,
   onClose,
@@ -15,8 +17,6 @@ export default function AssignQuestionsModal({
   setCourseData,
   addToast
 }) {
-  if (!isOpen) return null;
-
   const currentModule = courseData?.modules?.[assignQuizModuleIndex];
   const existingQuiz = currentModule?.quiz;
 
@@ -33,6 +33,19 @@ export default function AssignQuestionsModal({
   const [shuffleQuestions, setShuffleQuestions] = useState(
     existingQuiz?.shuffleQuestions !== undefined ? existingQuiz.shuffleQuestions : true
   );
+
+  // Đồng bộ lại form khi mở modal hoặc chọn module khác
+  useEffect(() => {
+    if (isOpen && currentModule) {
+      const q = currentModule.quiz;
+      setQuizTitle(q?.title || (currentModule ? `Bài Kiểm Tra Đánh Giá: ${currentModule.title}` : 'Bài Kiểm Tra Đánh Giá'));
+      setQuizDescription(q?.description || 'Học viên cần đạt điểm tối thiểu để được xác nhận hoàn thành nội dung chương mục.');
+      setDurationMinutes(q?.duration || 15);
+      setPassingScorePercent(q?.passScore || 70);
+      setMaxRetakes(q?.maxRetakes !== undefined ? q.maxRetakes : 3);
+      setShuffleQuestions(q?.shuffleQuestions !== undefined ? q.shuffleQuestions : true);
+    }
+  }, [isOpen, assignQuizModuleIndex, currentModule]);
 
   // Bộ lọc tìm kiếm câu hỏi & Ngân hàng đề thi
   const [searchQuery, setSearchQuery] = useState('');
@@ -160,8 +173,11 @@ export default function AssignQuestionsModal({
     try {
       const targetCourseId = courseId || currentModule?.courseId;
       const targetChapterId = currentModule?.chapterId || currentModule?.id;
-      const validQuestionIds = selectedQuestionIdsForQuiz.filter(Boolean);
-      if (targetCourseId && targetChapterId && validQuestionIds.length > 0) {
+      const isCourseUuid = targetCourseId && UUID_REGEX.test(targetCourseId);
+      const isChapterUuid = targetChapterId && UUID_REGEX.test(targetChapterId);
+      const validQuestionUuids = selectedQuestionIdsForQuiz.filter((qId) => qId && UUID_REGEX.test(qId));
+
+      if (isCourseUuid && isChapterUuid && validQuestionUuids.length > 0) {
         const createRes = await assessmentService.createQuiz({
           courseId: targetCourseId,
           chapterId: targetChapterId,
@@ -170,7 +186,7 @@ export default function AssignQuestionsModal({
           durationMinutes: Number(durationMinutes),
           passingScorePercent: Number(passingScorePercent),
           maxRetakes: Number(maxRetakes),
-          questionAssignments: validQuestionIds.map((qId, idx) => {
+          questionAssignments: validQuestionUuids.map((qId, idx) => {
             const foundQ = allAvailableQuestions.find((item) => item.id === qId);
             return {
               questionId: qId,
@@ -208,6 +224,8 @@ export default function AssignQuestionsModal({
             console.warn('localStorage cache notice:', e);
           }
         }
+      } else if (!isCourseUuid || !isChapterUuid) {
+        console.info('[AssignQuestionsModal] Course/Chapter is not a saved backend UUID yet. Storing quiz locally in curriculum state.');
       }
     } catch (err) {
       console.warn('[AssignQuestionsModal] createQuiz fallback local:', err.message);
@@ -242,6 +260,8 @@ export default function AssignQuestionsModal({
       'success'
     );
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-pop-in">

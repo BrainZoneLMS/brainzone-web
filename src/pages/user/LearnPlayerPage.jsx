@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../styles/learn-player.css';
 import { useAuth, useCourses, useCommunity } from '../../hooks';
-import communityService from '../../api/community-service';
+import communityService, { extractProblemMessage } from '../../api/community-service';
 import courseService from '../../api/course-service';
 import enrollmentService, { getOrCreateDeviceId } from '../../api/enrollment-service';
 import assessmentService from '../../api/assessment-service';
@@ -13,10 +13,7 @@ import { getRoleRedirectPath, SYSTEM_ROLES } from '../../utils/roleRouting';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Mapping ID đề thi chuẩn hóa đã lưu trữ trong Assessment DB theo khóa học
-const KNOWN_COURSE_QUIZZES = {
-  'eee1af67-4db6-4f68-8571-e72da396fdf7': '1abecf1c-a51b-4644-9283-0806617f5353'
-};
+
 
 // Format seconds to mm:ss (hàm thuần túy nằm ngoài component để không bị tái tạo khi re-render)
 function formatTime(secs) {
@@ -97,7 +94,7 @@ export default function LearnPlayerPage() {
   // QA Forum State
   const [qaThreads, setQaThreads] = useState([]);
   const [qaFilter, setQaFilter] = useState('all'); // 'all' | 'mine' | 'resolved' | 'unresolved'
-  const [newQuestionForm, setNewQuestionForm] = useState({ title: '', body: '', timestamp: '07:12' });
+  const [newQuestionForm, setNewQuestionForm] = useState({ title: '', body: '', timestamp: '00:00' });
   const [activeReplyId, setActiveReplyId] = useState(null);
   const [replyInput, setReplyInput] = useState('');
 
@@ -134,16 +131,43 @@ export default function LearnPlayerPage() {
   const allQuizzes = useMemo(() => {
     const list = [];
     curriculumModules.forEach((m) => {
-      if (Array.isArray(m?.quizzes)) {
-        m.quizzes.forEach((q) => list.push(q));
+      if (Array.isArray(m?.quizzes) && m.quizzes.length > 0) {
+        m.quizzes.forEach((q) => {
+          const qId = q.id || q.quizId || q.quiz_id || q.quizz_id;
+          if (qId && !list.some((existing) => (existing.id || existing.quizId || existing.quiz_id || existing.quizz_id) === qId)) {
+            list.push(q);
+          }
+        });
+      } else if (m?.quiz && (m.quiz.id || m.quiz.quizId || m.quiz.quiz_id || m.quiz.quizz_id)) {
+        const qId = m.quiz.id || m.quiz.quizId || m.quiz.quiz_id || m.quiz.quizz_id;
+        if (!list.some((existing) => (existing.id || existing.quizId || existing.quiz_id || existing.quizz_id) === qId)) {
+          list.push(m.quiz);
+        }
       }
     });
     return list;
   }, [curriculumModules]);
 
   const finalQuiz = useMemo(() => {
-    return allQuizzes.length > 0 ? allQuizzes[allQuizzes.length - 1] : null;
-  }, [allQuizzes]);
+    if (allQuizzes.length === 0) return null;
+    let savedCourseQuizId = null;
+    try {
+      savedCourseQuizId = localStorage.getItem(`quiz_course_${courseId}`);
+    } catch (e) {}
+    if (savedCourseQuizId) {
+      const match = allQuizzes.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === savedCourseQuizId);
+      if (match) return match;
+    }
+    if (quizOverviewData?.quizId) {
+      const match = allQuizzes.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === quizOverviewData.quizId);
+      if (match) return match;
+    }
+    // Mặc định bài thi mới nhất / ưu tiên hàng đầu (index 0)
+    return allQuizzes[0];
+  }, [allQuizzes, courseId, quizOverviewData]);
+
+  // console.log("allQuizzes: ", allQuizzes);
+  // console.log("finalQuizzes: ", finalQuiz);
 
   // Chuyển sang bài học tiếp theo theo tiến độ thực tế
   const handleGoToNextLesson = useCallback(async () => {
@@ -345,6 +369,21 @@ export default function LearnPlayerPage() {
   useEffect(() => {
     if (!isPlaying || lessonMode !== 'video' || !currentLesson?.id || !UUID_REGEX.test(currentLesson.id)) return;
     const interval = setInterval(() => {
+      // Ghi nhận thời gian học tích lũy và ngày hoạt động thực tế vào localStorage cho học viên
+      try {
+        const uid = user?.userId || user?.id || 'current';
+        const currentSecs = parseInt(localStorage.getItem(`brainzone_study_seconds_${uid}`) || '0', 10);
+        localStorage.setItem(`brainzone_study_seconds_${uid}`, String(currentSecs + 10));
+
+        const today = new Date().toISOString().split('T')[0];
+        const rawDates = localStorage.getItem(`brainzone_activity_dates_${uid}`);
+        const dates = rawDates ? JSON.parse(rawDates) : [];
+        if (!dates.includes(today)) {
+          dates.push(today);
+          localStorage.setItem(`brainzone_activity_dates_${uid}`, JSON.stringify(dates));
+        }
+      } catch {}
+
       enrollmentService.sendPlaybackHeartbeat(currentLesson.id, {
         sessionId: playbackSessionIdRef.current || `sess-${Date.now()}`,
         deviceId,
@@ -359,7 +398,7 @@ export default function LearnPlayerPage() {
       });
     }, 10000);
     return () => clearInterval(interval);
-  }, [isPlaying, lessonMode, currentLesson?.id, deviceId, duration]);
+  }, [isPlaying, lessonMode, currentLesson?.id, deviceId, duration, user?.userId, user?.id]);
 
   // Tự động giải quyết courseId thật nếu URL chưa truyền hoặc đang dùng ID mock
   useEffect(() => {
@@ -450,41 +489,117 @@ export default function LearnPlayerPage() {
 
         if (!isMounted) return;
 
-        const modulesList = Array.isArray(rawModules) ? rawModules : [];
+        let modulesList = Array.isArray(rawModules) ? rawModules : [];
+
+        // Nạp và bổ sung danh sách quiz từ Course Service (OpenFeign / Assessment Service) nếu chapter chưa có
+        try {
+          const enrichedModules = await Promise.all(
+            modulesList.map(async (m) => {
+              const chId = m.id || m.chapterId;
+              let existingQuizzes = Array.isArray(m?.quizzes) && m.quizzes.length > 0 ? [...m.quizzes] : [];
+              if (existingQuizzes.length === 0 && m?.quiz && (m.quiz.id || m.quiz.quizId)) {
+                existingQuizzes.push(m.quiz);
+              }
+              if (chId && UUID_REGEX.test(chId)) {
+                try {
+                  const qRes = await courseService.getChapterQuizzes(chId);
+                  const qList = Array.isArray(qRes) ? qRes : qRes?.quizzes || qRes?.data || [];
+                  if (Array.isArray(qList) && qList.length > 0) {
+                    // Ưu tiên bài quiz được gán trong draft (m.quiz) nếu có
+                    const assignedId = m?.quiz?.id || m?.quiz?.quizId;
+                    if (assignedId) {
+                      const matchIdx = qList.findIndex((q) => (q.id || q.quizId) === assignedId);
+                      if (matchIdx > 0) {
+                        const matched = qList.splice(matchIdx, 1)[0];
+                        qList.unshift(matched);
+                      }
+                    }
+                    return { ...m, quizzes: qList, quiz: qList[0] };
+                  }
+                } catch (e) {
+                  // Bỏ qua nếu chương không có bài quiz
+                }
+              }
+              return existingQuizzes.length > 0 ? { ...m, quizzes: existingQuizzes, quiz: existingQuizzes[0] } : m;
+            })
+          );
+          modulesList = enrichedModules;
+        } catch (e) {}
+
+        if (!isMounted) return;
         setCurriculumModules(modulesList);
 
         // Phân giải bài thi trắc nghiệm của khóa học (Assessment Service)
+        const urlQuizId =
+          searchParams.get('quizId') ||
+          searchParams.get('quiz_id') ||
+          searchParams.get('quizz_id') ||
+          searchParams.get('quizzId') ||
+          searchParams.get('id');
+
+        let savedCourseQuizId = null;
+        try {
+          savedCourseQuizId = localStorage.getItem(`quiz_course_${courseId}`);
+        } catch (e) {}
+
         let resolvedQuizId = null;
-        for (const m of modulesList) {
-          if (Array.isArray(m?.quizzes) && m.quizzes.length > 0) {
-            resolvedQuizId = m.quizzes[0].id || m.quizzes[0].quizId;
-            break;
+
+        // Ưu tiên 1: Tham số từ URL nếu hợp lệ
+        if (urlQuizId && UUID_REGEX.test(urlQuizId)) {
+          resolvedQuizId = urlQuizId;
+        }
+
+        // Ưu tiên 2: savedCourseQuizId nếu đã lưu và có trong đề cương
+        if (!resolvedQuizId && savedCourseQuizId) {
+          const matchInModules = modulesList.some(
+            (m) =>
+              (m?.quiz && (m.quiz.id === savedCourseQuizId || m.quiz.quizId === savedCourseQuizId)) ||
+              (Array.isArray(m?.quizzes) && m.quizzes.some((q) => (q.id || q.quizId) === savedCourseQuizId))
+          );
+          if (matchInModules) {
+            resolvedQuizId = savedCourseQuizId;
           }
         }
-        if (!resolvedQuizId && searchParams.get('quizId')) {
-          resolvedQuizId = searchParams.get('quizId');
+
+        // Ưu tiên 3: Module có quiz gán trực tiếp (m.quiz) hoặc m.quizzes[0]
+        if (!resolvedQuizId) {
+          for (const m of modulesList) {
+            if (m?.quiz && (m.quiz.id || m.quiz.quizId)) {
+              resolvedQuizId = m.quiz.id || m.quiz.quizId;
+              break;
+            }
+            if (Array.isArray(m?.quizzes) && m.quizzes.length > 0) {
+              resolvedQuizId = m.quizzes[0].id || m.quizzes[0].quizId;
+              break;
+            }
+          }
         }
+
+        // Ưu tiên 4: savedCourseQuizId kể cả chưa map trong modules
+        if (!resolvedQuizId && savedCourseQuizId) {
+          resolvedQuizId = savedCourseQuizId;
+        }
+
+        // Ưu tiên 5: Cache theo chapter
         if (!resolvedQuizId) {
           try {
-            resolvedQuizId = localStorage.getItem(`quiz_course_${courseId}`);
-            if (!resolvedQuizId) {
-              for (const m of modulesList) {
-                const chId = m.id || m.chapterId;
-                const cached = localStorage.getItem(`quiz_chapter_${chId}`);
-                if (cached) {
-                  resolvedQuizId = cached;
-                  break;
-                }
+            for (const m of modulesList) {
+              const chId = m.id || m.chapterId;
+              const cached = localStorage.getItem(`quiz_chapter_${chId}`);
+              if (cached && UUID_REGEX.test(cached)) {
+                resolvedQuizId = cached;
+                break;
               }
             }
           } catch (e) {}
         }
-        if (!resolvedQuizId && KNOWN_COURSE_QUIZZES[courseId]) {
-          resolvedQuizId = KNOWN_COURSE_QUIZZES[courseId];
-        }
 
         if (resolvedQuizId && isMounted) {
           try {
+            try {
+              localStorage.setItem(`quiz_course_${courseId}`, resolvedQuizId);
+            } catch (e) {}
+
             // Gọi GET /api/v1/quizzes/{id}/overview (UC-STU-07) để lấy tiêu đề & thông số bài thi hiển thị trên UI
             const ovRes = await assessmentService.getQuizOverview(resolvedQuizId);
             const ovData = ovRes?.data || ovRes;
@@ -503,7 +618,6 @@ export default function LearnPlayerPage() {
                       return {
                         ...mod,
                         quizzes: [
-                          ...existingQuizzes,
                           {
                             id: ovData.quizId,
                             quizId: ovData.quizId,
@@ -511,7 +625,8 @@ export default function LearnPlayerPage() {
                             durationMinutes: ovData.durationMinutes,
                             totalQuestions: ovData.totalQuestions,
                             passingScorePercent: ovData.passingScorePercent
-                          }
+                          },
+                          ...existingQuizzes
                         ]
                       };
                     }
@@ -688,7 +803,7 @@ export default function LearnPlayerPage() {
   useEffect(() => {
     let isMounted = true;
     if (currentLesson?.id) {
-      communityService.getLessonQaThreads(currentLesson.id)
+      communityService.getLessonQaThreads(currentLesson.id, {}, { includeAnswers: true })
         .then((res) => {
           const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
           if (isMounted) {
@@ -697,10 +812,10 @@ export default function LearnPlayerPage() {
                 const mapped = list.map((t) => ({
                   id: t.id || t.threadId,
                   isPinned: Boolean(t.isPinned),
-                  author: t.authorName || t.studentName || 'Học viên',
+                  author: t.authorName || t.studentName || (user?.userId && t.studentId === user.userId ? (user.fullName || 'Bạn') : 'Học viên'),
                   authorRole: t.authorRole || 'Học viên',
                   avatarBg: 'bg-[#E5382E]',
-                  avatarText: (t.authorName || 'HV').slice(0, 2).toUpperCase(),
+                  avatarText: (t.authorName || t.studentName || 'HV').slice(0, 2).toUpperCase(),
                   time: t.createdAt ? new Date(t.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
                   title: t.title || 'Câu hỏi thảo luận',
                   body: t.content || '',
@@ -709,8 +824,8 @@ export default function LearnPlayerPage() {
                   isMine: user?.userId ? t.studentId === user.userId : false,
                   replies: (t.answers || []).map((a) => ({
                     id: a.id || a.answerId,
-                    author: a.authorName || 'Người phản hồi',
-                    role: a.authorRole || 'Thành viên',
+                    author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Thành viên'),
+                    role: a.authorRole || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
                     time: a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
                     body: a.content || ''
                   }))
@@ -723,13 +838,13 @@ export default function LearnPlayerPage() {
           }
         })
         .catch((err) => {
-          console.warn(`[LearnPlayer] getLessonQaThreads(${currentLesson.id}) fallback:`, err.message);
+          console.warn(`[LearnPlayer] getLessonQaThreads(${currentLesson.id}) notice:`, err.message);
         });
     }
     return () => {
       isMounted = false;
     };
-  }, [currentLesson?.id, user]);
+  }, [currentLesson?.id, user, formatTime, isDemo]);
 
   // Handle QA Submit (mục 5.1 POST /api/v1/lessons/{lessonId}/qa/threads)
   const handleAskQuestion = async (e) => {
@@ -741,21 +856,31 @@ export default function LearnPlayerPage() {
       return;
     }
 
-    // Tìm UUID thật nếu currentLesson.id đang dùng ID mẫu (ví dụ 'les-3-2')
+    // Tìm UUID thật của bài học
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const lessonId = currentLesson?.id || currentLesson?.lessonId;
-    if(!UUID_REGEX.text(lessonId || '')){
-      window.showToast?.('Không thể đăng câu hỏi','Không tìm thấy ID bài học hợp lệ', 'error');
+    if (!UUID_REGEX.test(lessonId || '')) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Không thể đăng câu hỏi', 'ID bài học hiện tại không phải UUID hợp lệ trên hệ thống.', 'error');
+      }
+      return;
+    }
+
+    const resolvedCourseId = courseId || currentLesson?.courseId || courseDetail?.id;
+    if (!resolvedCourseId || !UUID_REGEX.test(resolvedCourseId)) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Thiếu thông tin', 'Không tìm thấy ID khóa học hợp lệ để liên kết câu hỏi.', 'warning');
+      }
       return;
     }
 
     try {
-      const res = await communityService.createQaThread(lessonId, {
+      const created = await communityService.createQaThread(lessonId, {
+        courseId: resolvedCourseId,
         title: newQuestionForm.title.trim(),
         content: newQuestionForm.body.trim(),
         videoTimestampSeconds: Math.floor(currentTime)
       });
-      const created = res?.data || res;
       const newThread = {
         ...created,
         id: created?.id || `qa-${Date.now()}`,
@@ -765,8 +890,8 @@ export default function LearnPlayerPage() {
         avatarBg: 'bg-[#E5382E]',
         avatarText: (user?.fullName || 'HV').slice(0, 2).toUpperCase(),
         time: 'Vừa xong',
-        title: newQuestionForm.title,
-        body: newQuestionForm.body,
+        title: newQuestionForm.title.trim(),
+        body: newQuestionForm.body.trim(),
         timestamp: newQuestionForm.timestamp || formatTime(currentTime),
         status: 'unresolved',
         isMine: true,
@@ -778,9 +903,51 @@ export default function LearnPlayerPage() {
       }
       setNewQuestionForm({ title: '', body: '', timestamp: formatTime(currentTime) });
     } catch (err) {
-      console.warn('[handleAskQuestion] Fallback local insertion:', err.message);
+      console.warn('[handleAskQuestion] Lỗi tạo thread:', err.message);
+
+      // Tự động xử lý trường hợp học viên chưa có bản ghi ghi danh trên enrollment-service (HTTP 403 NOT_ENROLLED)
+      const errDetail = String(err.response?.data?.detail || err.response?.data?.message || err.message || '').toLowerCase();
+      const isNotEnrolled = err.response?.status === 403 && (errDetail.includes('enrolled') || errDetail.includes('enrollment'));
+
+      if (isNotEnrolled && resolvedCourseId) {
+        try {
+          await enrollmentService.enrollCourse(resolvedCourseId);
+          const retried = await communityService.createQaThread(lessonId, {
+            courseId: resolvedCourseId,
+            title: newQuestionForm.title.trim(),
+            content: newQuestionForm.body.trim(),
+            videoTimestampSeconds: Math.floor(currentTime)
+          });
+          const newThread = {
+            ...retried,
+            id: retried?.id || `qa-${Date.now()}`,
+            isPinned: false,
+            author: user?.fullName || 'Bạn',
+            authorRole: 'Học viên',
+            avatarBg: 'bg-[#E5382E]',
+            avatarText: (user?.fullName || 'HV').slice(0, 2).toUpperCase(),
+            time: 'Vừa xong',
+            title: newQuestionForm.title.trim(),
+            body: newQuestionForm.body.trim(),
+            timestamp: newQuestionForm.timestamp || formatTime(currentTime),
+            status: 'unresolved',
+            isMine: true,
+            replies: []
+          };
+          setQaThreads(prev => [newThread, ...prev]);
+          if (typeof window.showToast === 'function') {
+            window.showToast('Đã đăng thảo luận', 'Đã kích hoạt ghi danh và đăng câu hỏi thảo luận thành công!', 'success');
+          }
+          setNewQuestionForm({ title: '', body: '', timestamp: formatTime(currentTime) });
+          return;
+        } catch (retryErr) {
+          console.warn('[handleAskQuestion] Thử kích hoạt ghi danh tự động thất bại:', retryErr.message);
+        }
+      }
+
+      const msg = extractProblemMessage(err, 'Không thể gửi câu hỏi thảo luận');
       if (typeof window.showToast === 'function') {
-        window.showToast('Đã đăng thảo luận', 'Câu hỏi đã được lưu tạm.', 'info');
+        window.showToast('Lỗi gửi câu hỏi', msg, 'error');
       }
     }
   };
@@ -788,31 +955,33 @@ export default function LearnPlayerPage() {
   // Handle Reply Submit (mục 5.1 POST /api/v1/qa/threads/{threadId}/answers)
   const handleReplySubmit = async (threadId) => {
     if (!replyInput.trim()) return;
+    const contentText = replyInput.trim();
     try {
-      const res = await communityService.addQaAnswer(threadId, {
-        content: replyInput.trim()
+      const created = await communityService.addQaAnswer(threadId, {
+        content: contentText
       });
-      const created = res?.data?.data || res?.data;
       const newRep = {
-        ...crated,
-        id: created?.id,
+        id: created?.id || `rep-${Date.now()}`,
         author: user?.fullName || 'Bạn',
-        role: 'Học viên',
+        role: user?.roles?.includes('ROLE_INSTRUCTOR') ? 'Giảng viên' : 'Học viên',
         time: 'Vừa xong',
-        body: replyInput
+        body: created?.content || contentText
       };
       setQaThreads(prev => prev.map(t => t.id === threadId ? {
         ...t,
-        replies: [...t.replies, newRep]
+        replies: [...(t.replies || []), newRep]
       } : t));
       setReplyInput('');
       setActiveReplyId(null);
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã gửi phản hồi', 'Phản hồi của bạn đã được ghi nhận.', 'success');
+      }
     } catch (err) {
-      console.warn('[handleReplySubmit] Fallback local insertion:', err.message);
-      setQaThreads(prev => prev.map(t => t.id === threadId ? {
-        ...t,
-        replies: [...t.replies, newRep]
-      } : t));
+      console.warn('[handleReplySubmit] Lỗi phản hồi:', err.message);
+      const msg = extractProblemMessage(err, 'Lỗi gửi phản hồi');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Không thể phản hồi', msg, 'error');
+      }
     }
   };
 
@@ -820,12 +989,16 @@ export default function LearnPlayerPage() {
   const handleDeleteQa = async (id) => {
     try {
       await communityService.deleteQaThread(id);
+      setQaThreads(prev => prev.filter(t => t.id !== id));
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã xóa', 'Thảo luận đã được gỡ bỏ.', 'info');
+      }
     } catch (err) {
-      console.warn('[handleDeleteQa] Fallback local removal:', err.message);
-    }
-    setQaThreads(prev => prev.filter(t => t.id !== id));
-    if (typeof window.showToast === 'function') {
-      window.showToast('Đã xóa', 'Thảo luận đã được gỡ bỏ.', 'info');
+      console.warn('[handleDeleteQa] Lỗi xóa câu hỏi:', err.message);
+      const msg = extractProblemMessage(err, 'Lỗi khi xóa thảo luận');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi thao tác', msg, 'error');
+      }
     }
   };
 
@@ -833,12 +1006,16 @@ export default function LearnPlayerPage() {
   const handleResolveQa = async (threadId) => {
     try {
       await communityService.resolveQaThread(threadId, { isResolved: true });
+      setQaThreads(prev => prev.map(t => t.id === threadId ? { ...t, status: 'resolved' } : t));
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã giải quyết', 'Chủ đề thảo luận đã được đánh dấu hoàn tất.', 'success');
+      }
     } catch (err) {
-      console.warn('[handleResolveQa] Fallback:', err.message);
-    }
-    setQaThreads(prev => prev.map(t => t.id === threadId ? { ...t, status: 'resolved' } : t));
-    if (typeof window.showToast === 'function') {
-      window.showToast('Đã giải quyết', 'Chủ đề thảo luận đã được đánh dấu hoàn tất.', 'success');
+      console.warn('[handleResolveQa] Lỗi resolve thread:', err.message);
+      const msg = extractProblemMessage(err, 'Lỗi cập nhật trạng thái');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi thao tác', msg, 'error');
+      }
     }
   };
 
@@ -1579,27 +1756,33 @@ export default function LearnPlayerPage() {
                         })}
 
                         {/* Quizzes theo chương mục (Assessment Service) */}
-                        {Array.isArray(mod.quizzes) && mod.quizzes.map((q, qIdx) => {
-                          const quizKey = q.id || q.quizId;
-                          return (
-                            <Link
-                              key={quizKey || qIdx}
-                              to={`/quiz-room?quizId=${quizKey}&courseId=${courseId}`}
-                              className="flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer transition-colors bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/90 text-[#0E1424] font-medium"
-                            >
-                              <span className="flex items-center gap-1.5 truncate">
-                                <span className="material-symbols-outlined text-sm shrink-0 text-amber-700">quiz</span>
-                                <span className="truncate">{q.title || `Bài kiểm tra trắc nghiệm`}</span>
-                                <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300 shrink-0">
-                                  QUIZ
+                        {(() => {
+                          const chapterQuizzes = Array.isArray(mod.quizzes) && mod.quizzes.length > 0
+                            ? mod.quizzes
+                            : (mod.quiz && (mod.quiz.id || mod.quiz.quizId) ? [mod.quiz] : []);
+                          return chapterQuizzes.map((q, qIdx) => {
+                            const quizKey = q.id || q.quizId || q.quiz_id || q.quizz_id;
+                            const chId = mod.id || mod.chapterId || '';
+                            return (
+                              <Link
+                                key={quizKey || qIdx}
+                                to={`/quiz-room?quizId=${quizKey}&quiz_id=${quizKey}&quizz_id=${quizKey}&courseId=${courseId}${chId ? `&chapterId=${chId}` : ''}`}
+                                className="flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer transition-colors bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/90 text-[#0E1424] font-medium"
+                              >
+                                <span className="flex items-center gap-1.5 truncate">
+                                  <span className="material-symbols-outlined text-sm shrink-0 text-amber-700">quiz</span>
+                                  <span className="truncate">{q.title || `Bài kiểm tra trắc nghiệm`}</span>
+                                  <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300 shrink-0">
+                                    QUIZ
+                                  </span>
                                 </span>
-                              </span>
-                              <span className="font-mono text-xs text-amber-900 shrink-0">
-                                {q.totalQuestions ? `${q.totalQuestions} câu` : ''} {q.durationMinutes ? `• ${q.durationMinutes}p` : ''}
-                              </span>
-                            </Link>
-                          );
-                        })}
+                                <span className="font-mono text-xs text-amber-900 shrink-0">
+                                  {q.totalQuestions ? `${q.totalQuestions} câu` : ''} {q.durationMinutes ? `• ${q.durationMinutes}p` : ''}
+                                </span>
+                              </Link>
+                            );
+                          });
+                        })()}
                       </div>
                     </div>
                   );
@@ -1627,14 +1810,19 @@ export default function LearnPlayerPage() {
                   <p className="text-xs text-[#6E6E7A]">
                     {(quizOverviewData?.totalQuestions ?? finalQuiz?.totalQuestions) ? `${quizOverviewData?.totalQuestions ?? finalQuiz?.totalQuestions} câu hỏi • ` : ''}
                     {(quizOverviewData?.durationMinutes ?? finalQuiz?.durationMinutes) ? `${quizOverviewData?.durationMinutes ?? finalQuiz?.durationMinutes} phút • ` : ''}
-                    Đạt chuẩn ≥ {quizOverviewData?.passingScorePercent ?? 80}% để nhận Chứng chỉ số Ed25519 cấp bởi BrainZone LMS.
+                    Đạt chuẩn ≥ {quizOverviewData?.passingScorePercent ?? 80}% để nhận Chứng chỉ số cấp bởi BrainZone LMS.
                   </p>
-                  <Link
-                    to={`/quiz-room?quizId=${quizOverviewData?.quizId || finalQuiz?.id || finalQuiz?.quizId}&courseId=${courseId}`}
-                    className="tactile-btn inline-block px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-sm cursor-pointer"
-                  >
-                    Vào Phòng Thi Đánh Giá
-                  </Link>
+                  {(() => {
+                    const targetQuizId = quizOverviewData?.quizId || finalQuiz?.id || finalQuiz?.quizId;
+                    return (
+                      <Link
+                        to={`/quiz-room?quizId=${targetQuizId}&quiz_id=${targetQuizId}&quizz_id=${targetQuizId}&courseId=${courseId}`}
+                        className="tactile-btn inline-block px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-sm cursor-pointer"
+                      >
+                        Vào Phòng Thi Đánh Giá
+                      </Link>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-[#ECECF1] bg-[#F8FAFC] p-5 text-center space-y-2">

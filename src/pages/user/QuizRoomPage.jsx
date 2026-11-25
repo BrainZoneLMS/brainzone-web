@@ -3,19 +3,29 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
 import courseService from '../../api/course-service';
+import assessmentService from '../../api/assessment-service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Mapping ID đề thi chuẩn hóa đã lưu trữ trong Assessment DB theo khóa học
-const KNOWN_COURSE_QUIZZES = {
-  'eee1af67-4db6-4f68-8571-e72da396fdf7': '1abecf1c-a51b-4644-9283-0806617f5353'
-};
+
 
 export default function QuizRoomPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawQuizId = searchParams.get('quizId');
-  const courseId = searchParams.get('courseId') || searchParams.get('id') || '';
+  const rawQuizId =
+    searchParams.get('quizId') ||
+    searchParams.get('quiz_id') ||
+    searchParams.get('quizz_id') ||
+    searchParams.get('quizzId') ||
+    (searchParams.get('id') && UUID_REGEX.test(searchParams.get('id')) && searchParams.get('id') !== (searchParams.get('courseId') || searchParams.get('id'))
+      ? searchParams.get('id')
+      : null);
+  const courseId = searchParams.get('courseId') || '';
+  const rawChapterId =
+    searchParams.get('chapterId') ||
+    searchParams.get('chapter_id') ||
+    searchParams.get('chapter') ||
+    '';
 
   const [resolvedQuizId, setResolvedQuizId] = useState(() => {
     return (rawQuizId && UUID_REGEX.test(rawQuizId)) ? rawQuizId : null;
@@ -90,7 +100,7 @@ export default function QuizRoomPage() {
 
   const totalQuestions = serverQuestions.length;
 
-  // 1. Phân giải quizId thật: Nếu URL chưa có quizId mà có courseId, tự động tra cứu để tìm quizId thật từ khóa học
+  // 1. Phân giải quizId thật: Nếu URL chưa có quizId, tìm theo chapterId hoặc courseId
   useEffect(() => {
     let isMounted = true;
     if (rawQuizId && UUID_REGEX.test(rawQuizId)) {
@@ -98,6 +108,30 @@ export default function QuizRoomPage() {
       return;
     }
 
+    // Nếu có chapterId: Gọi trực tiếp GET /api/v1/courses/chapters/{chapterId}/quizzes
+    if (rawChapterId && UUID_REGEX.test(rawChapterId)) {
+      setIsLoadingQuiz(true);
+      setQuizError(null);
+      (async () => {
+        try {
+          const qRes = await courseService.getChapterQuizzes(rawChapterId);
+          const qList = Array.isArray(qRes) ? qRes : qRes?.quizzes || qRes?.data || [];
+          if (Array.isArray(qList) && qList.length > 0) {
+            const savedCourseQuizId = courseId ? localStorage.getItem(`quiz_course_${courseId}`) : null;
+            const matched = savedCourseQuizId ? qList.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === savedCourseQuizId) : null;
+            const chosen = matched || qList[0];
+            const qId = chosen?.id || chosen?.quizId || chosen?.quiz_id || chosen?.quizz_id;
+            if (isMounted && qId) {
+              setResolvedQuizId(qId);
+              setSearchParams({ quizId: qId, quiz_id: qId, quizz_id: qId, courseId, chapterId: rawChapterId }, { replace: true });
+              return;
+            }
+          }
+        } catch (e) {}
+      })();
+    }
+
+    // Nếu có courseId: Tra cứu danh sách chương mục và quiz của khóa học
     if (courseId && UUID_REGEX.test(courseId)) {
       setIsLoadingQuiz(true);
       setQuizError(null);
@@ -113,22 +147,50 @@ export default function QuizRoomPage() {
           }
 
           let foundQuiz = null;
+          const savedCourseQuizId = localStorage.getItem(`quiz_course_${courseId}`);
+
           if (Array.isArray(chapters)) {
-            const allQuizzes = chapters.flatMap((ch) => ch.quizzes || []);
+            const allQuizzes = [];
+            chapters.forEach((ch) => {
+              if (Array.isArray(ch.quizzes) && ch.quizzes.length > 0) {
+                ch.quizzes.forEach((q) => allQuizzes.push(q));
+              } else if (ch.quiz && (ch.quiz.id || ch.quiz.quizId || ch.quiz.quiz_id || ch.quiz.quizz_id)) {
+                allQuizzes.push(ch.quiz);
+              }
+            });
+
             if (allQuizzes.length > 0) {
-              foundQuiz = allQuizzes[0];
+              const matched = allQuizzes.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === savedCourseQuizId);
+              foundQuiz = matched || allQuizzes[0];
             }
           }
 
-          let qId = foundQuiz?.id || foundQuiz?.quizId;
+          let qId = foundQuiz?.id || foundQuiz?.quizId || foundQuiz?.quiz_id || foundQuiz?.quizz_id;
+          if (!qId && Array.isArray(chapters)) {
+            for (const ch of chapters) {
+              const chId = ch.id || ch.chapterId || ch.chapter_id;
+              if (chId && UUID_REGEX.test(chId)) {
+                try {
+                  const qRes = await courseService.getChapterQuizzes(chId);
+                  const qList = Array.isArray(qRes) ? qRes : qRes?.quizzes || qRes?.data || [];
+                  if (Array.isArray(qList) && qList.length > 0) {
+                    const matched = qList.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === savedCourseQuizId);
+                    const chosen = matched || qList[0];
+                    qId = chosen?.id || chosen?.quizId || chosen?.quiz_id || chosen?.quizz_id;
+                    break;
+                  }
+                } catch (e) {}
+              }
+            }
+          }
           if (!qId) {
             try {
-              qId = localStorage.getItem(`quiz_course_${courseId}`);
+              qId = savedCourseQuizId;
               if (!qId && Array.isArray(chapters)) {
                 for (const ch of chapters) {
-                  const chId = ch.id || ch.chapterId;
+                  const chId = ch.id || ch.chapterId || ch.chapter_id;
                   const cached = localStorage.getItem(`quiz_chapter_${chId}`);
-                  if (cached) {
+                  if (cached && UUID_REGEX.test(cached)) {
                     qId = cached;
                     break;
                   }
@@ -136,14 +198,11 @@ export default function QuizRoomPage() {
               }
             } catch (e) {}
           }
-          if (!qId && KNOWN_COURSE_QUIZZES[courseId]) {
-            qId = KNOWN_COURSE_QUIZZES[courseId];
-          }
 
           if (isMounted) {
             if (qId) {
               setResolvedQuizId(qId);
-              setSearchParams({ quizId: qId, courseId }, { replace: true });
+              setSearchParams({ quizId: qId, quiz_id: qId, quizz_id: qId, courseId }, { replace: true });
             } else {
               setQuizError('Khóa học này hiện chưa có bài thi khảo thí nào được công bố.');
               setIsLoadingQuiz(false);
@@ -159,26 +218,67 @@ export default function QuizRoomPage() {
       return;
     }
 
-    if (!rawQuizId && !courseId) {
+    if (!rawQuizId && !courseId && !rawChapterId) {
       setQuizError('Không tìm thấy thông tin bài thi hoặc khóa học hợp lệ. Vui lòng quay lại đề cương khóa học để chọn bài thi.');
       setIsLoadingQuiz(false);
     }
-  }, [rawQuizId, courseId, setSearchParams]);
+  }, [rawQuizId, rawChapterId, courseId, setSearchParams]);
 
-  // 2. Tải thông tin tổng quan bài thi (overview) - CHƯA BẮT ĐẦU LÀM BÀI
+  // 2. Tải danh sách lịch sử các lần thi của học viên (GET /api/v1/quizzes/{id}/attempts - UC-STU-08)
+  const loadAttemptsHistory = useCallback(async (quizId) => {
+    const targetQuizId = quizId || resolvedQuizId;
+    if (!targetQuizId) return [];
+    setIsLoadingHistory(true);
+    try {
+      const res = await assessmentService.getQuizAttemptsHistory(targetQuizId, { page: 0, size: 20 });
+      const rawPayload = res?.data || res;
+      const historyData = rawPayload?.data || rawPayload;
+      const list = Array.isArray(historyData?.attempts)
+        ? historyData.attempts
+        : (Array.isArray(rawPayload?.attempts)
+            ? rawPayload.attempts
+            : (Array.isArray(rawPayload) ? rawPayload : []));
+
+      setAttemptsHistory(list);
+
+      if (historyData) {
+        setQuizMeta((prev) => ({
+          ...prev,
+          bestScore: historyData.bestScore != null ? Number(historyData.bestScore) : prev.bestScore,
+          hasPassed: historyData.hasPassed != null ? Boolean(historyData.hasPassed) : prev.hasPassed,
+          remainingRetakes: historyData.remainingRetakes != null ? Number(historyData.remainingRetakes) : prev.remainingRetakes,
+          attemptsUsed: list.length > 0 ? list.length : (historyData.attemptsUsed != null ? Number(historyData.attemptsUsed) : prev.attemptsUsed)
+        }));
+      }
+      return list;
+    } catch (err) {
+      console.warn('[QuizRoom] loadAttemptsHistory error:', err?.message);
+      return [];
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, [resolvedQuizId]);
+
+  // 3. Tải thông tin tổng quan bài thi (overview) VÀ lịch sử làm bài (attempts)
   useEffect(() => {
     if (!resolvedQuizId) return;
     let isMounted = true;
     setIsLoadingQuiz(true);
     setQuizError(null);
 
+    // Gọi đồng thời:
     // API 1: GET /api/v1/quizzes/{id}/overview (UC-STU-07)
-    fetchQuiz(resolvedQuizId)
-      .then((overviewRes) => {
+    // API 5: GET /api/v1/quizzes/{id}/attempts (UC-STU-08)
+    Promise.all([
+      fetchQuiz(resolvedQuizId),
+      loadAttemptsHistory(resolvedQuizId)
+    ])
+      .then(([overviewRes]) => {
         if (!isMounted) return;
         const overview = overviewRes?.data || overviewRes;
         if (overview) {
-          setQuizMeta({
+          setQuizMeta((prev) => ({
+            ...prev,
             quizId: overview.quizId || resolvedQuizId,
             title: overview.title || 'Bài Kiểm Tra Khảo Thí',
             description: overview.description || '',
@@ -186,14 +286,14 @@ export default function QuizRoomPage() {
             durationMinutes: Number(overview.durationMinutes ?? 20),
             totalQuestions: Number(overview.totalQuestions ?? 0),
             maxScore: Number(overview.maxScore ?? 0),
-            maxRetakes: Number(overview.maxRetakes ?? 1),
-            attemptsUsed: Number(overview.attemptsUsed ?? 0),
-            remainingRetakes: Number(overview.remainingRetakes ?? 1),
-            bestScore: Number(overview.bestScore ?? 0),
-            hasPassed: Boolean(overview.hasPassed),
+            maxRetakes: Number(overview.maxRetakes ?? prev.maxRetakes ?? 1),
+            attemptsUsed: Number(overview.attemptsUsed ?? prev.attemptsUsed ?? 0),
+            remainingRetakes: Number(overview.remainingRetakes ?? prev.remainingRetakes ?? 1),
+            bestScore: Number(overview.bestScore ?? prev.bestScore ?? 0),
+            hasPassed: Boolean(overview.hasPassed ?? prev.hasPassed),
             canStart: overview.canStart !== false,
             activeAttemptId: overview.activeAttemptId || null
-          });
+          }));
           setTotalSecondsLeft(Number(overview.durationMinutes ?? 20) * 60);
         }
       })
@@ -211,9 +311,9 @@ export default function QuizRoomPage() {
     return () => {
       isMounted = false;
     };
-  }, [resolvedQuizId, fetchQuiz]);
+  }, [resolvedQuizId, fetchQuiz, loadAttemptsHistory]);
 
-  // 3. Học viên chủ động bấm nút "Bắt Đầu Làm Bài" -> Gọi POST /api/v1/quizzes/{id}/start (UC-STU-07)
+  // 4. Học viên chủ động bấm nút "Bắt Đầu Làm Bài" -> Gọi POST /api/v1/quizzes/{id}/start (UC-STU-07)
   const handleStartExam = async () => {
     if (!quizMeta.canStart && !quizMeta.activeAttemptId && quizMeta.remainingRetakes <= 0) {
       if (typeof window.showToast === 'function') {
@@ -276,33 +376,10 @@ export default function QuizRoomPage() {
 
   // Load Attempt History khi mở Drawer (API: GET /api/v1/quizzes/{id}/attempts - UC-STU-08)
   useEffect(() => {
-    if (!isHistoryDrawerOpen || !resolvedQuizId) return;
-    let isMounted = true;
-    setIsLoadingHistory(true);
-    fetchAttemptsHistory(resolvedQuizId, { page: 0, size: 20 })
-      .then((res) => {
-        const payload = res?.data || res;
-        const list = payload?.attempts || payload?.data?.attempts || (Array.isArray(payload) ? payload : []);
-        if (isMounted && Array.isArray(list)) {
-          setAttemptsHistory(list);
-          const metaSource = payload?.data || payload;
-          if (metaSource?.bestScore != null) {
-            setQuizMeta((prev) => ({
-              ...prev,
-              bestScore: Number(metaSource.bestScore ?? prev.bestScore),
-              hasPassed: Boolean(metaSource.hasPassed ?? prev.hasPassed),
-              remainingRetakes: Number(metaSource.remainingRetakes ?? prev.remainingRetakes)
-            }));
-          }
-        }
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingHistory(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [isHistoryDrawerOpen, resolvedQuizId, fetchAttemptsHistory]);
+    if (isHistoryDrawerOpen && resolvedQuizId) {
+      loadAttemptsHistory(resolvedQuizId);
+    }
+  }, [isHistoryDrawerOpen, resolvedQuizId, loadAttemptsHistory]);
 
   // Đồng hồ đếm ngược & Tự động thu bài khi hết giờ (POST /api/v1/quizzes/attempts/{attemptId}/auto-submit)
   useEffect(() => {
@@ -512,8 +589,8 @@ export default function QuizRoomPage() {
         }
       }
 
-      // Làm mới lịch sử các lần thi
-      fetchAttemptsHistory(resolvedQuizId).catch(() => {});
+      // Làm mới lịch sử các lần thi (API 5: GET /api/v1/quizzes/{id}/attempts)
+      loadAttemptsHistory(resolvedQuizId).catch(() => {});
       setIsVerdictModalOpen(true);
     } catch (err) {
       console.error('[QuizRoom] submitQuiz error:', err);
@@ -533,7 +610,7 @@ export default function QuizRoomPage() {
     submitQuiz,
     autoSubmitQuiz,
     fetchAttemptDetail,
-    fetchAttemptsHistory
+    loadAttemptsHistory
   ]);
 
   const handleRetakeExam = async () => {
@@ -549,15 +626,33 @@ export default function QuizRoomPage() {
       const detail = await fetchAttemptDetail(attId);
       const payload = detail?.data || detail;
       if (payload && payload.reviewDetails) {
+        let questionsToUse = serverQuestions;
+        if (!questionsToUse || questionsToUse.length === 0) {
+          questionsToUse = payload.reviewDetails.map((rev, idx) => ({
+            id: rev.questionId,
+            qNum: idx + 1,
+            title: rev.questionText || `Câu hỏi số ${idx + 1}`,
+            questionType: rev.questionType || 'SINGLE_CHOICE',
+            points: Number(rev.points ?? 1.0),
+            options: (rev.correctAnswerIds || []).concat(rev.selectedAnswerIds || []).map((ansId, aIdx) => ({
+              key: ['A', 'B', 'C', 'D', 'E', 'F'][aIdx] || String(aIdx + 1),
+              text: `Đáp án ${['A', 'B', 'C', 'D', 'E', 'F'][aIdx] || aIdx + 1}`,
+              answerId: ansId,
+              displayOrder: aIdx + 1
+            }))
+          }));
+          setServerQuestions(questionsToUse);
+        }
+
         const revMap = {};
         const restoredAnswers = {};
 
-        payload.reviewDetails.forEach((rev) => {
-          const sq = serverQuestions.find((q) => q.id === rev.questionId);
+        payload.reviewDetails.forEach((rev, rIdx) => {
+          const sq = questionsToUse.find((q) => q.id === rev.questionId) || questionsToUse[rIdx];
           let correctKeys = [];
           let selectedKeys = [];
 
-          if (sq) {
+          if (sq && Array.isArray(sq.options) && sq.options.length > 0) {
             if (rev.correctAnswerIds && rev.correctAnswerIds.length > 0) {
               correctKeys = sq.options
                 .filter((o) => rev.correctAnswerIds.includes(o.answerId))
@@ -594,13 +689,14 @@ export default function QuizRoomPage() {
         // Hiển thị verdictStats tương ứng với lần làm bài được xem
         setVerdictStats({
           score: Number(payload.totalScore ?? 0),
-          maxScore: Number(payload.maxScore ?? totalQuestions),
+          maxScore: Number(payload.maxScore ?? (questionsToUse.length || totalQuestions)),
           accuracy: Number(payload.scorePercent ?? 0),
           passed: Boolean(payload.passed),
           timeSpent: 'Đã hoàn thành',
           attemptNumber: payload.attemptNumber
         });
 
+        setCurrentQuestionIdx(1);
         setIsReviewMode(true);
         setIsExamStarted(true);
       }
@@ -619,6 +715,422 @@ export default function QuizRoomPage() {
     }
     return list;
   }, [matrixFilter, userAnswers, flaggedQuestions, totalQuestions]);
+
+  // ================= MODAL RENDERERS =================
+
+  // 1. Modal Kết Quả Làm Bài (Verdict Modal)
+  const renderVerdictModal = () => {
+    if (!isVerdictModalOpen) return null;
+
+    const passingPercent = quizMeta.passingScorePercent || 80;
+    const isPassed = Boolean(verdictStats.passed);
+    const scoreVal = verdictStats.score ?? 0;
+    const maxScoreVal = verdictStats.maxScore || totalQuestions || 10;
+    const accuracyVal = verdictStats.accuracy ?? (maxScoreVal > 0 ? Math.round((scoreVal / maxScoreVal) * 100) : 0);
+    const bestScoreVal = verdictStats.bestScore !== undefined ? verdictStats.bestScore : scoreVal;
+
+    return (
+      <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+        <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-6 animate-pop-in relative">
+          {/* Nút đóng */}
+          <button
+            type="button"
+            onClick={() => setIsVerdictModalOpen(false)}
+            className="absolute top-5 right-5 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+            title="Đóng"
+          >
+            <span className="material-symbols-outlined text-lg">close</span>
+          </button>
+
+          {/* Biểu tượng trạng thái & Tiêu đề */}
+          <div className="text-center space-y-3 pt-2">
+            <div
+              className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border shadow-2xs ${
+                isPassed
+                  ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                  : 'bg-rose-50 text-rose-600 border-rose-100'
+              }`}
+            >
+              <span className="material-symbols-outlined text-3xl">
+                {isPassed ? 'check_circle' : 'cancel'}
+              </span>
+            </div>
+
+            <div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+                  isPassed
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                    : 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                }`}
+              >
+                <span>{isPassed ? '✓ Đạt yêu cầu' : 'Chưa đạt chuẩn'}</span>
+                <span className="text-slate-400 font-normal">•</span>
+                <span className="font-normal">Mức đạt ≥ {passingPercent}%</span>
+              </span>
+
+              <h2 className="text-xl sm:text-2xl font-bold text-[#0E1424] tracking-tight mt-2.5">
+                {isPassed ? 'Hoàn thành bài kiểm tra' : 'Kết quả bài kiểm tra'}
+              </h2>
+
+              <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-sm mx-auto mt-1 leading-relaxed">
+                {isPassed
+                  ? 'Chúc mừng bạn đã hoàn thành bài kiểm tra đạt chuẩn. Kết quả đã được ghi nhận vào hồ sơ học tập.'
+                  : 'Bạn chưa đạt mức điểm yêu cầu. Hãy xem lại phần giải thích chi tiết và ôn tập thêm nhé.'}
+              </p>
+            </div>
+
+            {verdictStats.isAutoSubmitted && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
+                <span className="material-symbols-outlined text-base">timer</span>
+                <span>Hệ thống đã tự động nộp bài do hết thời gian làm bài.</span>
+              </div>
+            )}
+          </div>
+
+          {/* Thẻ hiển thị điểm số & Chỉ số */}
+          <div className="bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl p-5 space-y-4">
+            <div className="flex items-end justify-between">
+              <div>
+                <div className="text-xs font-medium text-[#6E6E7A]">Điểm số đạt được</div>
+                <div className="flex items-baseline gap-1 mt-1">
+                  <span className={`text-3xl sm:text-4xl font-bold tracking-tight ${isPassed ? 'text-emerald-600' : 'text-[#E5382E]'}`}>
+                    {scoreVal}
+                  </span>
+                  <span className="text-sm font-medium text-[#94A3B8]">/ {maxScoreVal} điểm</span>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <div className="text-xs font-medium text-[#6E6E7A]">Tỷ lệ chính xác</div>
+                <div className="text-xl sm:text-2xl font-bold text-[#0E1424] mt-1 font-mono">
+                  {accuracyVal}%
+                </div>
+              </div>
+            </div>
+
+            {/* Thanh tiến trình với vạch chuẩn đạt */}
+            <div className="space-y-1.5">
+              <div className="relative w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    isPassed ? 'bg-emerald-500' : 'bg-[#E5382E]'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, accuracyVal))}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span>0%</span>
+                <span className="font-medium text-slate-500">Chuẩn đạt: {passingPercent}%</span>
+                <span>100%</span>
+              </div>
+            </div>
+
+            {/* Thông số phụ */}
+            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[#ECECF1] text-xs">
+              <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-[#ECECF1]">
+                <span className="text-[#6E6E7A]">Lần làm bài</span>
+                <span className="font-semibold text-[#0E1424] font-mono">#{verdictStats.attemptNumber || 1}</span>
+              </div>
+              <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-[#ECECF1]">
+                <span className="text-[#6E6E7A]">Điểm cao nhất</span>
+                <span className="font-semibold text-[#0E1424] font-mono">
+                  {bestScoreVal} / {maxScoreVal}
+                  {verdictStats.isBestScoreUpdated && (
+                    <span className="ml-1 text-[10px] text-emerald-600 font-bold font-sans">(Mới)</span>
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Các nút hành động */}
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-col sm:flex-row items-center gap-3">
+              <button
+                type="button"
+                onClick={handleRetakeExam}
+                disabled={quizMeta.remainingRetakes <= 0 && !quizMeta.canStart}
+                className={`w-full sm:flex-1 py-2.5 px-4 rounded-xl border text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                  quizMeta.remainingRetakes <= 0 && !quizMeta.canStart
+                    ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                    : 'border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424]'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">replay</span>
+                <span>Làm lại {quizMeta.remainingRetakes > 0 ? `(còn ${quizMeta.remainingRetakes} lượt)` : '(hết lượt)'}</span>
+              </button>
+
+              {isPassed && verdictStats.certificateUuid ? (
+                <Link
+                  to={`/certificate-verify?cert=${encodeURIComponent(verdictStats.certificateUuid)}`}
+                  className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs sm:text-sm font-medium shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <span className="material-symbols-outlined text-base">workspace_premium</span>
+                  <span>Nhận chứng chỉ</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsVerdictModalOpen(false);
+                    setIsReviewMode(true);
+                  }}
+                  className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#0E1424] hover:bg-slate-800 text-white text-xs sm:text-sm font-medium shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <span className="material-symbols-outlined text-base">fact_check</span>
+                  <span>Xem lời giải chi tiết</span>
+                </button>
+              )}
+            </div>
+
+            {isPassed && verdictStats.certificateUuid && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsVerdictModalOpen(false);
+                    setIsReviewMode(true);
+                  }}
+                  className="text-xs text-[#6E6E7A] hover:text-[#0E1424] font-medium transition-colors cursor-pointer inline-flex items-center gap-1"
+                >
+                  <span>Xem lại chi tiết bài làm &amp; đáp án</span>
+                  <span>→</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // 2. Modal Lịch Sử Các Lần Làm Bài (Attempt History Modal)
+  const renderHistoryModal = () => {
+    if (!isHistoryDrawerOpen) return null;
+
+    const passingPercent = quizMeta.passingScorePercent || 80;
+    const maxScoreAcrossAttempts = attemptsHistory.length > 0
+      ? Math.max(...attemptsHistory.map(a => Number(a.totalScore ?? a.score ?? 0)))
+      : 0;
+
+    return (
+      <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+        <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-2xl p-6 sm:p-8 space-y-5 animate-pop-in max-h-[88vh] flex flex-col">
+          {/* Header */}
+          <div className="flex items-start justify-between pb-4 border-b border-[#ECECF1]">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-700 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-xl">history</span>
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#0E1424] tracking-tight">
+                  Lịch sử các lần làm bài
+                </h2>
+                <p className="text-xs text-[#6E6E7A] mt-0.5">
+                  Chuẩn đạt ≥ {passingPercent}% • Công nhận kết quả lần có điểm cao nhất
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => loadAttemptsHistory(resolvedQuizId)}
+                disabled={isLoadingHistory}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                title="Làm mới lịch sử"
+              >
+                <span className={`material-symbols-outlined text-lg ${isLoadingHistory ? 'animate-spin text-[#E5382E]' : ''}`}>
+                  refresh
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsHistoryDrawerOpen(false)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                title="Đóng"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Summary Pill */}
+          {attemptsHistory.length > 0 && (
+            <div className="bg-[#F8FAFC] border border-[#ECECF1] rounded-xl px-4 py-3 flex items-center justify-between text-xs">
+              <div className="text-[#6E6E7A]">
+                Tổng số lượt thi: <span className="font-semibold text-[#0E1424]">{attemptsHistory.length} lần</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[#6E6E7A]">Điểm cao nhất:</span>
+                <span className="font-bold text-[#0E1424]">
+                  {quizMeta.bestScore || maxScoreAcrossAttempts} điểm
+                </span>
+                {quizMeta.hasPassed && (
+                  <span className="text-emerald-600 font-medium ml-1">✓ Đã đạt</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* List of Attempts */}
+          <div className="space-y-2.5 overflow-y-auto custom-scrollbar flex-1 -mr-1 pr-1">
+            {isLoadingHistory ? (
+              <div className="py-12 text-center text-xs text-[#6E6E7A] flex items-center justify-center gap-2">
+                <span className="material-symbols-outlined animate-spin text-lg text-[#E5382E]">progress_activity</span>
+                <span>Đang tải lịch sử các lần thi...</span>
+              </div>
+            ) : attemptsHistory.length > 0 ? (
+              attemptsHistory.map((att, idx) => {
+                const score = att.totalScore ?? att.score ?? 0;
+                const max = att.maxScore ?? quizMeta.maxScore ?? (totalQuestions || 10);
+                const percent = att.scorePercent ?? (max > 0 ? Math.round((score / max) * 100) : 0);
+                const isPassed = att.passed ?? (percent >= passingPercent);
+                const isTimedOut = att.status === 'TIMED_OUT';
+                const isBest = score === maxScoreAcrossAttempts && maxScoreAcrossAttempts > 0;
+
+                return (
+                  <div
+                    key={att.attemptId || idx}
+                    className="bg-white hover:bg-slate-50/70 rounded-xl border border-[#ECECF1] p-3.5 sm:p-4 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    {/* Left: Attempt number & status & date */}
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-[#0E1424]">
+                          Lần làm bài #{att.attemptNumber || idx + 1}
+                        </span>
+
+                        <span
+                          className={`text-[11px] font-medium px-2 py-0.5 rounded-md inline-flex items-center gap-1 ${
+                            isPassed
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/50'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200/50'
+                          }`}
+                        >
+                          {isPassed ? '✓ Đạt yêu cầu' : 'Chưa đạt'}
+                        </span>
+
+                        {isTimedOut && (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/50">
+                            Hết giờ
+                          </span>
+                        )}
+
+                        {isBest && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#0E1424] text-white">
+                            Điểm cao nhất
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-xs text-[#94A3B8] flex items-center gap-1">
+                        <span className="material-symbols-outlined text-xs">schedule</span>
+                        <span>{att.submittedAt ? new Date(att.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}</span>
+                      </div>
+                    </div>
+
+                    {/* Right: Score & View Review button */}
+                    <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#ECECF1]/60">
+                      <div className="text-left sm:text-right">
+                        <div className="text-base sm:text-lg font-bold text-[#0E1424] font-mono">
+                          {score} <span className="text-xs font-normal text-slate-400 font-sans">/ {max}</span>
+                          <span className="text-xs text-[#6E6E7A] font-sans font-medium ml-1.5">({percent}%)</span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleViewAttemptReview(att.attemptId)}
+                        className="px-3 py-1.5 rounded-lg border border-[#ECECF1] hover:border-slate-300 hover:bg-slate-50 text-xs font-medium text-[#0E1424] transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        <span className="material-symbols-outlined text-sm">visibility</span>
+                        <span>Xem lời giải</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="py-12 text-center text-[#6E6E7A] space-y-2">
+                <span className="material-symbols-outlined text-3xl text-slate-300">history_toggle_off</span>
+                <div className="font-semibold text-sm text-[#0E1424]">Chưa có lịch sử làm bài</div>
+                <p className="text-xs text-[#6E6E7A] max-w-xs mx-auto">
+                  Bạn chưa hoàn thành lượt thi nào cho bài kiểm tra này.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1] text-xs text-[#94A3B8]">
+            <span>Lưu ý: Chứng chỉ xét theo lượt thi có điểm cao nhất.</span>
+            <button
+              type="button"
+              onClick={() => setIsHistoryDrawerOpen(false)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0E1424] font-medium text-xs transition-colors cursor-pointer"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // 3. Modal Xác Nhận Nộp Bài (Submit Confirmation Modal)
+  const renderSubmitConfirmModal = () => {
+    if (!isSubmitConfirmOpen) return null;
+    return (
+      <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+        <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-md p-6 sm:p-7 space-y-5 animate-pop-in text-center">
+          <div className="w-12 h-12 rounded-2xl bg-red-50 text-[#E5382E] border border-red-100 flex items-center justify-center mx-auto shadow-2xs">
+            <span className="material-symbols-outlined text-2xl">send</span>
+          </div>
+
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-[#0E1424] tracking-tight">Xác nhận nộp bài thi?</h3>
+            <p className="text-xs text-[#6E6E7A] leading-relaxed max-w-xs mx-auto">
+              Sau khi nộp bài, hệ thống sẽ tự động chấm điểm và bạn có thể xem lại lời giải chi tiết ngay sau đó.
+            </p>
+          </div>
+
+          <div className="p-3.5 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-2 text-xs">
+            <div className="p-2 bg-white rounded-xl border border-[#ECECF1]">
+              <div className="text-[11px] text-[#6E6E7A]">Đã làm</div>
+              <div className="text-sm font-bold text-emerald-600 mt-0.5">{answeredCount} câu</div>
+            </div>
+            <div className="p-2 bg-white rounded-xl border border-[#ECECF1]">
+              <div className="text-[11px] text-[#6E6E7A]">Chưa làm</div>
+              <div className="text-sm font-bold text-[#0E1424] mt-0.5">{unansweredCount} câu</div>
+            </div>
+            <div className="p-2 bg-white rounded-xl border border-[#ECECF1]">
+              <div className="text-[11px] text-[#6E6E7A]">Đánh dấu</div>
+              <div className="text-sm font-bold text-amber-600 mt-0.5">{flaggedCount} câu</div>
+            </div>
+          </div>
+
+          <div className="flex gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setIsSubmitConfirmOpen(false)}
+              className="flex-1 py-2.5 rounded-xl border border-[#ECECF1] hover:bg-slate-50 text-xs font-medium text-[#0E1424] cursor-pointer transition-colors"
+            >
+              Làm tiếp
+            </button>
+            <button
+              type="button"
+              onClick={handleFinalSubmit}
+              className="flex-1 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-medium shadow-xs cursor-pointer transition-all"
+            >
+              Nộp bài thi
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   // ================= TRẠNG THÁI TẢI & LỖI =================
   if (isLoadingQuiz) {
@@ -670,259 +1182,249 @@ export default function QuizRoomPage() {
   if (!isExamStarted && !isReviewMode) {
     return (
       <div className="quizroompage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
-        {/* Top Header */}
-        <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs">
-          <div className="wrap min-h-20 py-3 flex items-center justify-between gap-5">
-            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-              <Link
-                to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs"
-                title="Quay lại lớp học"
-              >
-                <span className="material-symbols-outlined text-xl sm:text-2xl">arrow_back</span>
-              </Link>
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
-                  <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ {quizMeta.passingScorePercent}%</span>
-                  <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline">LƯỢT LÀM {quizMeta.attemptsUsed}/{quizMeta.maxRetakes}</span>
-                </div>
-                <h1 className="text-xs sm:text-sm md:text-base font-extrabold text-[#0E1424] truncate tracking-tight">
-                  {quizMeta.title || 'Bài Kiểm Tra Khảo Thí'}
-                </h1>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsHistoryDrawerOpen(true)}
-              className="px-4 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] flex items-center gap-1.5 cursor-pointer shadow-xs"
+        <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 flex-1 flex flex-col">
+          {/* Top Breadcrumb */}
+          <nav className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A] mb-8">
+            <Link
+              to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
+              className="hover:text-[#0E1424] transition-colors font-medium flex items-center gap-1"
             >
-              <span className="material-symbols-outlined text-base text-slate-500">history</span>
-              <span className="hidden sm:inline">Lịch Sử Thi</span>
-            </button>
+              Lớp học
+            </Link>
+            <span className="text-slate-400">›</span>
+            <span className="font-semibold text-[#0E1424]">Bài kiểm tra</span>
+          </nav>
+
+          {/* Heading Section */}
+          <div className="space-y-1.5 mb-8">
+            <div className="text-[#E5382E] font-bold text-xs tracking-wider uppercase">
+              ĐÁNH GIÁ NĂNG LỰC
+            </div>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0E1424] tracking-tight">
+              Sẵn sàng chinh phục bài kiểm tra?
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6E6E7A]">
+              Kiểm tra kiến thức đã học và tiến gần hơn đến chứng chỉ của bạn.
+            </p>
           </div>
-        </header>
 
-        {/* Main Content: Overview Card */}
-        <main className="flex-1 max-w-4xl mx-auto px-4 sm:px-8 py-8 sm:py-12 w-full flex flex-col justify-center">
-          <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-12 shadow-sm space-y-8 animate-pop-in">
-            <div className="flex items-start gap-5">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center shrink-0 border border-[#FBD8D6]">
-                <span className="material-symbols-outlined text-3xl sm:text-4xl">quiz</span>
+          {/* 4 Stats Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
+            {/* Card 1: Thời gian làm bài */}
+            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-2xs flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-2xl">schedule</span>
               </div>
-              <div className="space-y-2 min-w-0">
-                <span className="badge badge-red font-mono text-xs px-3 py-1">
-                  ĐÁNH GIÁ NĂNG LỰC HỌC VIÊN
-                </span>
-                <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#0E1424] leading-tight">
-                  {quizMeta.title || 'Bài Kiểm Tra Khảo Thí'}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-                  {quizMeta.description || 'Bài kiểm tra trắc nghiệm chuẩn hóa nhằm đánh giá mức độ tiếp thu và năng lực vận dụng kiến thức khóa học.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-5 sm:p-6 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] font-mono text-center">
-              <div className="p-3 bg-white rounded-xl border border-[#ECECF1] shadow-2xs">
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">THỜI GIAN</div>
-                <div className="text-xl sm:text-2xl font-black text-[#0E1424] mt-1">
-                  {quizMeta.durationMinutes} <span className="text-xs font-normal">phút</span>
-                </div>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-[#ECECF1] shadow-2xs">
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">SỐ CÂU HỎI</div>
-                <div className="text-xl sm:text-2xl font-black text-[#0E1424] mt-1">
-                  {quizMeta.totalQuestions} <span className="text-xs font-normal">câu</span>
-                </div>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-[#ECECF1] shadow-2xs">
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">CHUẨN ĐẠT</div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-1">
-                  ≥ {quizMeta.passingScorePercent}%
-                </div>
-              </div>
-              <div className="p-3 bg-white rounded-xl border border-[#ECECF1] shadow-2xs">
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">LƯỢT CÒN LẠI</div>
-                <div className="text-xl sm:text-2xl font-black text-[#E5382E] mt-1">
-                  {quizMeta.remainingRetakes} / {quizMeta.maxRetakes}
+              <div>
+                <div className="text-xs font-medium text-[#6E6E7A]">Thời gian làm bài</div>
+                <div className="text-xl sm:text-2xl font-bold text-[#0E1424] mt-0.5">
+                  {quizMeta.durationMinutes || 20} <span className="text-xs sm:text-sm font-normal text-[#6E6E7A]">phút</span>
                 </div>
               </div>
             </div>
 
-            {quizMeta.attemptsUsed > 0 && (
-              <div className="p-4 sm:p-5 rounded-2xl bg-blue-50/70 border border-blue-200 text-blue-950 flex items-center justify-between flex-wrap gap-3 text-xs sm:text-sm font-medium">
-                <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-2xl text-blue-700">stars</span>
-                  <div>
-                    <span>Bạn đã thi <strong>{quizMeta.attemptsUsed}</strong> lần • Điểm cao nhất ghi nhận: <strong>{quizMeta.bestScore} điểm</strong> </span>
-                    <span className={`font-bold ml-1 ${quizMeta.hasPassed ? 'text-emerald-700' : 'text-amber-800'}`}>
-                      ({quizMeta.hasPassed ? 'ĐÃ ĐẠT TIÊU CHUẨN' : 'CHƯA ĐẠT'})
-                    </span>
-                  </div>
+            {/* Card 2: Tổng số câu hỏi */}
+            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-2xs flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-2xl">assignment</span>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#6E6E7A]">Tổng số câu hỏi</div>
+                <div className="text-xl sm:text-2xl font-bold text-[#0E1424] mt-0.5">
+                  {quizMeta.totalQuestions || serverQuestions.length || 20} <span className="text-xs sm:text-sm font-normal text-[#6E6E7A]">câu hỏi</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsHistoryDrawerOpen(true)}
-                  className="font-bold text-blue-700 hover:underline cursor-pointer"
-                >
-                  Xem chi tiết lịch sử →
-                </button>
               </div>
-            )}
-
-            <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/60 border border-amber-200 text-amber-950 space-y-2 text-xs sm:text-sm">
-              <div className="font-bold flex items-center gap-2">
-                <span className="material-symbols-outlined text-amber-700 text-lg">info</span>
-                <span>Lưu ý quan trọng trước khi bắt đầu:</span>
-              </div>
-              <ul className="list-disc pl-5 space-y-1 text-slate-700 text-xs leading-relaxed">
-                <li>Bộ đề thi được xáo trộn ngẫu nhiên bằng thuật toán Fisher-Yates theo từng phiên thi.</li>
-                <li>Hệ thống lưu nháp đáp án của bạn theo thời gian thực (Real-time Draft Saving).</li>
-                <li>Đồng hồ đếm ngược server-side sẽ tự động thu bài khi hết giờ (Auto-submit).</li>
-                <li>Kết quả cuối cùng sẽ lấy điểm số cao nhất giữa các lần thi để cấp chứng chỉ.</li>
-              </ul>
             </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row items-center gap-4">
-              <Link
-                to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
-                className="w-full sm:w-auto px-6 py-3.5 rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-bold text-[#6E6E7A] hover:bg-slate-50 text-center cursor-pointer"
-              >
-                Quay Lại Lớp Học
-              </Link>
-              <button
-                type="button"
-                onClick={handleStartExam}
-                disabled={isStartingExam || (!quizMeta.canStart && !quizMeta.activeAttemptId && quizMeta.remainingRetakes <= 0)}
-                className={`tactile-btn flex-1 w-full py-4 rounded-2xl font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                  !quizMeta.canStart && !quizMeta.activeAttemptId && quizMeta.remainingRetakes <= 0
-                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                    : 'bg-[#E5382E] hover:bg-[#CC2E25] text-white'
-                }`}
-              >
-                {isStartingExam ? (
-                  <>
-                    <span className="material-symbols-outlined animate-spin text-lg">progress_activity</span>
-                    <span>Đang Khởi Tạo Đề Thi...</span>
-                  </>
-                ) : quizMeta.activeAttemptId ? (
-                  <>
-                    <span className="material-symbols-outlined text-xl">play_arrow</span>
-                    <span>Tiếp Tục Bài Thi Đang Làm</span>
-                  </>
-                ) : !quizMeta.canStart && quizMeta.remainingRetakes <= 0 ? (
-                  <span>Đã Hết Lượt Làm Bài</span>
-                ) : (
-                  <>
-                    <span className="material-symbols-outlined text-xl">play_arrow</span>
-                    <span>Bắt Đầu Làm Bài Ngay</span>
-                  </>
-                )}
-              </button>
+            {/* Card 3: Điểm đạt yêu cầu */}
+            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-2xs flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-2xl">track_changes</span>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#6E6E7A]">Điểm đạt yêu cầu</div>
+                <div className="text-xl sm:text-2xl font-bold text-[#0E1424] mt-0.5">
+                  {quizMeta.passingScorePercent || 80} <span className="text-xs sm:text-sm font-normal text-[#6E6E7A]">%</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 4: Lượt làm còn lại */}
+            <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-2xs flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-2xl">replay</span>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#6E6E7A]">Lượt làm còn lại</div>
+                <div className="text-xl sm:text-2xl font-bold text-[#0E1424] mt-0.5">
+                  {quizMeta.remainingRetakes ?? 1} / {quizMeta.maxRetakes ?? 1} <span className="text-xs sm:text-sm font-normal text-[#6E6E7A]">lượt</span>
+                </div>
+              </div>
             </div>
           </div>
-        </main>
 
-        {/* History Drawer */}
-        {isHistoryDrawerOpen && (
-          <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl p-8 sm:p-10 space-y-6 animate-pop-in max-h-[90vh] overflow-y-auto custom-scrollbar">
-              <div className="flex items-start justify-between pb-5 border-b border-[#ECECF1]">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] text-[#0E1424] flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-2xl">history</span>
-                  </div>
-                  <div>
-                    <h2 className="font-extrabold text-lg sm:text-xl text-[#0E1424]">Lịch Sử Các Lần Làm Bài</h2>
-                    <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
-                      Kết quả công nhận theo lần điểm cao nhất • Chuẩn đạt ≥ {quizMeta.passingScorePercent || 80}%
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsHistoryDrawerOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 p-2 rounded-xl cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-xl sm:text-2xl">close</span>
-                </button>
-              </div>
+          {/* Main 2-Column Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start mb-12">
+            {/* Left Column (8 / 12) */}
+            <div className="lg:col-span-8 space-y-6">
+              {/* Card 1: Một vài điều cần lưu ý */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-2xs space-y-6">
+                <h2 className="text-base sm:text-lg font-bold text-[#0E1424]">Một vài điều cần lưu ý</h2>
 
-              <div className="space-y-4">
-                {isLoadingHistory ? (
-                  <div className="py-8 text-center text-xs text-[#6E6E7A] flex items-center justify-center gap-2">
-                    <span className="material-symbols-outlined animate-spin text-lg text-[#E5382E]">progress_activity</span>
-                    <span>Đang tải lịch sử các lần thi...</span>
-                  </div>
-                ) : attemptsHistory.length > 0 ? (
-                  attemptsHistory.map((att, idx) => {
-                    const isPassed = att.passed ?? (att.scorePercent >= (quizMeta.passingScorePercent || 80));
-                    const isTimedOut = att.status === 'TIMED_OUT';
-                    return (
-                      <div
-                        key={att.attemptId || idx}
-                        className={`rounded-2xl border p-5 sm:p-6 space-y-3 transition-colors ${
-                          isPassed ? 'border-emerald-200 bg-emerald-50/20' : 'border-[#ECECF1] bg-white'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-base text-[#0E1424]">
-                              Lần làm bài {String(att.attemptNumber || idx + 1).padStart(2, '0')}
-                            </span>
-                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                              isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                            }`}>
-                              {isPassed ? 'Đạt yêu cầu' : 'Chưa đạt'}
-                            </span>
-                            {isTimedOut && (
-                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                Hết giờ
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs font-mono text-slate-500">
-                            {att.submittedAt ? new Date(att.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div className={`font-mono text-2xl font-black ${isPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
-                            {att.totalScore ?? att.score ?? 0} / {att.maxScore ?? quizMeta.maxScore ?? 10} ({att.scorePercent ?? 0}%)
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleViewAttemptReview(att.attemptId)}
-                            className="tactile-btn px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs cursor-pointer inline-flex items-center gap-1.5"
-                          >
-                            <span className="material-symbols-outlined text-sm">visibility</span>
-                            <span>Xem Lời Giải</span>
-                          </button>
-                        </div>
+                <div className="space-y-5">
+                  {/* Item 1 */}
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="material-symbols-outlined text-xl">description</span>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-[#0E1424]">Mỗi lượt thi là một thử thách mới</div>
+                      <div className="text-xs text-[#6E6E7A] mt-0.5 leading-relaxed">
+                        Câu hỏi và đáp án được xáo trộn ngẫu nhiên cho từng lượt.
                       </div>
-                    );
-                  })
-                ) : (
-                  <div className="py-12 text-center text-[#6E6E7A] space-y-2">
-                    <span className="material-symbols-outlined text-4xl text-slate-300">history_toggle_off</span>
-                    <div className="font-semibold text-sm text-[#0E1424]">Chưa có lịch sử làm bài</div>
-                    <p className="text-xs text-[#6E6E7A]">Bạn chưa hoàn thành lượt thi nào cho bài kiểm tra này.</p>
+                    </div>
                   </div>
-                )}
+
+                  {/* Item 2 */}
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="material-symbols-outlined text-xl">verified_user</span>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-[#0E1424]">Đáp án của bạn luôn được lưu</div>
+                      <div className="text-xs text-[#6E6E7A] mt-0.5 leading-relaxed">
+                        Hệ thống tự động lưu đáp án trong quá trình làm bài.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Item 3 */}
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="material-symbols-outlined text-xl">schedule</span>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-[#0E1424]">Chủ động theo dõi thời gian</div>
+                      <div className="text-xs text-[#6E6E7A] mt-0.5 leading-relaxed">
+                        Bài thi sẽ được tự động nộp khi đồng hồ đếm ngược kết thúc.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Item 4 */}
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="material-symbols-outlined text-xl">military_tech</span>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-[#0E1424]">Ghi nhận kết quả tốt nhất</div>
+                      <div className="text-xs text-[#6E6E7A] mt-0.5 leading-relaxed">
+                        Điểm cao nhất trong các lượt thi được dùng để cấp chứng chỉ.
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex justify-end pt-4 border-t border-[#ECECF1]">
-                <button
-                  type="button"
-                  onClick={() => setIsHistoryDrawerOpen(false)}
-                  className="px-6 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-xs cursor-pointer"
-                >
-                  Đóng
-                </button>
+              {/* Card 2: Lịch sử làm bài */}
+              <div className="bg-white rounded-2xl border border-[#ECECF1] p-5 sm:p-6 shadow-2xs flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#ECECF1] text-slate-500 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">history</span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#0E1424]">Lịch sử làm bài</div>
+                    <div className="text-xs text-[#6E6E7A] mt-0.5 truncate">
+                      {attemptsHistory.length > 0 ? (
+                        <span>Đã hoàn thành {attemptsHistory.length} lần thi • Điểm cao nhất: <strong>{quizMeta.bestScore} điểm</strong></span>
+                      ) : (
+                        'Bạn chưa có lượt làm bài nào.'
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  {attemptsHistory.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHistoryDrawerOpen(true);
+                        loadAttemptsHistory(resolvedQuizId);
+                      }}
+                      className="text-xs font-bold text-[#E5382E] hover:underline cursor-pointer flex items-center gap-1"
+                    >
+                      <span>Xem chi tiết</span>
+                      <span>→</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-[#94A3B8]">Chưa có kết quả</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column (4 / 12) */}
+            <div className="lg:col-span-4">
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-2xs space-y-6">
+                <div>
+                  <span className="inline-block px-2.5 py-1 rounded-md bg-orange-50 text-orange-600 font-bold text-[11px] tracking-wide uppercase">
+                    BÀI THI CHÍNH THỨC
+                  </span>
+                  <h2 className="text-xl font-extrabold text-[#0E1424] mt-3 leading-snug">
+                    {quizMeta.title || 'Bài kiểm tra khảo thí'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#6E6E7A] mt-2 leading-relaxed">
+                    {quizMeta.description || 'Đánh giá mức độ tiếp thu và khả năng vận dụng kiến thức khóa học.'}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-[#ECECF1] space-y-4">
+                  <div className="flex items-center gap-2 text-xs text-slate-700 font-medium">
+                    <span className="material-symbols-outlined text-emerald-600 text-base">check</span>
+                    <span>Hãy đảm bảo kết nối mạng ổn định.</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartExam}
+                    disabled={isStartingExam || (!quizMeta.canStart && !quizMeta.activeAttemptId && quizMeta.remainingRetakes <= 0)}
+                    className={`w-full py-3.5 px-5 rounded-xl font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                      !quizMeta.canStart && !quizMeta.activeAttemptId && quizMeta.remainingRetakes <= 0
+                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'bg-[#E5382E] hover:bg-[#CC2E25] text-white shadow-xs'
+                    }`}
+                  >
+                    {isStartingExam ? (
+                      <>
+                        <span className="material-symbols-outlined animate-spin text-base">progress_activity</span>
+                        <span>Đang khởi tạo bài thi...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="material-symbols-outlined text-lg">arrow_forward</span>
+                        <span>{quizMeta.activeAttemptId ? 'Tiếp tục làm bài' : 'Bắt đầu làm bài'}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="text-[11px] text-[#94A3B8] text-center">
+                    Thời gian tính từ khi bạn bắt đầu.
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        )}
+
+          {/* Footer */}
+          <footer className="mt-auto py-8 text-xs text-[#94A3B8] flex items-center justify-between border-t border-[#ECECF1]">
+            <div>BrainZone LMS</div>
+            <div>Học vững kiến thức. Tự tin bứt phá.</div>
+          </footer>
+        </div>
+
+        {/* Modals */}
+        {renderHistoryModal()}
+        {renderVerdictModal()}
       </div>
     );
   }
@@ -953,68 +1455,13 @@ export default function QuizRoomPage() {
 
   return (
     <div className="quizroompage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
-      {/* Top Header */}
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs">
-        <div className="wrap min-h-20 py-3 flex items-center justify-between gap-5">
-          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-            <Link
-              to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
-              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-[#ECECF1] shadow-xs"
-              title="Thoát bài thi"
-            >
-              <span className="material-symbols-outlined text-xl sm:text-2xl">arrow_back</span>
-            </Link>
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="badge badge-red font-mono text-[11px] sm:text-xs px-2.5 py-0.5">BÀI THI CHÍNH THỨC</span>
-                <span className="badge badge-navy font-mono text-[11px] sm:text-xs px-2.5 py-0.5">TIÊU CHUẨN ĐỖ: ≥ {quizMeta.passingScorePercent}%</span>
-                <span className="badge badge-green font-mono text-[11px] sm:text-xs px-2.5 py-0.5 hidden sm:inline">LƯỢT LÀM {quizMeta.attemptsUsed}/{quizMeta.maxRetakes}</span>
-              </div>
-              <h1 className="text-xs sm:text-sm md:text-base font-extrabold text-[#0E1424] truncate tracking-tight">
-                {quizMeta.title}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3.5 sm:gap-4 shrink-0">
-            <div className="bg-[#FDECEB] border border-[#FBD8D6] px-4 sm:px-5 py-2.5 rounded-2xl flex items-center gap-2 sm:gap-2.5 shadow-xs">
-              <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E]">timer</span>
-              <span className="text-xs font-semibold text-[#6E6E7A] hidden md:inline">Thời gian:</span>
-              <span className="font-mono text-sm sm:text-base font-black text-[#E5382E] tracking-tight">
-                {formatTimer(totalSecondsLeft)}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsHistoryDrawerOpen(true)}
-              className="tactile-btn px-3.5 sm:px-4 py-2.5 rounded-2xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <span className="material-symbols-outlined text-base sm:text-lg text-blue-600">history</span>
-              <span className="hidden sm:inline">Lịch Sử</span>
-            </button>
-
-            {!isSubmitted && (
-              <button
-                type="button"
-                onClick={() => setIsSubmitConfirmOpen(true)}
-                className="tactile-btn px-5 sm:px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md cursor-pointer transition-all"
-              >
-                Nộp Bài Thi
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Main Workspace */}
-      <main className="flex-1 max-w-[1640px] mx-auto px-4 sm:px-8 lg:px-12 py-8 lg:py-10 w-full flex flex-col gap-6">
+      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1 flex flex-col">
         {/* Review Mode Banner */}
         {isReviewMode && (
-          <div className="p-4 sm:p-5 bg-blue-50 border border-blue-200 rounded-2xl text-xs sm:text-sm text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-pop-in shadow-xs">
+          <div className="p-4 sm:p-5 mb-6 bg-blue-50 border border-blue-200 rounded-2xl text-xs sm:text-sm text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-pop-in shadow-xs">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-white border border-blue-200 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-blue-600 text-2xl">fact_check</span>
+              <div className="w-10 h-10 rounded-xl bg-white border border-blue-200 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-blue-600 text-xl">fact_check</span>
               </div>
               <div>
                 <div className="font-bold text-[#0E1424] text-xs sm:text-sm">Chế Độ Xem Lời Giải &amp; Phân Tích Đáp Án (Đã Nộp Bài)</div>
@@ -1025,83 +1472,110 @@ export default function QuizRoomPage() {
               <button
                 type="button"
                 onClick={() => setIsVerdictModalOpen(true)}
-                className="tactile-btn px-4 py-2.5 bg-white rounded-xl border border-blue-200 font-bold text-xs sm:text-sm text-blue-700 hover:bg-blue-100/60 cursor-pointer flex items-center gap-1.5 shadow-xs"
+                className="px-4 py-2 bg-white rounded-xl border border-blue-200 font-bold text-xs text-blue-700 hover:bg-blue-100/60 cursor-pointer flex items-center gap-1.5 shadow-2xs"
               >
                 <span className="material-symbols-outlined text-base">fact_check</span>
                 <span>Xem Bảng Điểm</span>
               </button>
               <Link
-                to="/student-dashboard"
-                className="tactile-btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 shadow-xs"
+                to={courseId ? `/learn-player?courseId=${courseId}` : '/student-dashboard'}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs"
               >
-                <span className="material-symbols-outlined text-base">dashboard</span>
-                <span>Về Dashboard</span>
+                <span className="material-symbols-outlined text-base">arrow_back</span>
+                <span>Quay Lại Lớp Học</span>
               </Link>
             </div>
           </div>
         )}
 
-        <div className="w-full flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
-          {/* Left Column: Question & Options (65%) */}
-          <div className="w-full lg:w-2/3">
-            <div className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-sm space-y-8">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs sm:text-sm font-bold text-[#E5382E] bg-[#FDECEB] px-3.5 py-1.5 rounded-xl border border-[#FBD8D6]">
-                    CÂU HỎI {String(currentQuestionIdx).padStart(2, '0')} / {totalQuestions}
+        {/* Top Header Row */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#ECECF1]">
+          <div>
+            <div className="flex items-center gap-3">
+              <Link
+                to={courseId ? `/learn-player?courseId=${courseId}` : '/learn-player'}
+                className="w-9 h-9 rounded-xl bg-white hover:bg-slate-100 text-[#0E1424] transition-colors flex items-center justify-center border border-[#ECECF1] shrink-0"
+                title="Quay lại"
+              >
+                <span className="material-symbols-outlined text-lg">arrow_back</span>
+              </Link>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#0E1424] tracking-tight">
+                Tập trung từng câu. Vững vàng từng bước.
+              </h1>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-medium mt-1.5 sm:ml-12">
+              <span className="material-symbols-outlined text-base">check_circle</span>
+              <span>Đã lưu tất cả đáp án</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[#6E6E7A]">Tiến độ làm bài</span>
+              <span className="font-bold text-[#0E1424] font-mono">{answeredCount} / {totalQuestions} câu</span>
+            </div>
+            <div className="w-48 sm:w-56 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#E5382E] rounded-full transition-all duration-300"
+                style={{ width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Main Grid: Cột trái (Câu hỏi) & Cột phải (Timer & Ma trận) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 mt-6 items-start">
+          {/* Cột trái: Câu hỏi & Đáp án (8 / 12) */}
+          <div className="lg:col-span-8 space-y-3">
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-[#ECECF1] p-6 sm:p-10 shadow-2xs space-y-6">
+              {/* Question metadata row */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="px-2.5 py-1 rounded-md bg-red-50 text-[#E5382E] font-bold text-xs font-mono">
+                    CÂU HỎI {String(currentQuestionIdx).padStart(2, '0')} / {String(totalQuestions).padStart(2, '0')}
                   </span>
-                  {currentQ.questionType && (
-                    <span className="text-[11px] font-bold font-mono px-2.5 py-1 rounded-lg bg-slate-100 text-[#475467] border border-slate-200">
-                      {currentQ.questionType === 'MULTIPLE_CHOICE'
-                        ? 'NHIỀU ĐÁP ÁN (Chọn tất cả đáp án đúng)'
-                        : currentQ.questionType === 'TRUE_FALSE'
-                        ? 'ĐÚNG / SAI'
-                        : 'MỘT ĐÁP ÁN'}
-                    </span>
-                  )}
-                  {currentQ.points != null && (
-                    <span className="text-[11px] font-bold font-mono px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-100">
-                      {Number(currentQ.points).toFixed(2)} điểm
-                    </span>
-                  )}
-                  {isReviewMode && currentQ.scoreEarned != null && (
-                    <span className={`text-[11px] font-bold font-mono px-2.5 py-1 rounded-lg border ${
-                      currentQ.isCorrect
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-rose-50 text-rose-800 border-rose-200'
-                    }`}>
-                      {currentQ.isCorrect ? `+${Number(currentQ.scoreEarned).toFixed(2)} ĐIỂM (CHÍNH XÁC)` : `0 / ${Number(currentQ.points).toFixed(2)} ĐIỂM (SAI)`}
-                    </span>
-                  )}
+                  <span className="text-xs text-[#6E6E7A]">
+                    {currentQ.questionType === 'MULTIPLE_CHOICE'
+                      ? 'Nhiều đáp án'
+                      : currentQ.questionType === 'TRUE_FALSE'
+                      ? 'Đúng / Sai'
+                      : 'Một đáp án'} • {currentQ.points || 1} điểm
+                  </span>
                 </div>
 
                 {!isReviewMode && (
-                  <label className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A] hover:text-[#17171C] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={flaggedQuestions.has(currentQuestionIdx)}
-                      onChange={handleToggleFlag}
-                      className="w-4 h-4 sm:w-5 sm:h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer"
-                    />
-                    <span className="font-semibold">Đánh dấu cắm cờ xem lại</span>
-                  </label>
+                  <button
+                    type="button"
+                    onClick={handleToggleFlag}
+                    className={`flex items-center gap-1.5 text-xs cursor-pointer select-none transition-colors ${
+                      flaggedQuestions.has(currentQuestionIdx) ? 'text-amber-600 font-bold' : 'text-[#6E6E7A] hover:text-[#0E1424]'
+                    }`}
+                  >
+                    <span className={`material-symbols-outlined text-base ${flaggedQuestions.has(currentQuestionIdx) ? 'fill-current' : ''}`}>
+                      flag
+                    </span>
+                    <span>{flaggedQuestions.has(currentQuestionIdx) ? 'Đã đánh dấu' : 'Đánh dấu'}</span>
+                  </button>
                 )}
               </div>
 
-              <div className="space-y-4">
-                <h2 className="text-base sm:text-lg lg:text-xl font-bold text-[#0E1424] leading-relaxed">
+              {/* Question text & code */}
+              <div className="space-y-3">
+                <h2 className="text-base sm:text-lg lg:text-xl font-bold text-[#0E1424] leading-snug">
                   {currentQ.title}
                 </h2>
-
                 {currentQ.code && (
-                  <div className="p-4 sm:p-5 bg-[#0E1424] text-slate-200 rounded-2xl font-mono text-xs sm:text-sm leading-relaxed overflow-x-auto shadow-inner">
+                  <div className="p-4 bg-[#0E1424] text-slate-200 rounded-xl font-mono text-xs overflow-x-auto shadow-inner">
                     <pre className="font-mono">{currentQ.code}</pre>
                   </div>
                 )}
+                <p className="text-xs text-[#94A3B8]">
+                  {currentQ.questionType === 'MULTIPLE_CHOICE' ? 'Chọn tất cả các đáp án đúng bên dưới.' : 'Chọn một đáp án đúng bên dưới.'}
+                </p>
               </div>
 
-              {/* Options */}
-              <div className="space-y-3.5 text-xs sm:text-sm font-medium">
+              {/* Options list */}
+              <div className="space-y-3">
                 {currentQ.options.map((opt) => {
                   const isMultiple = currentQ.questionType === 'MULTIPLE_CHOICE';
                   const isSelected = isMultiple
@@ -1112,47 +1586,72 @@ export default function QuizRoomPage() {
                     ? currentQ.correctKeys.includes(opt.key)
                     : opt.key === currentQ.correct;
 
-                  let optionClass = 'bg-[#F8FAFC] border-[#ECECF1] hover:border-slate-300 text-[#17171C]';
+                  let borderBg = 'border-[#ECECF1] bg-white hover:border-slate-300';
+                  let keyBox = 'bg-[#F8FAFC] text-[#6E6E7A] border-[#ECECF1]';
+                  let textColor = 'text-[#1E293B]';
 
                   if (isReviewMode) {
                     if (isCorrect) {
-                      optionClass = 'bg-emerald-50 border-2 border-emerald-500 text-emerald-950 font-bold';
+                      borderBg = 'border-emerald-500 bg-emerald-50/40';
+                      keyBox = 'bg-emerald-600 text-white border-emerald-600';
+                      textColor = 'text-emerald-950 font-bold';
                     } else if (isSelected && !isCorrect) {
-                      optionClass = 'bg-rose-50 border-2 border-rose-500 text-rose-950 line-through';
+                      borderBg = 'border-rose-400 bg-rose-50/40';
+                      keyBox = 'bg-rose-500 text-white border-rose-500';
+                      textColor = 'text-rose-950 line-through';
                     }
                   } else if (isSelected) {
-                    optionClass = 'bg-[#FDECEB] border-2 border-[#E5382E] text-[#E5382E] font-bold shadow-xs';
+                    borderBg = 'border-[#E5382E] bg-white ring-1 ring-[#E5382E]/30';
+                    keyBox = 'bg-[#E5382E] text-white border-[#E5382E]';
+                    textColor = 'text-[#E5382E] font-semibold';
                   }
 
                   return (
                     <div
                       key={opt.key}
                       onClick={() => handleSelectOption(opt.key)}
-                      className={`p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex items-center gap-3.5 ${optionClass}`}
+                      className={`p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3.5 ${borderBg}`}
                     >
-                      <span className={`w-8 h-8 ${isMultiple ? 'rounded-lg' : 'rounded-xl'} font-mono font-bold flex items-center justify-center shrink-0 border border-current`}>
-                        {opt.key}
-                      </span>
-                      <span className="flex-1 leading-relaxed">{opt.text}</span>
-                      {isReviewMode && isCorrect && (
-                        <span className="material-symbols-outlined text-emerald-600 text-xl">check_circle</span>
-                      )}
-                      {isReviewMode && isSelected && !isCorrect && (
-                        <span className="material-symbols-outlined text-rose-500 text-xl">cancel</span>
-                      )}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <span className={`w-8 h-8 rounded-lg font-mono font-bold text-xs flex items-center justify-center shrink-0 border ${keyBox}`}>
+                          {opt.key}
+                        </span>
+                        <span className={`text-xs sm:text-sm leading-relaxed ${textColor}`}>
+                          {opt.text}
+                        </span>
+                      </div>
+
+                      {/* Right Radio Indicator */}
+                      <div className="shrink-0 flex items-center">
+                        {isReviewMode ? (
+                          isCorrect ? (
+                            <span className="material-symbols-outlined text-emerald-600 text-xl">check_circle</span>
+                          ) : isSelected ? (
+                            <span className="material-symbols-outlined text-rose-500 text-xl">cancel</span>
+                          ) : (
+                            <div className="w-4.5 h-4.5 rounded-full border border-slate-300" />
+                          )
+                        ) : isSelected ? (
+                          <div className="w-4.5 h-4.5 rounded-full border-2 border-[#E5382E] flex items-center justify-center">
+                            <div className="w-2.5 h-2.5 rounded-full bg-[#E5382E]" />
+                          </div>
+                        ) : (
+                          <div className="w-4.5 h-4.5 rounded-full border border-slate-300" />
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
 
               {/* Explanation in Review Mode */}
-              {isReviewMode && (
-                <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs sm:text-sm text-emerald-950 space-y-2.5 animate-pop-in">
-                  <div className="font-bold text-sm sm:text-base flex items-center gap-2 text-emerald-800">
-                    <span className="material-symbols-outlined text-lg sm:text-xl">lightbulb</span>
-                    <span>Giải Thích Đáp Án Chi Tiết</span>
+              {isReviewMode && currentQ.explanation && (
+                <div className="p-4 sm:p-5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs sm:text-sm text-emerald-950 space-y-1.5 animate-pop-in">
+                  <div className="font-bold flex items-center gap-2 text-emerald-800">
+                    <span className="material-symbols-outlined text-lg">lightbulb</span>
+                    <span>Giải thích đáp án chi tiết</span>
                   </div>
-                  <p className="leading-relaxed text-[#3F3F49] text-xs sm:text-sm">
+                  <p className="leading-relaxed text-[#3F3F49] text-xs">
                     {currentQ.explanation}
                   </p>
                 </div>
@@ -1164,84 +1663,115 @@ export default function QuizRoomPage() {
                   type="button"
                   disabled={currentQuestionIdx === 1}
                   onClick={() => setCurrentQuestionIdx(prev => Math.max(1, prev - 1))}
-                  className="tactile-btn px-5 py-2.5 rounded-2xl border border-[#ECECF1] bg-white hover:bg-[#F8FAFC] disabled:opacity-40 text-xs sm:text-sm font-bold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-5 py-2.5 rounded-xl border border-[#ECECF1] hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-[#0E1424] flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-base sm:text-lg">arrow_back</span>
-                  <span>Câu Trước</span>
+                  <span className="material-symbols-outlined text-base">arrow_back</span>
+                  <span>Câu trước</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={currentQuestionIdx === totalQuestions}
-                  onClick={() => setCurrentQuestionIdx(prev => Math.min(totalQuestions, prev + 1))}
-                  className="tactile-btn px-6 py-2.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] disabled:opacity-40 text-white font-bold text-xs sm:text-sm shadow-sm hover:shadow-md flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>Câu Kế Tiếp</span>
-                  <span className="material-symbols-outlined text-base sm:text-lg">arrow_forward</span>
-                </button>
+
+                <div className="font-mono text-xs text-[#94A3B8]">
+                  {String(currentQuestionIdx).padStart(2, '0')} / {String(totalQuestions).padStart(2, '0')}
+                </div>
+
+                {currentQuestionIdx === totalQuestions ? (
+                  !isSubmitted && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSubmitConfirmOpen(true)}
+                      className="px-6 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                    >
+                      <span>Nộp bài thi</span>
+                      <span className="material-symbols-outlined text-base">send</span>
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentQuestionIdx(prev => Math.min(totalQuestions, prev + 1))}
+                    className="px-6 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  >
+                    <span>Câu tiếp theo</span>
+                    <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  </button>
+                )}
               </div>
+            </div>
+
+            {/* Footnote below card */}
+            <div className="flex items-center gap-1.5 text-xs text-[#94A3B8] pl-2 pt-1">
+              <span className="material-symbols-outlined text-sm">flag</span>
+              <span>Chưa chắc chắn? Đánh dấu câu hỏi để xem lại trước khi nộp bài.</span>
             </div>
           </div>
 
-          {/* Right Column: Question Jump Matrix & Filter (35%) */}
-          <div className="w-full lg:w-1/3 lg:sticky lg:top-24 self-start">
-            <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-7 shadow-sm space-y-5 max-h-[calc(100vh-7.5rem)] overflow-y-auto custom-scrollbar">
-              <div className="bg-[#FDECEB] border border-[#FBD8D6] p-4 sm:p-5 rounded-2xl flex items-center justify-between shadow-xs">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#E5382E] text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <span className="material-symbols-outlined text-xl sm:text-2xl">timer</span>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-[#0E1424]">Thời Gian Còn Lại</div>
-                    <div className="text-[11px] text-[#6E6E7A]">Tự động nộp khi hết giờ</div>
-                  </div>
-                </div>
-                <span className="font-mono text-xl sm:text-2xl font-black text-[#E5382E] tracking-tight">
-                  {formatTimer(totalSecondsLeft)}
-                </span>
+          {/* Cột phải: Control Panel (Timer & Matrix) (4 / 12) */}
+          <div className="lg:col-span-4 space-y-5 lg:sticky lg:top-8">
+            {/* Card 1: Thời gian còn lại (Dark Box) */}
+            <div className="bg-[#1E2538] text-white rounded-2xl p-6 shadow-md space-y-3">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <span className="material-symbols-outlined text-base">schedule</span>
+                <span>Thời gian còn lại</span>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-extrabold text-sm sm:text-base text-[#0E1424]">
-                  Ma Trận Câu Hỏi ({totalQuestions} Câu)
-                </h3>
-                <span className="font-mono text-[11px] sm:text-xs text-[#E5382E] font-bold px-2.5 py-1 bg-[#FDECEB] rounded-lg">
-                  {answeredCount} / {totalQuestions} ĐÃ LÀM
-                </span>
+              <div className="font-mono text-4xl sm:text-5xl font-black text-white tracking-tight">
+                {formatTimer(totalSecondsLeft)}
               </div>
 
-              {/* Filter pills */}
-              <div className="flex items-center gap-2 pt-1 overflow-x-auto text-xs">
+              {/* Progress bar thời gian */}
+              <div className="w-full h-1 bg-slate-700 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-400 rounded-full transition-all duration-1000"
+                  style={{
+                    width: `${Math.min(100, (1 - totalSecondsLeft / ((quizMeta.durationMinutes || 20) * 60)) * 100)}%`
+                  }}
+                />
+              </div>
+
+              <div className="text-[11px] text-slate-400">
+                Bài thi tự động nộp khi hết giờ.
+              </div>
+            </div>
+
+            {/* Card 2: Danh sách câu hỏi */}
+            <div className="bg-white rounded-2xl border border-[#ECECF1] p-6 shadow-2xs space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-[#0E1424]">Danh sách câu hỏi</h3>
+                <span className="text-xs text-[#6E6E7A] font-mono">{totalQuestions} câu</span>
+              </div>
+
+              {/* Segmented Filter Control */}
+              <div className="bg-[#F1F5F9] p-1 rounded-xl grid grid-cols-3 gap-1 text-xs text-center font-medium">
                 <button
                   type="button"
                   onClick={() => setMatrixFilter('all')}
-                  className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors ${
-                    matrixFilter === 'all' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  className={`py-1.5 rounded-lg transition-all cursor-pointer ${
+                    matrixFilter === 'all' ? 'bg-white text-[#0E1424] font-bold shadow-2xs' : 'text-[#64748B] hover:text-slate-900'
                   }`}
                 >
-                  Tất cả ({totalQuestions})
+                  Tất cả
                 </button>
                 <button
                   type="button"
                   onClick={() => setMatrixFilter('unanswered')}
-                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer transition-colors ${
-                    matrixFilter === 'unanswered' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  className={`py-1.5 rounded-lg transition-all cursor-pointer ${
+                    matrixFilter === 'unanswered' ? 'bg-white text-[#0E1424] font-bold shadow-2xs' : 'text-[#64748B] hover:text-slate-900'
                   }`}
                 >
-                  Chưa làm ({unansweredCount})
+                  Chưa làm
                 </button>
                 <button
                   type="button"
                   onClick={() => setMatrixFilter('flagged')}
-                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer transition-colors ${
-                    matrixFilter === 'flagged' ? 'bg-[#E5382E] text-white shadow-xs' : 'bg-[#F8FAFC] text-[#6E6E7A] border border-[#ECECF1]'
+                  className={`py-1.5 rounded-lg transition-all cursor-pointer ${
+                    matrixFilter === 'flagged' ? 'bg-white text-[#0E1424] font-bold shadow-2xs' : 'text-[#64748B] hover:text-slate-900'
                   }`}
                 >
-                  Cắm cờ ({flaggedCount})
+                  Đánh dấu
                 </button>
               </div>
 
-              {/* Jump Buttons Grid */}
-              <div className="grid grid-cols-5 gap-2.5 pt-2">
+              {/* Matrix Grid (5 cột) */}
+              <div className="grid grid-cols-5 gap-2">
                 {matrixQuestions.map((qNum) => {
                   const isCurrent = currentQuestionIdx === qNum;
                   const targetQ = serverQuestions[qNum - 1];
@@ -1250,18 +1780,18 @@ export default function QuizRoomPage() {
                   const isFlagged = flaggedQuestions.has(qNum);
                   const isCorrect = qReview ? qReview.isCorrect : false;
 
-                  let btnClass = 'bg-[#F8FAFC] border-[#ECECF1] text-[#6E6E7A] hover:bg-slate-100';
+                  let btnClass = 'bg-[#F8FAFC] text-[#64748B] hover:bg-slate-100';
 
                   if (isReviewMode) {
                     btnClass = isCorrect
-                      ? (isCurrent ? 'bg-emerald-600 text-white ring-2 ring-emerald-300 font-bold' : 'bg-emerald-50 text-emerald-800 border-emerald-300 font-bold')
-                      : (isCurrent ? 'bg-rose-600 text-white ring-2 ring-rose-300 font-bold' : 'bg-rose-50 text-rose-800 border-rose-300 font-bold');
+                      ? (isCurrent ? 'bg-emerald-600 text-white font-bold shadow-2xs' : 'bg-[#ECFDF5] text-[#059669] font-bold')
+                      : (isCurrent ? 'bg-rose-600 text-white font-bold shadow-2xs' : 'bg-rose-50 text-rose-700 font-bold');
                   } else if (isCurrent) {
-                    btnClass = 'bg-[#FDECEB] border-2 border-[#E5382E] text-[#E5382E] font-bold';
+                    btnClass = 'bg-[#E5382E] text-white font-bold shadow-2xs';
                   } else if (isFlagged) {
-                    btnClass = 'bg-amber-400 text-white font-bold';
+                    btnClass = 'bg-[#FFFBEB] text-[#D97706] border border-amber-300 font-bold';
                   } else if (isAnswered) {
-                    btnClass = 'bg-[#E5382E] text-white font-bold';
+                    btnClass = 'bg-[#ECFDF5] text-[#059669] font-bold';
                   }
 
                   return (
@@ -1269,7 +1799,7 @@ export default function QuizRoomPage() {
                       key={qNum}
                       type="button"
                       onClick={() => setCurrentQuestionIdx(qNum)}
-                      className={`h-11 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${btnClass}`}
+                      className={`h-9 rounded-lg font-mono text-xs transition-all cursor-pointer flex items-center justify-center ${btnClass}`}
                     >
                       {String(qNum).padStart(2, '0')}
                     </button>
@@ -1277,286 +1807,52 @@ export default function QuizRoomPage() {
                 })}
               </div>
 
-              {/* Submit Button in Matrix Panel */}
+              {/* Legend */}
+              <div className="space-y-2 text-xs text-[#64748B] pt-4 border-t border-[#ECECF1]">
+                <div className="flex items-center gap-2">
+                  <div className="w-3.5 h-3.5 rounded bg-[#ECFDF5] border border-emerald-300 shrink-0" />
+                  <span>Đã trả lời: {answeredCount}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-3.5 h-3.5 rounded bg-[#F8FAFC] border border-[#ECECF1] shrink-0" />
+                  <span>Chưa trả lời: {unansweredCount}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-3.5 h-3.5 rounded bg-[#FFFBEB] border border-amber-300 shrink-0" />
+                  <span>Đã đánh dấu: {flaggedCount}</span>
+                </div>
+                <div className="text-[11px] text-[#94A3B8] text-center pt-2">
+                  Chọn số câu để chuyển nhanh.
+                </div>
+              </div>
+
+              {/* Nộp bài thi button in sidebar */}
               {!isSubmitted && (
-                <div className="pt-3 border-t border-[#ECECF1]">
+                <div className="pt-2">
                   <button
                     type="button"
                     onClick={() => setIsSubmitConfirmOpen(true)}
-                    className="tactile-btn w-full py-3.5 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition-all"
+                    className="w-full py-3 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] hover:bg-slate-100 font-bold text-xs text-[#0E1424] cursor-pointer transition-colors shadow-2xs"
                   >
-                    Nộp Bài Khảo Thí
+                    Nộp bài thi ngay
                   </button>
                 </div>
               )}
             </div>
           </div>
         </div>
-      </main>
 
-      {/* ================= MODAL: SUBMIT CONFIRMATION ================= */}
-      {isSubmitConfirmOpen && (
-        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-lg p-7 sm:p-9 space-y-6 animate-pop-in text-center">
-            <div className="w-16 h-16 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center mx-auto shadow-xs">
-              <span className="material-symbols-outlined text-3xl">send</span>
-            </div>
+        {/* Footer */}
+        <footer className="mt-auto py-8 text-xs text-[#94A3B8] flex items-center justify-between border-t border-[#ECECF1] mt-12">
+          <div>BrainZone LMS</div>
+          <div>Nội dung câu hỏi minh họa</div>
+        </footer>
+      </div>
 
-            <div className="space-y-1.5">
-              <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424]">Xác Nhận Nộp Bài Thi Sát Hạch?</h3>
-              <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-                Sau khi nộp bài, hệ thống sẽ chấm điểm tự động và khóa bài làm. Bạn có thể xem lại lời giải chi tiết ngay sau đó.
-              </p>
-            </div>
-
-            <div className="p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 font-mono text-xs">
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">ĐÃ TRẢ LỜI</div>
-                <div className="text-base font-bold text-[#E5382E] mt-0.5">{answeredCount} Câu</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">CHƯA LÀM</div>
-                <div className="text-base font-bold text-[#0E1424] mt-0.5">{unansweredCount} Câu</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">CẮM CỜ</div>
-                <div className="text-base font-bold text-amber-600 mt-0.5">{flaggedCount} Câu</div>
-              </div>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsSubmitConfirmOpen(false)}
-                className="flex-1 py-3 rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-bold text-[#6E6E7A] hover:bg-slate-50 cursor-pointer"
-              >
-                Quay Lại Làm Tiếp
-              </button>
-              <button
-                type="button"
-                onClick={handleFinalSubmit}
-                className="tactile-btn flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm cursor-pointer"
-              >
-                Xác Nhận Nộp Bài
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MODAL: INSTANT GRADING VERDICT ================= */}
-      {isVerdictModalOpen && (
-        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className={`bg-white rounded-3xl border-2 ${verdictStats.passed ? 'border-emerald-400' : 'border-rose-400'} shadow-2xl w-full max-w-xl p-7 sm:p-9 space-y-5 animate-pop-in text-center relative`}>
-            <button
-              type="button"
-              onClick={() => setIsVerdictModalOpen(false)}
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-xl">close</span>
-            </button>
-
-            <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${verdictStats.passed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'}`}>
-              <span className="material-symbols-outlined text-4xl">
-                {verdictStats.passed ? 'verified' : 'cancel'}
-              </span>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className={`badge font-mono text-[11px] px-3 py-0.5 ${verdictStats.passed ? 'badge-green' : 'badge-red'}`}>
-                KẾT QUẢ: {verdictStats.passed ? `ĐẠT YÊU CẦU (PASS ≥ ${quizMeta.passingScorePercent || 80}%)` : `CHƯA ĐẠT (FAIL < ${quizMeta.passingScorePercent || 80}%)`}
-              </span>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-[#0E1424]">
-                {verdictStats.passed ? 'Chúc Mừng Bạn Đã Vượt Qua Kỳ Thi!' : 'Rất Tiếc, Bạn Chưa Đạt Chuẩn!'}
-              </h2>
-              {verdictStats.isAutoSubmitted && (
-                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 font-medium">
-                  ⚠️ <strong>Hết giờ làm bài:</strong> Hệ thống đã tự động thu bài và tính điểm cho các câu bạn đã trả lời.
-                </div>
-              )}
-              <p className="text-xs sm:text-sm text-[#6E6E7A] leading-relaxed">
-                Hệ thống đã chấm điểm tự động tức thì theo tiêu chuẩn khảo thí BrainZone LMS.
-              </p>
-            </div>
-
-            <div className="p-5 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 font-mono">
-              <div>
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">ĐIỂM SỐ</div>
-                <div className="text-xl sm:text-2xl font-black text-[#E5382E] mt-1.5">
-                  {verdictStats.score} / {verdictStats.maxScore || totalQuestions}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">TỶ LỆ ĐÚNG</div>
-                <div className={`text-xl sm:text-2xl font-black mt-1.5 ${verdictStats.passed ? 'text-emerald-600' : 'text-rose-600'}`}>
-                  {verdictStats.accuracy}%
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A] font-sans font-semibold uppercase">LẦN THI</div>
-                <div className="text-xl sm:text-2xl font-black text-[#0E1424] mt-1.5">
-                  #{verdictStats.attemptNumber || 1}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-amber-50/60 rounded-2xl border border-amber-200 text-xs text-amber-950 font-medium text-left leading-relaxed">
-              💡 <strong>Điểm số cao nhất được lưu:</strong> {verdictStats.bestScore !== undefined ? verdictStats.bestScore : verdictStats.score} / {verdictStats.maxScore || totalQuestions}
-              {verdictStats.isBestScoreUpdated ? ' (Kỷ lục mới! 🌟)' : ''} • Lượt thi còn lại: {quizMeta.remainingRetakes} lượt.
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={handleRetakeExam}
-                disabled={quizMeta.remainingRetakes <= 0 && !quizMeta.canStart}
-                className={`w-full sm:flex-1 py-3 rounded-2xl border border-[#ECECF1] text-xs sm:text-sm font-bold ${
-                  quizMeta.remainingRetakes <= 0 && !quizMeta.canStart
-                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    : 'bg-white hover:bg-slate-50 text-[#0E1424] cursor-pointer'
-                }`}
-              >
-                Làm Lại Bài Thi {quizMeta.remainingRetakes > 0 ? `(${quizMeta.remainingRetakes} lượt)` : '(Hết lượt)'}
-              </button>
-              {verdictStats.passed ? (
-                <Link
-                  to={verdictStats.certificateUuid ? `/certificate-verify?cert=${encodeURIComponent(verdictStats.certificateUuid)}` : `/student-dashboard`}
-                  className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-base">workspace_premium</span>
-                  <span>{verdictStats.certificateUuid ? 'Nhận Chứng Chỉ' : 'Về Trang Học Viên'}</span>
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsVerdictModalOpen(false);
-                    setIsReviewMode(true);
-                  }}
-                  className="tactile-btn w-full sm:flex-1 py-3 rounded-2xl bg-[#0E1424] hover:bg-slate-800 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-base">fact_check</span>
-                  <span>Xem Chi Tiết Bài Làm</span>
-                </button>
-              )}
-            </div>
-
-            <div className="pt-2 border-t border-[#ECECF1]/70">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsVerdictModalOpen(false);
-                  setIsReviewMode(true);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#E5382E] hover:underline cursor-pointer"
-              >
-                <span>Xem chi tiết đáp án &amp; lời giải</span>
-                <span>→</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= DRAWER: ATTEMPT HISTORY ================= */}
-      {isHistoryDrawerOpen && (
-        <div className="fixed inset-0 z-[100] modal-backdrop flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-[#ECECF1] shadow-2xl w-full max-w-4xl p-8 sm:p-10 space-y-6 animate-pop-in max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <div className="flex items-start justify-between pb-5 border-b border-[#ECECF1]">
-              <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] text-[#0E1424] flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-2xl">history</span>
-                </div>
-                <div>
-                  <h2 className="font-extrabold text-lg sm:text-xl text-[#0E1424]">Lịch Sử Các Lần Làm Bài</h2>
-                  <p className="text-xs sm:text-sm text-[#6E6E7A] mt-0.5">
-                    Kết quả công nhận theo lần điểm cao nhất • Chuẩn đạt ≥ {quizMeta.passingScorePercent || 80}%
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsHistoryDrawerOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-2 rounded-xl cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-xl sm:text-2xl">close</span>
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {isLoadingHistory ? (
-                <div className="py-8 text-center text-xs text-[#6E6E7A] flex items-center justify-center gap-2">
-                  <span className="material-symbols-outlined animate-spin text-lg text-[#E5382E]">progress_activity</span>
-                  <span>Đang tải lịch sử các lần thi...</span>
-                </div>
-              ) : attemptsHistory.length > 0 ? (
-                attemptsHistory.map((att, idx) => {
-                  const isPassed = att.passed ?? (att.scorePercent >= (quizMeta.passingScorePercent || 80));
-                  const isTimedOut = att.status === 'TIMED_OUT';
-                  return (
-                    <div
-                      key={att.attemptId || idx}
-                      className={`rounded-2xl border p-5 sm:p-6 space-y-3 transition-colors ${
-                        isPassed ? 'border-emerald-200 bg-emerald-50/20' : 'border-[#ECECF1] bg-white'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-base text-[#0E1424]">
-                            Lần làm bài {String(att.attemptNumber || idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                            isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                          }`}>
-                            {isPassed ? 'Đạt yêu cầu' : 'Chưa đạt'}
-                          </span>
-                          {isTimedOut && (
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                              Hết giờ
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs font-mono text-slate-500">
-                          {att.submittedAt ? new Date(att.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <div className={`font-mono text-2xl font-black ${isPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
-                          {att.totalScore ?? att.score ?? 0} / {att.maxScore ?? totalQuestions} ({att.scorePercent ?? 0}%)
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleViewAttemptReview(att.attemptId)}
-                          className="tactile-btn px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs cursor-pointer inline-flex items-center gap-1.5"
-                        >
-                          <span className="material-symbols-outlined text-sm">visibility</span>
-                          <span>Xem Lời Giải</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="py-12 text-center text-[#6E6E7A] space-y-2">
-                  <span className="material-symbols-outlined text-4xl text-slate-300">history_toggle_off</span>
-                  <div className="font-semibold text-sm text-[#0E1424]">Chưa có lịch sử làm bài</div>
-                  <p className="text-xs text-[#6E6E7A]">Bạn chưa hoàn thành lượt thi nào cho bài kiểm tra này.</p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-4 border-t border-[#ECECF1]">
-              <button
-                type="button"
-                onClick={() => setIsHistoryDrawerOpen(false)}
-                className="px-6 py-2.5 rounded-xl bg-[#0E1424] text-white font-bold text-xs cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ================= MODALS ================= */}
+      {renderSubmitConfirmModal()}
+      {renderVerdictModal()}
+      {renderHistoryModal()}
     </div>
   );
 }
