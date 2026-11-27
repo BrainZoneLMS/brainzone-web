@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 /**
  * Trích xuất YouTube Video ID và thời gian bắt đầu từ đa dạng định dạng URL:
@@ -34,7 +34,6 @@ export const resolveVideoSource = (rawUrl) => {
   // 1. Kiểm tra xem có phải URL YouTube hay không
   const ytId = extractYouTubeVideoId(trimmed);
   if (ytId) {
-    // Trích xuất timestamp nếu có (ví dụ: ?t=120 hoặc &t=2m30s)
     let startSeconds = 0;
     const timeMatch = trimmed.match(/[?&]t=(\d+h)?(\d+m)?(\d+s?)?/i);
     if (timeMatch) {
@@ -73,7 +72,7 @@ export const resolveVideoSource = (rawUrl) => {
 
 /**
  * Component VideoPlayerEmbed:
- * - Nhúng iframe đối với video YouTube từ URL
+ * - Nhúng iframe đối với video YouTube từ URL (ổn định src để không reload lại iframe khi play/pause/timeupdate)
  * - Sử dụng thẻ <video> đối với video tải lên trực tiếp (MinIO S3 / file nội bộ / direct URL)
  * - Hiển thị fallback UI mượt mà khi chưa có URL
  */
@@ -83,25 +82,120 @@ export default function VideoPlayerEmbed({
   poster = '',
   autoPlay = false,
   controls = true,
+  playbackRate = 1.0,
+  startAtSeconds = 0,
+  seekTrigger = 0,
   className = '',
   aspectRatio = 'aspect-video',
+  onPlay,
+  onPause,
+  onTimeUpdate,
+  onLoadedMetadata,
   onEnded,
   onError
 }) {
   const source = useMemo(() => resolveVideoSource(url), [url]);
+  const videoRef = useRef(null);
+  const iframeRef = useRef(null);
+  const appliedSeekRef = useRef('');
 
-  if (source.type === 'youtube') {
-    const embedUrl = `https://www.youtube-nocookie.com/embed/${source.videoId}?autoplay=${
+  // Giữ callback refs ổn định để không re-bind listener khi parent re-render
+  const callbacksRef = useRef({ onPlay, onPause, onTimeUpdate, onLoadedMetadata, onEnded, onError });
+  useEffect(() => {
+    callbacksRef.current = { onPlay, onPause, onTimeUpdate, onLoadedMetadata, onEnded, onError };
+  }, [onPlay, onPause, onTimeUpdate, onLoadedMetadata, onEnded, onError]);
+
+  // Chốt giá trị autoplay ban đầu theo từng video/seek để không làm reload iframe khi người dùng bấm Play/Pause
+  const embedUrl = useMemo(() => {
+    if (source.type !== 'youtube') return '';
+    const startSec = seekTrigger > 0
+      ? Math.max(0, Math.floor(startAtSeconds || 0))
+      : (source.startSeconds || (startAtSeconds > 0 ? Math.floor(startAtSeconds) : 0));
+    return `https://www.youtube-nocookie.com/embed/${source.videoId}?autoplay=${
       autoPlay ? 1 : 0
     }&rel=0&modestbranding=1&enablejsapi=1${
-      source.startSeconds ? `&start=${source.startSeconds}` : ''
+      startSec ? `&start=${startSec}` : ''
     }`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.type, source.videoId, source.startSeconds, seekTrigger]);
 
+  // Áp dụng tốc độ phát cho thẻ <video>
+  useEffect(() => {
+    if (source.type === 'video' && videoRef.current) {
+      videoRef.current.playbackRate = Number(playbackRate || 1.0);
+    }
+  }, [playbackRate, source.type, source.url]);
+
+  // Tua tới mốc startAtSeconds cho thẻ <video> chỉ khi seekTrigger thay đổi
+  useEffect(() => {
+    if (source.type !== 'video' || !videoRef.current || seekTrigger <= 0) return;
+    const key = `${source.url}:${seekTrigger}`;
+    if (appliedSeekRef.current === key) return;
+    if (videoRef.current.readyState >= 1) {
+      videoRef.current.currentTime = Math.max(0, Number(startAtSeconds || 0));
+      if (autoPlay) {
+        videoRef.current.play().catch(() => {});
+      }
+      appliedSeekRef.current = key;
+    }
+  }, [seekTrigger, startAtSeconds, autoPlay, source.type, source.url]);
+
+  // Lắng nghe sự kiện từ YouTube IFrame API (postMessage)
+  useEffect(() => {
+    if (source.type !== 'youtube') return;
+
+    const handleMessage = (event) => {
+      if (
+        !event.origin ||
+        (!event.origin.includes('youtube.com') && !event.origin.includes('youtube-nocookie.com'))
+      ) {
+        return;
+      }
+      if (typeof event.data !== 'string') return;
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.event === 'onStateChange') {
+          if (msg.info === 1) callbacksRef.current.onPlay?.();
+          else if (msg.info === 2) callbacksRef.current.onPause?.();
+          else if (msg.info === 0) callbacksRef.current.onEnded?.();
+        } else if (msg.event === 'infoDelivery' && msg.info) {
+          if (msg.info.playerState === 1) callbacksRef.current.onPlay?.();
+          else if (msg.info.playerState === 2) callbacksRef.current.onPause?.();
+          else if (msg.info.playerState === 0) callbacksRef.current.onEnded?.();
+
+          if (typeof msg.info.currentTime === 'number') {
+            callbacksRef.current.onTimeUpdate?.(msg.info.currentTime, msg.info.duration);
+          }
+          if (typeof msg.info.duration === 'number' && msg.info.duration > 0) {
+            callbacksRef.current.onLoadedMetadata?.(msg.info.duration);
+          }
+        }
+      } catch {
+        // Bỏ qua message không phải JSON
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [source.type]);
+
+  if (source.type === 'youtube') {
     return (
       <div className={`relative w-full ${aspectRatio} bg-black overflow-hidden rounded-xl shadow-md ${className}`}>
         <iframe
+          ref={iframeRef}
           src={embedUrl}
           title={title}
+          onLoad={() => {
+            try {
+              iframeRef.current?.contentWindow?.postMessage(
+                JSON.stringify({ event: 'listening', id: source.videoId }),
+                '*'
+              );
+            } catch {
+              // ignore
+            }
+          }}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           allowFullScreen
           className="absolute inset-0 w-full h-full border-0"
@@ -115,14 +209,27 @@ export default function VideoPlayerEmbed({
     return (
       <div className={`relative w-full ${aspectRatio} bg-black overflow-hidden rounded-xl shadow-md ${className}`}>
         <video
+          ref={videoRef}
           src={source.url}
           title={title}
           poster={poster || undefined}
           controls={controls}
           autoPlay={autoPlay}
           playsInline
-          onEnded={onEnded}
-          onError={onError}
+          onLoadedMetadata={(e) => {
+            const vid = e.currentTarget;
+            vid.playbackRate = Number(playbackRate || 1.0);
+            if (seekTrigger > 0 && appliedSeekRef.current !== `${source.url}:${seekTrigger}`) {
+              vid.currentTime = Math.max(0, Number(startAtSeconds || 0));
+              appliedSeekRef.current = `${source.url}:${seekTrigger}`;
+            }
+            callbacksRef.current.onLoadedMetadata?.(vid.duration);
+          }}
+          onPlay={() => callbacksRef.current.onPlay?.()}
+          onPause={() => callbacksRef.current.onPause?.()}
+          onTimeUpdate={(e) => callbacksRef.current.onTimeUpdate?.(e.currentTarget.currentTime, e.currentTarget.duration)}
+          onEnded={() => callbacksRef.current.onEnded?.()}
+          onError={(e) => callbacksRef.current.onError?.(e)}
           className="w-full h-full object-contain"
         >
           Trình duyệt của bạn không hỗ trợ phát thẻ video HTML5.

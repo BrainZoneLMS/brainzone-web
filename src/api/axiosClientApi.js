@@ -126,8 +126,21 @@ export const attachAuthResponseInterceptor = (clientInstance, options = {}) => {
 
       // Xử lý 401 Unauthorized và chưa thử lại lần nào
       if (status === 401 && originalRequest && !originalRequest._retry) {
+        const reqUrl = String(originalRequest.url || '');
+        // Không refresh token trên chính các endpoint auth công khai hoặc refresh-token
+        if (
+          reqUrl.includes('/api/v1/auth/login') ||
+          reqUrl.includes('/api/v1/auth/register') ||
+          reqUrl.includes('/api/v1/auth/verify') ||
+          reqUrl.includes('/api/v1/auth/forgot-password') ||
+          reqUrl.includes('/api/v1/auth/reset-password') ||
+          reqUrl.includes('/api/v1/auth/resend-otp')
+        ) {
+          return Promise.reject(error);
+        }
+
         // Nếu chính request gọi refresh-token bị lỗi 401 -> thu hồi và xóa phiên
-        if (originalRequest.url?.includes('/api/v1/auth/refresh-token')) {
+        if (reqUrl.includes('/api/v1/auth/refresh-token')) {
           tokenStorage.clearSession();
           window.dispatchEvent(new CustomEvent('auth:session-expired', { detail: 'refresh_failed' }));
           return Promise.reject(error);
@@ -253,40 +266,46 @@ export const resolveSessionIdentity = () => {
   const rawUserId =
     currentUser?.userId ||
     currentUser?.id ||
+    currentUser?.user_id ||
     payload?.userId ||
+    payload?.user_id ||
     payload?.uid ||
     payload?.sub ||
     payload?.id ||
     '';
 
   const normalizedId = String(rawUserId).trim();
-  let userId = UUID_REGEX.test(normalizedId) ? normalizedId : null;
+  const userId = UUID_REGEX.test(normalizedId) ? normalizedId : null;
 
-  // Fallback an toàn cho môi trường dev khi chưa đăng nhập
-  if (!userId) {
-    userId = '7f41f089-afa4-4cf3-a065-a530e553faab';
-  }
+  const rawRoles =
+    currentUser?.roles ??
+    currentUser?.role ??
+    payload?.roles ??
+    payload?.role ??
+    payload?.authorities ??
+    payload?.realm_access?.roles;
 
-  const rawRoles = currentUser?.roles || payload?.roles || payload?.authorities;
-  let roles = [];
-  if (Array.isArray(rawRoles) && rawRoles.length > 0) {
-    roles = rawRoles.map((r) => (typeof r === 'string' ? r : r?.authority || r?.name)).filter(Boolean);
+  const normalizeIdentityRole = (r) => {
+    const raw = typeof r === 'string' ? r : (r?.authority || r?.code || r?.role || r?.name || '');
+    const upper = String(raw).trim().toUpperCase();
+    if (!upper) return '';
+    if (upper === 'STUDENT' || upper === 'USER') return 'ROLE_STUDENT';
+    if (upper === 'INSTRUCTOR') return 'ROLE_INSTRUCTOR';
+    if (upper === 'ADMIN') return 'ROLE_ADMIN';
+    return upper.startsWith('ROLE_') ? upper : `ROLE_${upper}`;
+  };
+
+  let roleItems = [];
+  if (Array.isArray(rawRoles)) {
+    roleItems = rawRoles;
+  } else if (rawRoles instanceof Set) {
+    roleItems = Array.from(rawRoles);
   } else if (typeof rawRoles === 'string' && rawRoles.trim()) {
-    roles = rawRoles.split(',').map((s) => s.trim()).filter(Boolean);
+    roleItems = rawRoles.split(/[\s,]+/).filter(Boolean);
+  } else if (rawRoles) {
+    roleItems = [rawRoles];
   }
-
-  // Tự động nhận diện vai trò phù hợp theo ngữ cảnh nếu chưa có vai trò từ phiên đăng nhập
-  if (roles.length === 0) {
-    const isInstructorPath = typeof window !== 'undefined' && window.location?.pathname?.startsWith('/instructor');
-    const isAdminPath = typeof window !== 'undefined' && window.location?.pathname?.startsWith('/admin');
-    if (isAdminPath) {
-      roles = ['ROLE_ADMIN'];
-    } else if (isInstructorPath) {
-      roles = ['ROLE_INSTRUCTOR'];
-    } else {
-      roles = ['ROLE_STUDENT'];
-    }
-  }
+  const roles = [...new Set(roleItems.map(normalizeIdentityRole).filter(Boolean))];
 
   return { userId, roles };
 };
@@ -296,9 +315,11 @@ export const resolveSessionIdentity = () => {
  */
 export const getUserIdentityHeaders = () => {
   const { userId, roles } = resolveSessionIdentity();
-  if (!userId) return {};
-  const headers = { 'X-User-Id': userId };
-  if (roles.length > 0) {
+  const headers = {};
+  if (userId) {
+    headers['X-User-Id'] = userId;
+  }
+  if (roles.length > 0 && (userId || tokenStorage.getAccessToken())) {
     headers['X-User-Roles'] = roles.join(',');
   }
   return headers;
@@ -341,6 +362,9 @@ export const createServiceClient = (serviceBaseUrl, options = {}) => {
             config.headers[key] = val;
           }
         });
+      }
+      if (config.data instanceof FormData) {
+        delete config.headers['Content-Type'];
       }
       return config;
     },

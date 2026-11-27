@@ -234,11 +234,15 @@ export const userController = {
     }
 
     const rawAvatarKey = data.avatarObjectKey !== undefined ? data.avatarObjectKey : data.avatarUrl;
-    if (rawAvatarKey && typeof rawAvatarKey === 'string') {
-      const trimmedKey = rawAvatarKey.trim();
-      // Không gửi blob: hoặc data: lên backend
-      if (!trimmedKey.startsWith('blob:') && !trimmedKey.startsWith('data:')) {
-        payload.avatarObjectKey = trimmedKey;
+    if (rawAvatarKey !== undefined) {
+      if (rawAvatarKey === null || rawAvatarKey === '') {
+        payload.avatarObjectKey = '';
+      } else if (typeof rawAvatarKey === 'string') {
+        const trimmedKey = rawAvatarKey.trim();
+        // Không gửi blob: hoặc data: lên backend
+        if (!trimmedKey.startsWith('blob:') && !trimmedKey.startsWith('data:')) {
+          payload.avatarObjectKey = trimmedKey;
+        }
       }
     }
 

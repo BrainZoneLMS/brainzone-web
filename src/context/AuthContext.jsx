@@ -368,8 +368,12 @@ export function AuthProvider({ children }) {
   const updateProfile = async ({ fullName, userName, bio, avatarObjectKey, avatarUrl, phone, phoneNumber } = {}) => {
     setLoading(true);
     try {
-      const cleanPhone = (phoneNumber !== undefined ? phoneNumber : (phone !== undefined ? phone : '')).trim();
-      const cleanAvatar = (avatarObjectKey !== undefined ? avatarObjectKey : (avatarUrl !== undefined ? avatarUrl : null));
+      const hasPhoneUpdate = phoneNumber !== undefined || phone !== undefined;
+      const cleanPhone = hasPhoneUpdate
+        ? String((phoneNumber !== undefined ? phoneNumber : phone) ?? '').trim()
+        : undefined;
+      const hasAvatarUpdate = avatarObjectKey !== undefined || avatarUrl !== undefined;
+      const cleanAvatar = avatarObjectKey !== undefined ? avatarObjectKey : avatarUrl;
 
       let latestUserResponse = null;
 
@@ -380,7 +384,7 @@ export function AuthProvider({ children }) {
         if (userName !== undefined) patchData.userName = userName.trim();
         if (bio !== undefined) patchData.bio = bio.trim();
         if (cleanPhone !== undefined) patchData.phoneNumber = cleanPhone;
-        if (cleanAvatar !== null) patchData.avatarObjectKey = cleanAvatar;
+        if (hasAvatarUpdate) patchData.avatarObjectKey = cleanAvatar;
 
         if (Object.keys(patchData).length > 0) {
           const profileRes = await userController.updateMe(patchData);

@@ -116,17 +116,28 @@ export default function QuestionCsvUploadModal({
     if (!parseResult || parseResult.validQuestions.length === 0) return;
     setIsProcessing(true);
     try {
+      let uploadedQuestions = null;
       if (rawFile) {
         const formData = new FormData();
         formData.append('file', rawFile);
-        await assessmentService.uploadQuestionsCsv(formData);
+        const res = await assessmentService.uploadQuestionsCsv(formData);
+        const data = res?.data || res;
+        if (Array.isArray(data?.questions)) {
+          uploadedQuestions = data.questions;
+        }
       }
+      onImportQuestions(uploadedQuestions || parseResult.validQuestions);
+      onClose();
     } catch (err) {
-      console.warn('[QuestionCsvUploadModal] Backend CSV upload warning, using parsed local questions:', err.message);
+      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || 'Không thể tải lên file CSV câu hỏi lên máy chủ.';
+      console.error('[QuestionCsvUploadModal] Backend CSV upload failed:', err);
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi import CSV', msg, 'error');
+      } else {
+        alert(`Lỗi import CSV: ${msg}`);
+      }
     } finally {
       setIsProcessing(false);
-      onImportQuestions(parseResult.validQuestions);
-      onClose();
     }
   };
 

@@ -38,6 +38,8 @@ export default function ProfileModal({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const fileInputRef = useRef(null);
   const previewUrlRef = useRef('');
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
 
   // Metadata hệ thống
   const [userId, setUserId] = useState('');
@@ -80,24 +82,25 @@ export default function ProfileModal({
     setAvatarLoadError(false);
 
     // 1. Khởi tạo dữ liệu từ currentUser có sẵn trong context/prop
-    if (currentUser) {
-      setFullName(currentUser.fullName || '');
-      setEmail(currentUser.email || '');
-      setPhone(currentUser.phoneNumber || currentUser.phone || '');
-      setBio(currentUser.bio || '');
-      setUserId(currentUser.userId || currentUser.id || '');
+    const snapshotUser = currentUserRef.current;
+    if (snapshotUser) {
+      setFullName(snapshotUser.fullName || '');
+      setEmail(snapshotUser.email || '');
+      setPhone(snapshotUser.phoneNumber || snapshotUser.phone || '');
+      setBio(snapshotUser.bio || '');
+      setUserId(snapshotUser.userId || snapshotUser.id || '');
       setRoles(
-        Array.isArray(currentUser.roles)
-          ? currentUser.roles
-          : currentUser.roles
-          ? Array.from(currentUser.roles)
+        Array.isArray(snapshotUser.roles)
+          ? snapshotUser.roles
+          : snapshotUser.roles
+          ? Array.from(snapshotUser.roles)
           : ['ROLE_STUDENT']
       );
-      setStatus(currentUser.status || 'ACTIVE');
-      setCreatedAt(currentUser.createdAt || null);
-      setLastLoginAt(currentUser.lastLoginAt || null);
-      setAvatarUrl(currentUser.avatarUrl || '');
-      setAvatarObjectKey(currentUser.avatarObjectKey || '');
+      setStatus(snapshotUser.status || 'ACTIVE');
+      setCreatedAt(snapshotUser.createdAt || null);
+      setLastLoginAt(snapshotUser.lastLoginAt || null);
+      setAvatarUrl(snapshotUser.avatarUrl || '');
+      setAvatarObjectKey(snapshotUser.avatarObjectKey || '');
     }
 
     // 2. Luôn gọi API GET /api/v1/user/me để tải hồ sơ mới nhất từ CSDL Auth Service
@@ -134,7 +137,7 @@ export default function ProfileModal({
       .finally(() => {
         setLoading(false);
       });
-  }, [isOpen, initialTab, currentUser]);
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 

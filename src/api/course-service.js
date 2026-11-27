@@ -1,4 +1,4 @@
-import { createServiceClient } from './axiosClientApi';
+import { createServiceClient, resolveSessionIdentity } from './axiosClientApi';
 
 /**
  * =========================================================================
@@ -683,8 +683,12 @@ const courseService = {
    * Lấy chi tiết bài học (tương thích ngược)
    */
   getLessonById: (lessonId) => {
-    return courseClient.get(`/api/v1/lessons/${lessonId}`).catch(() => {
-      return courseClient.get(`/api/v1/instructor/lessons/${lessonId}`);
+    return courseClient.get(`/api/v1/lessons/${lessonId}`).catch((err) => {
+      const { roles } = resolveSessionIdentity();
+      if (roles.some((r) => r === 'ROLE_INSTRUCTOR' || r === 'ROLE_ADMIN')) {
+        return courseClient.get(`/api/v1/instructor/lessons/${lessonId}`);
+      }
+      throw err;
     });
   },
 
@@ -695,10 +699,11 @@ const courseService = {
    */
   getLessonVideo: async (lessonId, courseId) => {
     if (!lessonId) return null;
+    const { roles } = resolveSessionIdentity();
+    const isInstructorOrAdmin = roles.some((r) => r === 'ROLE_INSTRUCTOR' || r === 'ROLE_ADMIN');
     const urlsToTry = [
       courseId ? `/api/v1/courses/${courseId}/lessons/${lessonId}/video` : null,
-      courseId ? `/api/v1/courses/${courseId}/preview-lessons/${lessonId}` : null,
-      `/api/v1/instructor/lessons/${lessonId}`
+      isInstructorOrAdmin ? `/api/v1/instructor/lessons/${lessonId}` : null
     ].filter(Boolean);
 
     for (const url of urlsToTry) {

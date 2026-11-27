@@ -57,27 +57,33 @@ export default function CourseDetailPage() {
     };
   }, [paramCourseId, navigate]);
 
-  const courseId = paramCourseId || courseDetail?.id || 'c-01';
+  const courseId = paramCourseId || courseDetail?.id || '';
 
   const course = useMemo(() => {
     if (courseDetail) {
+      const normalizedCategory = typeof courseDetail.category === 'object'
+        ? (courseDetail.category?.name || courseDetail.category?.code || 'CHUYÊN SÂU')
+        : (courseDetail.categoryName || courseDetail.category || 'CHUYÊN SÂU');
+      const normalizedInstructor = typeof courseDetail.instructor === 'object'
+        ? (courseDetail.instructor?.fullName || courseDetail.instructor?.name || 'Giảng viên phụ trách')
+        : (courseDetail.instructorName || courseDetail.instructor || 'Giảng viên phụ trách');
       return {
         ...courseDetail,
         id: courseDetail.id || courseId,
         title: courseDetail.title || 'Khóa học',
         desc: courseDetail.description || courseDetail.shortDescription || courseDetail.desc || '',
         code: courseDetail.code || `#CRS-${String(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`,
-        category: courseDetail.category || 'CHUYÊN SÂU',
+        category: normalizedCategory,
         level: courseDetail.level || 'TẤT CẢ TRÌNH ĐỘ',
-        rating: courseDetail.rating || 5.0,
-        reviews: courseDetail.reviewsCount || courseDetail.reviews || 0,
+        rating: courseDetail.rating || courseDetail.ratingAvg || 5.0,
+        reviews: courseDetail.reviewsCount || courseDetail.reviews || courseDetail.ratingCount || 0,
         enrolled: courseDetail.enrolledCount || courseDetail.enrolled || 0,
         hours: courseDetail.durationHours || courseDetail.hours || 0,
         labs: courseDetail.labs || 0,
         price: courseDetail.price ?? 0,
         originalPrice: courseDetail.originalPrice || courseDetail.price || 0,
         certificate: courseDetail.certificate || 'Ed25519',
-        instructor: courseDetail.instructorName || courseDetail.instructor || 'Giảng viên phụ trách'
+        instructor: normalizedInstructor
       };
     }
     return {
@@ -128,9 +134,11 @@ export default function CourseDetailPage() {
   const [lockedModalInfo, setLockedModalInfo] = useState({ title: '', type: 'video' });
   const [activeFaq, setActiveFaq] = useState(null);
 
-  // Fetch Course Details & Reviews from API Gateway
+  // Fetch Course Details, Curriculum, Summary & Enrollment Status from API Gateway
   useEffect(() => {
+    if (!courseId) return undefined;
     let isMounted = true;
+    setCourseLoading(true);
     // 1. Tải chi tiết khóa học (mục 5.1 GET /api/v1/courses/{id})
     courseService.getCourseById(courseId)
       .then((res) => {
@@ -159,6 +167,29 @@ export default function CourseDetailPage() {
         console.warn(`[CourseDetailPage] getCurriculum(${courseId}) error:`, err.message);
       });
 
+    // 3.1 Tải tổng hợp điểm số và phân bổ sao (mục 5.1 GET /api/v1/courses/{id}/reviews/summary)
+    communityService.getCourseReviewsSummary(courseId)
+      .then((summary) => {
+        if (isMounted && summary) {
+          setReviewSummary(summary);
+        }
+      })
+      .catch((err) => {
+        console.warn(`[CourseDetailPage] getCourseReviewsSummary(${courseId}) notice:`, err.message);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId]);
+
+  // Fetch Reviews theo filter/sort & Enrollment Status theo auth
+  const currentUserId = user?.userId || user?.id;
+  const currentUserName = user?.fullName;
+  useEffect(() => {
+    if (!courseId) return undefined;
+    let isMounted = true;
+
     // 3. Tải danh sách đánh giá từ Community Service (mục 5.1 GET /api/v1/courses/{id}/reviews)
     communityService.getCourseReviews(courseId, {
       sort: sortOption === 'highest' ? 'rating,desc' : 'createdAt,desc',
@@ -170,8 +201,8 @@ export default function CourseDetailPage() {
           if (Array.isArray(list) && list.length > 0) {
             const mapped = list.map((r) => ({
               id: r.id || r.reviewId,
-              isOwn: user?.userId ? r.studentId === user.userId : false,
-              author: r.studentName || r.author || (user?.userId && r.studentId === user.userId ? (user.fullName || 'Bạn') : 'Học viên'),
+              isOwn: currentUserId ? r.studentId === currentUserId : false,
+              author: r.studentName || r.author || (currentUserId && r.studentId === currentUserId ? (currentUserName || 'Bạn') : 'Học viên'),
               role: r.role || 'Học viên khóa học',
               avatarBg: 'bg-[#E5382E]',
               avatarText: (r.studentName || 'HV').slice(0, 2).toUpperCase(),
@@ -191,16 +222,14 @@ export default function CourseDetailPage() {
         if (isMounted) setReviews([]);
       });
 
-    // 3.1 Tải tổng hợp điểm số và phân bổ sao (mục 5.1 GET /api/v1/courses/{id}/reviews/summary)
-    communityService.getCourseReviewsSummary(courseId)
-      .then((summary) => {
-        if (isMounted && summary) {
-          setReviewSummary(summary);
-        }
-      })
-      .catch((err) => {
-        console.warn(`[CourseDetailPage] getCourseReviewsSummary(${courseId}) notice:`, err.message);
-      });
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId, starFilter, sortOption, currentUserId, currentUserName]);
+
+  useEffect(() => {
+    if (!courseId) return undefined;
+    let isMounted = true;
 
     // 3.2 Tải đánh giá của chính học viên (mục 5.1 GET /api/v1/courses/{id}/reviews/me)
     if (isAuthenticated) {
@@ -211,16 +240,16 @@ export default function CourseDetailPage() {
           }
         })
         .catch(() => {});
+    } else {
+      setMyReview(null);
     }
 
     // 4. Kiểm tra trạng thái ghi danh từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/enrollment-status)
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (isAuthenticated && courseId && UUID_REGEX.test(courseId)) {
+    if (isAuthenticated && UUID_REGEX.test(courseId)) {
       enrollmentService.getEnrollmentStatus(courseId)
         .then((res) => {
           const data = res?.data || res;
-          console.log('Parsed data:', data);
-
           if (isMounted && data && typeof data.isEnrolled === 'boolean') {
             setIsEnrolled(data.isEnrolled);
           }
@@ -236,7 +265,7 @@ export default function CourseDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [courseId, user, isAuthenticated]);
+  }, [courseId, isAuthenticated]);
 
   // Handle Enrollment
   const handleEnrollClick = () => {
@@ -264,10 +293,14 @@ export default function CourseDetailPage() {
         window.showToast('Ghi danh thành công!', 'Bạn đã ghi danh thành công khóa học. Hãy bắt đầu học ngay!', 'success');
       }
     } catch (err) {
-      console.warn('[handleConfirmEnrollment] API fallback:', err.message);
-      setIsEnrolled(true);
+      console.warn('[handleConfirmEnrollment] enroll error:', err?.response?.data || err.message);
+      const errMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể ghi danh khóa học lúc này. Vui lòng thử lại.';
       if (typeof window.showToast === 'function') {
-        window.showToast('Ghi danh thành công!', 'Chào mừng bạn đến với khóa học!', 'success');
+        window.showToast('Ghi danh thất bại', errMsg, 'error');
       }
     }
   };
@@ -904,11 +937,13 @@ export default function CourseDetailPage() {
             </div>
 
             <div className="p-4 sm:p-5 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] space-y-2 text-sm">
-              <div className="font-bold text-base text-[#0E1424]">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</div>
-              <div className="text-[#6E6E7A]">Giảng viên: TS. Nguyễn Hoàng Nam</div>
+              <div className="font-bold text-base text-[#0E1424]">{course.title}</div>
+              <div className="text-[#6E6E7A]">Giảng viên: {course.instructor}</div>
               <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1] font-mono">
                 <span className="font-semibold text-[#0E1424]">Tổng thanh toán:</span>
-                <span className="text-xl sm:text-2xl font-black text-[#E5382E]">2,490,000 đ</span>
+                <span className="text-xl sm:text-2xl font-black text-[#E5382E]">
+                  {Number(course.price) > 0 ? `${Number(course.price).toLocaleString('vi-VN')} đ` : 'Miễn phí'}
+                </span>
               </div>
             </div>
 
@@ -1118,21 +1153,12 @@ export default function CourseDetailPage() {
               </button>
             </div>
 
-            <div className="prose prose-sm max-w-none text-[#3F3F49] space-y-3 leading-relaxed text-xs sm:text-sm">
-              <p>
-                <strong>Aggregate Root</strong> là thực thể cốt lõi trong Domain-Driven Design (DDD) chịu trách nhiệm duy trì tính toàn vẹn và các quy tắc nghiệp vụ bất biến (Invariants) của toàn bộ Aggregate boundary.
-              </p>
-              <div className="p-4 rounded-xl bg-[#0E1424] text-slate-200 font-mono text-xs overflow-x-auto">
-                <p className="text-emerald-400">// Aggregate Root Boundary Pattern</p>
-                <p>public class Order extends AggregateRoot {"{"}</p>
-                <p className="pl-4">private OrderId id;</p>
-                <p className="pl-4">private List&lt;OrderLine&gt; items;</p>
-                <p className="pl-4">private OrderStatus status;</p>
-                <p>{"}"}</p>
-              </div>
-              <p>
-                Mọi truy cập từ bên ngoài vùng giới hạn bắt buộc phải thông qua Aggregate Root, tuyệt đối không được phép chỉnh sửa trực tiếp các Internal Entities bên trong.
-              </p>
+            <div className="prose prose-sm max-w-none text-[#3F3F49] space-y-3 leading-relaxed text-xs sm:text-sm whitespace-pre-line">
+              {readingModalContent ? (
+                <div>{readingModalContent}</div>
+              ) : (
+                <p className="text-[#6E6E7A] italic">Bài đọc này hiện chưa có nội dung xem trước.</p>
+              )}
             </div>
 
             <div className="flex justify-end pt-3 border-t border-[#ECECF1]">

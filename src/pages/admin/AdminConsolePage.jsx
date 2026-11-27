@@ -648,18 +648,26 @@ export default function AdminConsolePage() {
     });
   }, [sourceUsers, userSearch, userRoleFilter, userStatusFilter]);
 
-  const totalUserElements = filteredUsers.length;
-  const totalUserPages = Math.max(1, Math.ceil(totalUserElements / userPageSize));
+  const isServerPaged = !isDemo && userPageInfo?.totalElements !== undefined;
+  const totalUserElements = isServerPaged ? Number(userPageInfo.totalElements) : filteredUsers.length;
+  const totalUserPages = isServerPaged
+    ? Math.max(1, Number(userPageInfo.totalPages || Math.ceil(totalUserElements / userPageSize) || 1))
+    : Math.max(1, Math.ceil(totalUserElements / userPageSize));
   const safeUserPage = Math.max(0, Math.min(userPage, totalUserPages - 1));
 
-  // Dữ liệu bảng hiển thị: Chỉ hiển thị đúng người dùng thỏa mãn bộ lọc hiện tại
+  // Dữ liệu bảng hiển thị: Tránh cắt slice lần 2 khi API đã phân trang trên server
   const displayedUserRows = useMemo(() => {
+    if (!isDemo) {
+      return filteredUsers;
+    }
     const start = safeUserPage * userPageSize;
     return filteredUsers.slice(start, start + userPageSize);
-  }, [filteredUsers, safeUserPage, userPageSize]);
+  }, [isDemo, filteredUsers, safeUserPage, userPageSize]);
 
   const userStartIdx = totalUserElements === 0 ? 0 : safeUserPage * userPageSize + 1;
-  const userEndIdx = Math.min((safeUserPage + 1) * userPageSize, totalUserElements);
+  const userEndIdx = isServerPaged
+    ? Math.min(safeUserPage * userPageSize + displayedUserRows.length, totalUserElements)
+    : Math.min((safeUserPage + 1) * userPageSize, totalUserElements);
 
   const userPageNumbers = useMemo(() => {
     const pages = [];
@@ -675,7 +683,7 @@ export default function AdminConsolePage() {
     return pages;
   }, [safeUserPage, totalUserPages]);
 
-  const totalAccounts = sourceUsers.length;
+  const totalAccounts = isServerPaged ? totalUserElements : sourceUsers.length;
   const activeAccounts = sourceUsers.filter(
     (u) => String(u.status || '').toUpperCase() === 'ACTIVE'
   ).length;
@@ -1088,7 +1096,10 @@ export default function AdminConsolePage() {
         courseService.getCourses({ size: 100 })
       ]);
 
-      const rawList = catRes.status === 'fulfilled' ? (catRes.value?.data || catRes.value) : [];
+      const rawCatData = catRes.status === 'fulfilled' ? (catRes.value?.data ?? catRes.value) : [];
+      const rawList = Array.isArray(rawCatData)
+        ? rawCatData
+        : (rawCatData?.content || rawCatData?.items || rawCatData?.categories || []);
       const coursesData = courseRes.status === 'fulfilled'
         ? (courseRes.value?.content || courseRes.value?.data?.content || courseRes.value?.data || [])
         : [];
@@ -1271,6 +1282,11 @@ export default function AdminConsolePage() {
   }, [addToast, fetchViolations]);
 
   const handleAddCategory = useCallback(async (newCat) => {
+    const rawIconInput = String(newCat.icon || '').trim();
+    const isInputUrl = isImageUrl(rawIconInput);
+    const resolvedIconUrl = newCat.iconUrl || (isInputUrl ? rawIconInput : null);
+    const resolvedSymbol = (!isInputUrl && /^[a-z0-9_-]+$/i.test(rawIconInput) && !rawIconInput.includes('.')) ? rawIconInput : 'category';
+
     let createdCat = null;
     try {
       // POST /api/v1/admin/categories
@@ -1278,21 +1294,24 @@ export default function AdminConsolePage() {
         name: newCat.name,
         code: newCat.code || newCat.slug || newCat.name.toLowerCase().replace(/\s+/g, '-'),
         description: newCat.desc || newCat.description || '',
-        icon: newCat.icon || 'category',
+        iconUrl: resolvedIconUrl || resolvedSymbol,
         displayOrder: categoriesList.length + 1
       });
       createdCat = res?.data || res;
       fetchCategories();
     } catch (err) {
-      console.warn('[handleAddCategory] API call fallback locally:', err.message);
+      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || 'Không thể tạo danh mục mới.';
+      console.error('[handleAddCategory] API error:', err);
+      addToast('Lỗi thêm danh mục', msg, 'error');
+      return;
     }
 
-    const rawIcon = String(createdCat?.icon || newCat.icon || '').trim();
-    const isUrl = isImageUrl(rawIcon);
-    const finalSymbol = (!isUrl && /^[a-z0-9_-]+$/i.test(rawIcon) && !rawIcon.includes('.')) ? rawIcon : 'category';
-    const finalUrl = isUrl ? rawIcon : (createdCat?.iconUrl || newCat.iconUrl || null);
+    const finalIconRaw = String(createdCat?.icon || createdCat?.iconUrl || resolvedIconUrl || resolvedSymbol).trim();
+    const isFinalUrl = isImageUrl(finalIconRaw);
+    const finalSymbol = (!isFinalUrl && /^[a-z0-9_-]+$/i.test(finalIconRaw) && !finalIconRaw.includes('.')) ? finalIconRaw : resolvedSymbol;
+    const finalUrl = isFinalUrl ? finalIconRaw : resolvedIconUrl;
 
-    const id = createdCat?.id || `cat-${Date.now()}`;
+    const id = createdCat?.id || createdCat?.categoryId || `cat-${Date.now()}`;
     setCategoriesList((prev) => [
       {
         id,
@@ -1322,12 +1341,16 @@ export default function AdminConsolePage() {
       // PUT /api/v1/admin/categories/{id}
       await courseService.updateCategory(targetId, {
         name: updatedCat.name || updatedCat.title,
+        code: updatedCat.code || updatedCat.slug,
         description: updatedCat.desc || updatedCat.description,
         iconUrl: finalUrl || finalSymbol
       });
       fetchCategories();
     } catch (err) {
-      console.warn('[handleSaveCategory] API call fallback locally:', err.message);
+      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || 'Không thể cập nhật danh mục.';
+      console.error('[handleSaveCategory] API error:', err);
+      addToast('Lỗi cập nhật danh mục', msg, 'error');
+      return;
     }
     setCategoriesList((prev) =>
       prev.map((c) => ((c.id || c.categoryId) === targetId ? {
@@ -1447,9 +1470,39 @@ export default function AdminConsolePage() {
     addToast('Giải phóng Cache', `Đã xóa sạch bộ đệm Redis và Memcached cho service: ${name}`, 'success');
   }, [addToast]);
 
-  const handleRefreshServices = useCallback(() => {
-    addToast('Làm mới viễn trắc', 'Đã cập nhật chỉ số phản hồi Actuator mới nhất từ cụm PROD-VN01.', 'info');
-  }, [addToast]);
+  const [actuatorHealth, setActuatorHealth] = useState({ status: 'UNKNOWN', latencyMs: null, checkedAt: null });
+
+  const handleRefreshServices = useCallback(async () => {
+    const started = performance.now();
+    try {
+      const [healthRes] = await Promise.all([
+        fetch('/actuator/health').then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => null) })),
+        fetchMetrics().catch(() => null),
+        fetchNotificationMetrics().catch(() => null)
+      ]);
+      const latencyMs = Math.round(performance.now() - started);
+      const statusText = healthRes?.body?.status || (healthRes?.ok ? 'UP' : `HTTP_${healthRes?.status}`);
+      setActuatorHealth({
+        status: statusText,
+        latencyMs,
+        checkedAt: new Date().toLocaleTimeString('vi-VN')
+      });
+      addToast(
+        'Làm mới viễn trắc',
+        `Gateway Actuator phản hồi ${statusText} (${latencyMs}ms).`,
+        healthRes?.ok ? 'success' : 'warning'
+      );
+    } catch (err) {
+      setActuatorHealth({ status: 'DOWN', latencyMs: null, checkedAt: new Date().toLocaleTimeString('vi-VN') });
+      addToast('Lỗi kết nối Actuator', err?.message || 'Không thể truy vấn /actuator/health từ API Gateway.', 'error');
+    }
+  }, [addToast, fetchMetrics, fetchNotificationMetrics]);
+
+  useEffect(() => {
+    if (activeTab === 'services') {
+      handleRefreshServices();
+    }
+  }, [activeTab, handleRefreshServices]);
 
   const handleAdminLogout = useCallback(async () => {
     setIsAdminProfileOpen(false);
@@ -2148,6 +2201,7 @@ export default function AdminConsolePage() {
               <AdminServicesTab
                 setServiceDetailData={setServiceDetailData}
                 handleRefreshServices={handleRefreshServices}
+                actuatorHealth={actuatorHealth}
               />
             )}
 
@@ -2340,7 +2394,7 @@ export default function AdminConsolePage() {
           handleOpenRoleModal(targetUser);
         }}
         onToggleStatus={(targetUser) => {
-          handleToggleUserStatus(getUserId(targetUser));
+          handleToggleUserStatus(targetUser);
         }}
       />
 

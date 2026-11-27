@@ -4,8 +4,11 @@ import { SERVICES_DATA } from '../adminMockData';
 
 export default function AdminServicesTab({
   setServiceDetailData,
-  handleRefreshServices
+  handleRefreshServices,
+  actuatorHealth = { status: 'UNKNOWN', latencyMs: null, checkedAt: null }
 }) {
+  const isHealthy = String(actuatorHealth?.status || '').toUpperCase() === 'UP';
+  const isDown = String(actuatorHealth?.status || '').toUpperCase() === 'DOWN';
   return (
       <section id="paneServices" className="space-y-6">
         {/* Heading */}
@@ -19,10 +22,20 @@ export default function AdminServicesTab({
         {/* Status Header Bar */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex items-center justify-between gap-4 shadow-xs">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-sm font-bold text-[#101828]">Cụm 6 Microservices Hoạt Động 100%</span>
-            <span className="badge badge-green font-mono text-xs font-bold px-2 py-0.5">HEALTHY</span>
-            <span className="text-xs text-[#475467] hidden sm:inline">• Giám sát độ trễ viễn trắc qua Spring Boot Actuator</span>
+            <span className={`w-2.5 h-2.5 rounded-full ${isHealthy ? 'bg-emerald-500' : isDown ? 'bg-rose-500' : 'bg-amber-500'}`}></span>
+            <span className="text-sm font-bold text-[#101828]">
+              {isHealthy
+                ? 'API Gateway Actuator Đang Hoạt Động'
+                : isDown
+                ? 'Không Thể Kết Nối API Gateway (/actuator/health)'
+                : 'Trạng Thái Cụm Microservices'}
+            </span>
+            <span className={`badge font-mono text-xs font-bold px-2 py-0.5 ${isHealthy ? 'badge-green' : isDown ? 'badge-red' : 'badge-amber'}`}>
+              {actuatorHealth?.status || 'UNKNOWN'}
+            </span>
+            <span className="text-xs text-[#475467] hidden sm:inline">
+              • Giám sát độ trễ viễn trắc qua Spring Boot Actuator{actuatorHealth?.latencyMs !== null ? ` (${actuatorHealth.latencyMs}ms${actuatorHealth?.checkedAt ? ` lúc ${actuatorHealth.checkedAt}` : ''})` : ''}
+            </span>
           </div>
           <button
             onClick={handleRefreshServices}
@@ -38,7 +51,7 @@ export default function AdminServicesTab({
           <div className="flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className={`w-2.5 h-2.5 rounded-full ${isHealthy ? 'bg-emerald-500' : isDown ? 'bg-rose-500' : 'bg-amber-500'}`}></span>
                 <h3 className="font-bold text-base text-[#101828]">Dòng Dữ Liệu Độ Trễ Thời Gian Thực (Latency Stream - ms)</h3>
               </div>
               <p className="text-xs text-[#475467] mt-0.5">Giám sát độ trễ phản hồi P99 theo thời gian thực (cập nhật chu kỳ 2 giây) của 4 dịch vụ trọng yếu.</p>

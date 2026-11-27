@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
@@ -17,7 +17,7 @@ export default function QuizRoomPage() {
     searchParams.get('quiz_id') ||
     searchParams.get('quizz_id') ||
     searchParams.get('quizzId') ||
-    (searchParams.get('id') && UUID_REGEX.test(searchParams.get('id')) && searchParams.get('id') !== (searchParams.get('courseId') || searchParams.get('id'))
+    (searchParams.get('id') && UUID_REGEX.test(searchParams.get('id')) && searchParams.get('id') !== searchParams.get('courseId')
       ? searchParams.get('id')
       : null);
   const courseId = searchParams.get('courseId') || '';
@@ -129,6 +129,7 @@ export default function QuizRoomPage() {
           }
         } catch (e) {}
       })();
+      return;
     }
 
     // Nếu có courseId: Tra cứu danh sách chương mục và quiz của khóa học
@@ -381,22 +382,6 @@ export default function QuizRoomPage() {
     }
   }, [isHistoryDrawerOpen, resolvedQuizId, loadAttemptsHistory]);
 
-  // Đồng hồ đếm ngược & Tự động thu bài khi hết giờ (POST /api/v1/quizzes/attempts/{attemptId}/auto-submit)
-  useEffect(() => {
-    if (!isExamStarted || isSubmitted || isReviewMode) return;
-    const timer = setInterval(() => {
-      setTotalSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleFinalSubmit(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isExamStarted, isSubmitted, isReviewMode]);
-
   const formatTimer = (seconds) => {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
@@ -612,6 +597,26 @@ export default function QuizRoomPage() {
     fetchAttemptDetail,
     loadAttemptsHistory
   ]);
+
+  const handleFinalSubmitRef = useRef(null);
+  useEffect(() => {
+    handleFinalSubmitRef.current = handleFinalSubmit;
+  }, [handleFinalSubmit]);
+
+  // Đồng hồ đếm ngược & Tự động thu bài khi hết giờ (POST /api/v1/quizzes/attempts/{attemptId}/auto-submit)
+  useEffect(() => {
+    if (!isExamStarted || isSubmitted || isReviewMode) return;
+    const timer = setInterval(() => {
+      setTotalSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isExamStarted, isSubmitted, isReviewMode]);
+
+  useEffect(() => {
+    if (isExamStarted && !isSubmitted && !isReviewMode && totalSecondsLeft === 0) {
+      handleFinalSubmitRef.current?.(true);
+    }
+  }, [totalSecondsLeft, isExamStarted, isSubmitted, isReviewMode]);
 
   const handleRetakeExam = async () => {
     setIsVerdictModalOpen(false);
@@ -1121,7 +1126,7 @@ export default function QuizRoomPage() {
             </button>
             <button
               type="button"
-              onClick={handleFinalSubmit}
+              onClick={() => handleFinalSubmit(false)}
               className="flex-1 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-medium shadow-xs cursor-pointer transition-all"
             >
               Nộp bài thi

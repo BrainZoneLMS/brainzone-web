@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
 import VideoPlayerEmbed from '../../components/common/VideoPlayerEmbed';
 import '../../styles/home.css';
-import { useCourses } from '../../hooks';
 import courseService from '../../api/course-service';
 
 // =========================================================================
@@ -526,7 +525,6 @@ export const getCategoryFallbackImage = (cat) => {
 
 export default function HomePage({ defaultView }) {
   const location = useLocation();
-  const { courses, fetchCourses } = useCourses();
 
   // Active view synced with URL hash / path: 'home' | 'courses'
   const [activeView, setActiveView] = useState(defaultView || 'home');
@@ -619,8 +617,6 @@ export default function HomePage({ defaultView }) {
       const cat = paramsOverride.selectedCat !== undefined ? paramsOverride.selectedCat : selectedCat;
       if (cat && cat !== 'all') {
         queryParams.categoryId = cat;
-        queryParams.category_id = cat;
-        queryParams.category = cat;
       }
 
       const diff = paramsOverride.selectedDiff !== undefined ? paramsOverride.selectedDiff : selectedDiff;
@@ -660,13 +656,17 @@ export default function HomePage({ defaultView }) {
     } finally {
       setIsCoursesLoading(false);
     }
-  }, [currentPage, searchQuery, selectedCat, selectedDiff, selectedPrice, selectedSort, PAGE_SIZE]);
+  }, [searchQuery, selectedCat, selectedDiff, selectedPrice, selectedSort, PAGE_SIZE]);
 
-  // Load danh mục và khóa học khi mount
+  // Load danh mục một lần khi mount
   useEffect(() => {
     fetchCategoriesList();
-    fetchApiCourses({ page: 1 });
-  }, [fetchCategoriesList, fetchApiCourses]);
+  }, [fetchCategoriesList]);
+
+  // Load khóa học khi đổi trang hoặc bộ lọc
+  useEffect(() => {
+    fetchApiCourses({ page: currentPage });
+  }, [fetchApiCourses, currentPage]);
 
   const toggleFav = (id) => {
     setFavs(prev => ({ ...prev, [id]: !prev[id] }));
@@ -901,9 +901,12 @@ export default function HomePage({ defaultView }) {
     });
   }, [serverCourses, searchQuery, selectedCat, selectedDiff, selectedPrice, selectedInst]);
 
-  // Phân trang 6 card mỗi trang cho khóa học
-  const totalPages = Math.ceil(displayCourses.length / PAGE_SIZE) || 1;
+  // Phân trang 6 card mỗi trang cho khóa học (tôn trọng totalPages từ server)
+  const totalPages = Math.max(1, serverTotalPages || Math.ceil(displayCourses.length / PAGE_SIZE) || 1);
   const paginatedCourses = useMemo(() => {
+    if (displayCourses.length <= PAGE_SIZE) {
+      return displayCourses;
+    }
     const start = (currentPage - 1) * PAGE_SIZE;
     return displayCourses.slice(start, start + PAGE_SIZE);
   }, [displayCourses, currentPage, PAGE_SIZE]);
@@ -2023,7 +2026,7 @@ export default function HomePage({ defaultView }) {
                   {!isSimulatedError && !isCoursesLoading && totalPages > 1 && (
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-[#ECECF1]">
                       <div className="text-xs sm:text-sm text-[#6E6E7A]">
-                        Trang {currentPage} trên tổng số {totalPages} (Tổng {displayCourses.length} khóa học)
+                        Trang {currentPage} trên tổng số {totalPages} (Tổng {totalCoursesCount || displayCourses.length} khóa học)
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -2032,7 +2035,6 @@ export default function HomePage({ defaultView }) {
                           onClick={() => {
                             const newPage = Math.max(1, currentPage - 1);
                             setCurrentPage(newPage);
-                            fetchApiCourses({ page: newPage });
                           }}
                           className="px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
                         >
@@ -2043,9 +2045,7 @@ export default function HomePage({ defaultView }) {
                             key={idx}
                             type="button"
                             onClick={() => {
-                              const newPage = idx + 1;
-                              setCurrentPage(newPage);
-                              fetchApiCourses({ page: newPage });
+                              setCurrentPage(idx + 1);
                             }}
                             className={`w-9 h-9 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
                               currentPage === idx + 1
@@ -2062,7 +2062,6 @@ export default function HomePage({ defaultView }) {
                           onClick={() => {
                             const newPage = Math.min(totalPages, currentPage + 1);
                             setCurrentPage(newPage);
-                            fetchApiCourses({ page: newPage });
                           }}
                           className="px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
                         >

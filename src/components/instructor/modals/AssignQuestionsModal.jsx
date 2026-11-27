@@ -47,6 +47,15 @@ export default function AssignQuestionsModal({
     }
   }, [isOpen, assignQuizModuleIndex, currentModule]);
 
+  // Chỉ khởi tạo lại danh sách câu hỏi đã chọn khi mở modal hoặc đổi module
+  useEffect(() => {
+    if (isOpen && currentModule && setSelectedQuestionIdsForQuiz) {
+      const q = currentModule.quiz;
+      setSelectedQuestionIdsForQuiz(Array.isArray(q?.assignedQuestionIds) ? q.assignedQuestionIds : []);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, assignQuizModuleIndex]);
+
   // Bộ lọc tìm kiếm câu hỏi & Ngân hàng đề thi
   const [searchQuery, setSearchQuery] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
@@ -169,7 +178,7 @@ export default function AssignQuestionsModal({
       return;
     }
 
-    let createdQuizId = null;
+    let savedQuizId = null;
     try {
       const targetCourseId = courseId || currentModule?.courseId;
       const targetChapterId = currentModule?.chapterId || currentModule?.id;
@@ -178,7 +187,7 @@ export default function AssignQuestionsModal({
       const validQuestionUuids = selectedQuestionIdsForQuiz.filter((qId) => qId && UUID_REGEX.test(qId));
 
       if (isCourseUuid && isChapterUuid && validQuestionUuids.length > 0) {
-        const createRes = await assessmentService.createQuiz({
+        const quizPayload = {
           courseId: targetCourseId,
           chapterId: targetChapterId,
           title: quizTitle.trim(),
@@ -194,25 +203,41 @@ export default function AssignQuestionsModal({
               points: Number(foundQ?.defaultPoints || 1.0)
             };
           })
-        });
+        };
 
-        const resData = createRes?.data || createRes;
-        createdQuizId = resData?.id || resData?.quizId;
+        const existingQuizId = existingQuiz?.id || existingQuiz?.quizId;
+        let saveRes;
+        if (existingQuizId && UUID_REGEX.test(existingQuizId)) {
+          try {
+            saveRes = await assessmentService.updateQuiz(existingQuizId, quizPayload);
+          } catch (updErr) {
+            if (updErr?.response?.status === 404) {
+              saveRes = await assessmentService.createQuiz(quizPayload);
+            } else {
+              throw updErr;
+            }
+          }
+        } else {
+          saveRes = await assessmentService.createQuiz(quizPayload);
+        }
 
-        if (createdQuizId) {
+        const resData = saveRes?.data || saveRes;
+        savedQuizId = resData?.id || resData?.quizId || existingQuizId;
+
+        if (savedQuizId) {
           // Xuất bản đề thi sang trạng thái PUBLISHED để học viên có thể vào thi (UC-INS-06)
-          await assessmentService.publishQuiz(createdQuizId).catch((err) => {
+          await assessmentService.publishQuiz(savedQuizId).catch((err) => {
             console.warn('[AssignQuestionsModal] publishQuiz notice:', err?.message);
           });
 
           // Lưu mapping tham chiếu để Frontend đồng bộ với CSDL
           try {
-            localStorage.setItem(`quiz_course_${targetCourseId}`, createdQuizId);
-            localStorage.setItem(`quiz_chapter_${targetChapterId}`, createdQuizId);
+            localStorage.setItem(`quiz_course_${targetCourseId}`, savedQuizId);
+            localStorage.setItem(`quiz_chapter_${targetChapterId}`, savedQuizId);
             localStorage.setItem(
-              `quiz_meta_${createdQuizId}`,
+              `quiz_meta_${savedQuizId}`,
               JSON.stringify({
-                id: createdQuizId,
+                id: savedQuizId,
                 title: quizTitle.trim(),
                 courseId: targetCourseId,
                 chapterId: targetChapterId,
@@ -228,7 +253,10 @@ export default function AssignQuestionsModal({
         console.info('[AssignQuestionsModal] Course/Chapter is not a saved backend UUID yet. Storing quiz locally in curriculum state.');
       }
     } catch (err) {
-      console.warn('[AssignQuestionsModal] createQuiz fallback local:', err.message);
+      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || 'Không thể lưu cấu hình bài kiểm tra lên máy chủ.';
+      console.error('[AssignQuestionsModal] saveQuiz error:', err);
+      addToast('Lỗi lưu bài kiểm tra', msg, 'error');
+      return;
     }
 
     setCourseData((prev) => {
@@ -238,7 +266,7 @@ export default function AssignQuestionsModal({
           ...next[assignQuizModuleIndex],
           hasDraftEdits: true,
           quiz: {
-            id: createdQuizId || next[assignQuizModuleIndex].quiz?.id || `quiz-${assignQuizModuleIndex + 1}`,
+            id: savedQuizId || next[assignQuizModuleIndex].quiz?.id || `quiz-${assignQuizModuleIndex + 1}`,
             title: quizTitle.trim(),
             description: quizDescription.trim(),
             duration: Number(durationMinutes),

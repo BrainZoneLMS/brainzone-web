@@ -19,7 +19,7 @@ export default function InstructorHomeTab({
   const lessonsWithoutMedia = modules.flatMap((m) =>
     (m.lessons || []).filter((l) => !l.videoUrl && !l.content && !l.readingContent)
   );
-  const unresolvedQa = qaThreads.filter((t) => !t.resolved);
+  const unresolvedQa = qaThreads.filter((t) => !(t.isResolved ?? t.resolved));
   const questionsCount = questionBank.length;
 
   // Quy tắc BR-COURSE-01: Tối thiểu 1 chương mục và 1 bài học

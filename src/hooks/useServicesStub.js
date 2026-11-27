@@ -439,7 +439,8 @@ export function useAssessment() {
           selectedAnswerIds: Array.isArray(val) ? val : [String(val)]
         }));
       }
-      return await assessmentService.autoSubmitQuiz(attemptId, { answers: formattedAnswers });
+      const res = await assessmentService.autoSubmitQuiz(attemptId, { answers: formattedAnswers });
+      return res?.data || res;
     } catch (err) {
       console.warn(`[AssessmentService] autoSubmitQuiz(${attemptId}) error:`, err.message);
       throw err;

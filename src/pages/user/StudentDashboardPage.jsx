@@ -92,9 +92,29 @@ export default function StudentDashboardPage() {
     .join('')
     .toUpperCase() || 'HV';
 
-  // Base list of enrolled courses: lấy từ backend enrollments
+  // Base list of enrolled courses: chuẩn hóa field từ backend enrollments (courseTitle, instructorName, progressPercent, certificateUuid)
   const baseCourses = useMemo(() => {
-    return enrollments || [];
+    return (enrollments || []).map((e) => {
+      const progressVal = Math.min(100, Math.max(0, Number(e.progressPercent ?? e.progress ?? e.completionRate ?? 0)));
+      const rawStatus = String(e.status || '').toUpperCase();
+      const isCompleted = rawStatus === 'COMPLETED' || progressVal >= 100 || Boolean(e.certificateUuid);
+      const instructorStr =
+        typeof e.instructor === 'string' && e.instructor.trim()
+          ? e.instructor
+          : (e.instructor?.fullName || e.instructor?.name || e.instructorName || 'Giảng viên phụ trách');
+      return {
+        ...e,
+        id: e.id || e.courseId || e.enrollmentId,
+        courseId: e.courseId || e.id,
+        title: e.title || e.courseTitle || e.courseName || 'Khóa học',
+        instructor: instructorStr,
+        progress: progressVal,
+        progressPercent: progressVal,
+        normalizedStatus: isCompleted ? 'completed' : 'in_progress',
+        certCode: e.certCode || e.certificateUuid || e.certificateId || '',
+        issuedDate: e.completedAt ? new Date(e.completedAt).toLocaleDateString('vi-VN') : (e.issuedDate || ''),
+      };
+    });
   }, [enrollments]);
   const enrolledCourses = baseCourses;
 
@@ -110,10 +130,10 @@ export default function StudentDashboardPage() {
       }
       // Status
       if (statusFilter === 'in_progress') {
-        return course.status === 'in_progress' || (course.progress < 100);
+        return course.normalizedStatus === 'in_progress';
       }
       if (statusFilter === 'completed') {
-        return course.status === 'completed' || (course.progress >= 100);
+        return course.normalizedStatus === 'completed';
       }
       return true;
     }).sort((a, b) => {
@@ -610,7 +630,7 @@ export default function StudentDashboardPage() {
               <span className="material-symbols-outlined text-lg shrink-0">workspace_premium</span>
               <span className="truncate min-w-0 flex-1 text-left">Kho chứng chỉ số</span>
               <span className="side-count px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700">
-                1
+                {displayCertificates.length}
               </span>
             </button>
 
@@ -627,7 +647,7 @@ export default function StudentDashboardPage() {
               <span className="material-symbols-outlined text-lg shrink-0">edit_note</span>
               <span className="truncate min-w-0 flex-1 text-left">Ghi chú tổng hợp</span>
               <span className="side-count px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700">
-                2
+                {studentNotes.length}
               </span>
             </button>
           </nav>
@@ -757,7 +777,7 @@ export default function StudentDashboardPage() {
                         : 'bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1]'
                     }`}
                   >
-                    Đang học ({baseCourses.filter(c => c.status === 'in_progress').length})
+                    Đang học ({baseCourses.filter(c => c.normalizedStatus === 'in_progress').length})
                   </button>
                   <button
                     type="button"
@@ -768,7 +788,7 @@ export default function StudentDashboardPage() {
                         : 'bg-[#F8FAFC] text-[#6E6E7A] hover:text-[#17171C] border border-[#ECECF1]'
                     }`}
                   >
-                    Đã hoàn thành ({baseCourses.filter(c => c.status === 'completed' || c.progress >= 100).length})
+                    Đã hoàn thành ({baseCourses.filter(c => c.normalizedStatus === 'completed').length})
                   </button>
                 </div>
 
@@ -793,12 +813,12 @@ export default function StudentDashboardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {paginatedCourses.map((c) => (
                     <EnrolledCourseCard
-                      key={c.id}
+                      key={c.enrollmentId || c.courseId || c.id}
                       course={c}
                       onContinue={() => navigate(`/learn-player?courseId=${c.courseId || c.id}`)}
                       onViewProgress={handleOpenProgressModal}
-                      onViewCertificate={(course) => handleOpenCertPreview(course.certCode, course.title, course.issuedDate)}
-                      onDownloadPdf={() => handleDownloadCertPdf(c.certCode, c.title)}
+                      onViewCertificate={(course) => handleOpenCertPreview(course.certCode || course.certificateUuid, course.title || course.courseTitle, course.issuedDate)}
+                      onDownloadPdf={() => handleDownloadCertPdf(c.certCode || c.certificateUuid, c.title || c.courseTitle)}
                     />
                   ))}
                 </div>
@@ -995,7 +1015,7 @@ export default function StudentDashboardPage() {
                   {progressModal.course?.title || 'Khóa học'}
                 </h2>
                 <p className="text-xs text-[#6E6E7A]">
-                  Giảng viên: <strong className="text-[#0E1424]">{progressModal.course?.instructor || 'TS. Nguyễn Hoàng Nam'}</strong> • Đã hoàn thành {progressModal.course?.progress || 65}%
+                  Giảng viên: <strong className="text-[#0E1424]">{progressModal.course?.instructor || 'Giảng viên phụ trách'}</strong> • Đã hoàn thành {Number(progressModal.course?.courseProgressPercent ?? progressModal.course?.progressPercent ?? progressModal.course?.progress ?? 0)}%
                 </p>
               </div>
               <button
@@ -1007,54 +1027,71 @@ export default function StudentDashboardPage() {
               </button>
             </div>
 
-            <div className="p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 text-center text-xs">
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">BÀI GIẢNG HOÀN THÀNH</div>
-                <div className="text-base font-bold font-mono text-[#0E1424] mt-0.5">18 / 28 Bài</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">THỜI GIAN TÍCH LŨY</div>
-                <div className="text-base font-bold font-mono text-[#E5382E] mt-0.5">{progressModal.course?.hoursStudied || '31h 15m'}</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#6E6E7A]">ĐIỂM QUIZ CAO NHẤT</div>
-                <div className="text-base font-bold font-mono text-emerald-600 mt-0.5">85% ĐẠT</div>
-              </div>
-            </div>
+            {(() => {
+              const pCourse = progressModal.course || {};
+              const lessonsList = Array.isArray(pCourse.lessons) ? pCourse.lessons : [];
+              const completedCount = pCourse.completedLessonsCount ?? lessonsList.filter((l) => String(l.status || '').toUpperCase() === 'COMPLETED' || l.isCompleted).length;
+              const totalCount = pCourse.totalLessonsCount ?? pCourse.totalLessons ?? lessonsList.length;
+              const pctVal = Number(pCourse.courseProgressPercent ?? pCourse.progressPercent ?? pCourse.progress ?? 0);
+              const quizzesList = Array.isArray(pCourse.quizzes) ? pCourse.quizzes : [];
+              const highestQuiz = quizzesList.length > 0
+                ? Math.max(...quizzesList.map((q) => Number(q.bestScorePercent ?? q.scorePercent ?? q.score ?? 0)))
+                : (pCourse.finalScore ?? null);
 
-            <div className="space-y-4 text-xs">
-              <h3 className="font-bold text-xs uppercase tracking-wider text-[#6E6E7A]">Bảng Điều Kiện Hoàn Thành Từng Chương Mục</h3>
+              return (
+                <>
+                  <div className="p-4 bg-[#F8FAFC] rounded-2xl border border-[#ECECF1] grid grid-cols-3 gap-3 text-center text-xs">
+                    <div>
+                      <div className="text-[11px] text-[#6E6E7A]">BÀI GIẢNG HOÀN THÀNH</div>
+                      <div className="text-base font-bold font-mono text-[#0E1424] mt-0.5">
+                        {totalCount > 0 ? `${completedCount} / ${totalCount} Bài` : `${pctVal}%`}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#6E6E7A]">TIẾN ĐỘ KHÓA HỌC</div>
+                      <div className="text-base font-bold font-mono text-[#E5382E] mt-0.5">{pctVal}%</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#6E6E7A]">ĐIỂM QUIZ CAO NHẤT</div>
+                      <div className="text-base font-bold font-mono text-emerald-600 mt-0.5">
+                        {highestQuiz !== null ? `${highestQuiz}%` : 'Chưa thi'}
+                      </div>
+                    </div>
+                  </div>
 
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/20 p-4 space-y-3">
-                <div className="flex items-center justify-between font-bold text-emerald-950">
-                  <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
-                    <span>Chương 1: Phân Rã Domain Driven Design (DDD)</span>
-                  </span>
-                  <span className="font-mono text-xs text-emerald-700 font-bold">100% HOÀN THÀNH</span>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/20 p-4 space-y-3">
-                <div className="flex items-center justify-between font-bold text-emerald-950">
-                  <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
-                    <span>Chương 2: Giao Tiếp Bất Đồng Bộ &amp; Message Broker</span>
-                  </span>
-                  <span className="font-mono text-xs text-emerald-700 font-bold">100% HOÀN THÀNH</span>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#E5382E] bg-[#FDECEB]/20 p-4 space-y-3">
-                <div className="flex items-center justify-between font-bold text-[#0E1424]">
-                  <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[#E5382E] text-sm">pending</span>
-                    <span>Chương 3: Distributed Transactions &amp; Saga Pattern</span>
-                  </span>
-                  <span className="badge badge-red font-mono text-[11px]">ĐANG HỌC DỞ • 50%</span>
-                </div>
-              </div>
-            </div>
+                  <div className="space-y-3 text-xs">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-[#6E6E7A]">Chi Tiết Tiến Độ Bài Giảng</h3>
+                    {lessonsList.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-[#6E6E7A] text-center">
+                        Chưa có dữ liệu chi tiết từng bài học từ máy chủ (Tổng tiến độ hiện tại: <strong>{pctVal}%</strong>).
+                      </div>
+                    ) : (
+                      lessonsList.map((les, idx) => {
+                        const isDone = String(les.status || '').toUpperCase() === 'COMPLETED' || Boolean(les.isCompleted);
+                        return (
+                          <div
+                            key={les.lessonId || les.id || idx}
+                            className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 ${
+                              isDone ? 'border-emerald-200 bg-emerald-50/20' : 'border-[#ECECF1] bg-slate-50/50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 font-semibold text-[#0E1424] truncate">
+                              <span className={`material-symbols-outlined text-sm ${isDone ? 'text-emerald-600' : 'text-[#E5382E]'}`}>
+                                {isDone ? 'check_circle' : 'pending'}
+                              </span>
+                              <span className="truncate">{les.lessonTitle || les.title || `Bài học ${idx + 1}`}</span>
+                            </span>
+                            <span className={`font-mono text-[11px] font-bold shrink-0 ${isDone ? 'text-emerald-700' : 'text-[#E5382E]'}`}>
+                              {isDone ? 'HOÀN THÀNH' : `${Math.round(Number(les.watchProgressPercent ?? 0))}%`}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#ECECF1]">
               <button

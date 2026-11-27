@@ -29,8 +29,10 @@ export default function LearnPlayerPage() {
   const rawParamCourseId = searchParams.get('courseId') || searchParams.get('id');
   const isValidCourseId = Boolean(rawParamCourseId && rawParamCourseId !== '11111111-1111-1111-1111-111111111111');
   const courseId = isValidCourseId ? rawParamCourseId : '';
+  const isPreviewMode = searchParams.get('preview') === '1';
 
-  const { isAuthenticated, roles, user } = useAuth();
+  const { isAuthenticated, roles, user, authInitialized } = useAuth();
+  const isStudentRole = roles.includes(SYSTEM_ROLES.STUDENT) || roles.includes('STUDENT');
   const isDemo = false;
   const backHomePath = isAuthenticated ? getRoleRedirectPath(roles) : '/';
 
@@ -46,6 +48,8 @@ export default function LearnPlayerPage() {
   // Refs chống loop re-render
   const hasLoadedCourseIdRef = useRef(null);
   const hasAttemptedResolutionRef = useRef(false);
+  const hasAttemptedAutoEnrollRef = useRef({});
+  const completedLessonsSentRef = useRef(new Set());
   const lastFetchedLessonIdRef = useRef(null);
   const currentTimeRef = useRef(0);
 
@@ -55,10 +59,16 @@ export default function LearnPlayerPage() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(1725); // thời lượng bài giảng (giây)
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
-  const [showResumeBanner, setShowResumeBanner] = useState(true);
+  const [showResumeBanner, setShowResumeBanner] = useState(false);
+  const [resumePositionSeconds, setResumePositionSeconds] = useState(0);
+  const [seekState, setSeekState] = useState({ seconds: 0, trigger: 0 });
+  const [autoPlayVideo, setAutoPlayVideo] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [videoLoading, setVideoLoading] = useState(false);
   const playbackSessionIdRef = useRef(null);
+  const [activePlaybackSessionId, setActivePlaybackSessionId] = useState(null);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const isSyncingOfflineRef = useRef(false);
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
 
   // Đồng bộ currentTimeRef với currentTime
@@ -82,6 +92,7 @@ export default function LearnPlayerPage() {
   const [autoNextCountdown, setAutoNextCountdown] = useState(null);
   const [streamConflictModal, setStreamConflictModal] = useState(false);
   const [courseCompleteModal, setCourseCompleteModal] = useState(false);
+  const [earnedCertUuid, setEarnedCertUuid] = useState('');
   const [lockedLessonModal, setLockedLessonModal] = useState({ isOpen: false, title: '' });
 
   // Interactive Tabs State
@@ -169,20 +180,211 @@ export default function LearnPlayerPage() {
   // console.log("allQuizzes: ", allQuizzes);
   // console.log("finalQuizzes: ", finalQuiz);
 
+  const offlineStorageKey = useMemo(
+    () => (courseId && UUID_REGEX.test(courseId) ? `brainzone_offline_progress_${courseId}` : null),
+    [courseId]
+  );
+
+  const enqueueOfflineProgress = useCallback((lessonId, overrides = {}) => {
+    if (!offlineStorageKey || !lessonId || !UUID_REGEX.test(String(lessonId)) || isPreviewMode) return;
+    try {
+      const raw = localStorage.getItem(offlineStorageKey);
+      const map = raw ? JSON.parse(raw) : {};
+      const prev = map[lessonId] || {};
+      const nextPos = Math.max(
+        Number(prev.lastPositionSeconds || 0),
+        Math.max(0, Math.floor(Number(overrides.lastPositionSeconds ?? currentTimeRef.current ?? 0)))
+      );
+      const nextDur = Math.max(
+        Number(prev.durationSeconds || 0),
+        Math.max(0, Math.floor(Number(overrides.durationSeconds ?? duration ?? 0)))
+      );
+      const nextType = String(overrides.lessonType || prev.lessonType || lessonMode || 'VIDEO').toUpperCase() === 'READING'
+        ? 'READING'
+        : 'VIDEO';
+
+      map[lessonId] = {
+        lessonId,
+        lessonType: nextType,
+        lastPositionSeconds: nextPos,
+        durationSeconds: nextDur,
+        isCompleted: Boolean(prev.isCompleted || overrides.isCompleted),
+        clientTimestamp: new Date().toISOString()
+      };
+      localStorage.setItem(offlineStorageKey, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+  }, [offlineStorageKey, isPreviewMode, duration, lessonMode]);
+
+  const flushOfflineProgress = useCallback(async () => {
+    if (
+      !offlineStorageKey ||
+      !courseId ||
+      !UUID_REGEX.test(courseId) ||
+      !isAuthenticated ||
+      isPreviewMode ||
+      isSyncingOfflineRef.current ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      return;
+    }
+
+    let pendingMap = {};
+    try {
+      const raw = localStorage.getItem(offlineStorageKey);
+      pendingMap = raw ? JSON.parse(raw) : {};
+    } catch {
+      return;
+    }
+
+    const items = Object.values(pendingMap).filter((item) => item?.lessonId && UUID_REGEX.test(String(item.lessonId)));
+    if (items.length === 0) return;
+
+    isSyncingOfflineRef.current = true;
+    try {
+      const res = await enrollmentService.syncProgress({
+        courseId,
+        deviceId,
+        syncItems: items
+      });
+      const data = res?.data?.data || res?.data || res;
+      if (data) {
+        try {
+          const latestRaw = localStorage.getItem(offlineStorageKey);
+          const latestMap = latestRaw ? JSON.parse(latestRaw) : {};
+          items.forEach((syncedItem) => {
+            const cur = latestMap[syncedItem.lessonId];
+            if (cur && cur.clientTimestamp === syncedItem.clientTimestamp) {
+              delete latestMap[syncedItem.lessonId];
+            }
+          });
+          if (Object.keys(latestMap).length === 0) {
+            localStorage.removeItem(offlineStorageKey);
+          } else {
+            localStorage.setItem(offlineStorageKey, JSON.stringify(latestMap));
+          }
+        } catch {
+          localStorage.removeItem(offlineStorageKey);
+        }
+
+        if (data.courseProgressPercent !== undefined) {
+          setCourseProgressPercent(Number(data.courseProgressPercent));
+        }
+        if (data.isCourseCompleted) {
+          setCourseCompleteModal(true);
+        }
+        if (typeof window.showToast === 'function' && data.syncedCount > 0) {
+          window.showToast(
+            'Đã đồng bộ tiến độ offline',
+            `Đã đồng bộ ${data.syncedCount} bài học lên hệ thống.`,
+            'success'
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('[LearnPlayer] syncProgress offline queue notice:', err?.message);
+    } finally {
+      isSyncingOfflineRef.current = false;
+    }
+  }, [offlineStorageKey, courseId, isAuthenticated, isPreviewMode, deviceId]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      flushOfflineProgress();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
+        enqueueOfflineProgress(currentLesson.id, {
+          lessonType: lessonMode === 'reading' ? 'READING' : 'VIDEO',
+          lastPositionSeconds: Math.floor(currentTimeRef.current),
+          durationSeconds: Math.floor(duration || 0)
+        });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        flushOfflineProgress();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [flushOfflineProgress, enqueueOfflineProgress, currentLesson?.id, lessonMode, duration]);
+
+  useEffect(() => {
+    if (isOnline && isAuthenticated && courseId && UUID_REGEX.test(courseId)) {
+      flushOfflineProgress();
+    }
+  }, [isOnline, isAuthenticated, courseId, flushOfflineProgress]);
+
+  const markLessonCompletedOnServer = useCallback(async (lessonId) => {
+    if (!lessonId || !UUID_REGEX.test(lessonId) || isPreviewMode || !isAuthenticated) return null;
+    if (completedLessonsSentRef.current.has(lessonId)) return null;
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineProgress(lessonId, {
+        lessonType: lessonMode === 'reading' ? 'READING' : 'VIDEO',
+        lastPositionSeconds: Math.floor(currentTimeRef.current),
+        durationSeconds: Math.floor(duration || 0),
+        isCompleted: true
+      });
+      setUnlockedLessonIds((prev) => new Set([...prev, lessonId]));
+      setLessonProgressMap((prev) => ({
+        ...prev,
+        [lessonId]: { ...(prev[lessonId] || {}), lessonId, status: 'COMPLETED' }
+      }));
+      return null;
+    }
+
+    completedLessonsSentRef.current.add(lessonId);
+    try {
+      const res = await enrollmentService.completeLesson(lessonId);
+      const data = res?.data?.data || res?.data || res;
+      setUnlockedLessonIds((prev) => new Set([...prev, lessonId]));
+      setLessonProgressMap((prev) => ({
+        ...prev,
+        [lessonId]: { ...(prev[lessonId] || {}), lessonId, status: 'COMPLETED' }
+      }));
+      const nextCourseProgress = data?.courseProgressPercent ?? data?.progressPercent;
+      if (nextCourseProgress !== undefined) {
+        setCourseProgressPercent(Number(nextCourseProgress));
+      }
+      if (data?.certificateUuid) {
+        setEarnedCertUuid(data.certificateUuid);
+      }
+      if (data?.isCourseCompleted) {
+        setCourseCompleteModal(true);
+      }
+      return data;
+    } catch (err) {
+      completedLessonsSentRef.current.delete(lessonId);
+      if (!err?.response || err?.code === 'ERR_NETWORK') {
+        enqueueOfflineProgress(lessonId, {
+          lessonType: lessonMode === 'reading' ? 'READING' : 'VIDEO',
+          lastPositionSeconds: Math.floor(currentTimeRef.current),
+          durationSeconds: Math.floor(duration || 0),
+          isCompleted: true
+        });
+      }
+      console.warn('[completeLesson] notice:', err?.message);
+      return null;
+    }
+  }, [isPreviewMode, isAuthenticated, enqueueOfflineProgress, lessonMode, duration]);
+
   // Chuyển sang bài học tiếp theo theo tiến độ thực tế
   const handleGoToNextLesson = useCallback(async () => {
     setAutoNextCountdown(null);
     if (currentLesson?.id) {
-      try {
-        const res = await enrollmentService.completeLesson(currentLesson.id);
-        const data = res?.data || res;
-        setUnlockedLessonIds((prev) => new Set([...prev, currentLesson.id]));
-        if (data?.isCourseCompleted) {
-          setCourseCompleteModal(true);
-        }
-      } catch (err) {
-        console.warn('[completeLesson] notice:', err?.message);
-      }
+      await markLessonCompletedOnServer(currentLesson.id);
     }
     const currIdx = allLessons.findIndex((l) => String(l.id || l.lessonId) === String(currentLesson?.id));
     if (currIdx !== -1 && currIdx + 1 < allLessons.length) {
@@ -201,6 +403,8 @@ export default function LearnPlayerPage() {
       });
       setLessonMode(isReading ? 'reading' : 'video');
       setCurrentTime(0);
+      setSeekState({ seconds: 0, trigger: 0 });
+      setAutoPlayVideo(!isReading);
       setIsPlaying(!isReading);
       if (nextId) {
         setUnlockedLessonIds((prev) => new Set([...prev, nextId]));
@@ -213,7 +417,7 @@ export default function LearnPlayerPage() {
     } else if (currIdx !== -1 && currIdx + 1 >= allLessons.length) {
       setCourseCompleteModal(true);
     }
-  }, [allLessons, currentLesson?.id, formatTime, navigate, searchParams]);
+  }, [allLessons, currentLesson?.id, markLessonCompletedOnServer, navigate, searchParams]);
 
   // Auto next countdown effect & Complete Lesson (mục 5.1 POST /api/v1/lessons/{lessonId}/complete)
   useEffect(() => {
@@ -232,22 +436,29 @@ export default function LearnPlayerPage() {
   const fetchRealLessonVideo = useCallback(async (lessonId, targetCourseId) => {
     if (!lessonId || !UUID_REGEX.test(lessonId)) return null;
 
-    // 1. Thử tạo playback session từ enrollment-service (chuẩn microservices cho học viên đã ghi danh hoặc free preview)
-    try {
-      const sessionRes = await enrollmentService.createPlaybackSession(lessonId, { deviceId });
-      const sData = sessionRes?.data || sessionRes;
-      if (sData?.sessionId) {
+    playbackSessionIdRef.current = null;
+    setActivePlaybackSessionId(null);
+    setShowResumeBanner(false);
+    setResumePositionSeconds(0);
+    setSeekState({ seconds: 0, trigger: 0 });
+
+    const cid = targetCourseId || courseId;
+    const applySessionData = (sessionRes) => {
+      const sData = sessionRes?.data?.sessionId
+        ? sessionRes.data
+        : (sessionRes?.data?.data || sessionRes?.data || sessionRes);
+      if (sData?.sessionId && UUID_REGEX.test(String(sData.sessionId))) {
         playbackSessionIdRef.current = sData.sessionId;
+        setActivePlaybackSessionId(sData.sessionId);
       }
-      if (sData?.lastStopPosition && currentTimeRef.current === 0) {
-        setCurrentTime(sData.lastStopPosition);
-      } else if (sData?.lastPositionSeconds && currentTimeRef.current === 0) {
-        setCurrentTime(sData.lastPositionSeconds);
+      const stopPos = Number(sData?.lastStopPosition || sData?.lastPositionSeconds || 0);
+      if (stopPos > 0 && currentTimeRef.current === 0) {
+        setResumePositionSeconds(stopPos);
+        setShowResumeBanner(true);
       }
       if (sData?.durationSeconds) {
         setDuration(sData.durationSeconds);
       }
-
       const playUrl = sData?.playbackUrl || sData?.streamUrl || sData?.videoUrl;
       if (playUrl && typeof playUrl === 'string' && !playUrl.includes('storage.lms.internal')) {
         return {
@@ -256,18 +467,51 @@ export default function LearnPlayerPage() {
           durationSeconds: sData?.durationSeconds
         };
       }
-    } catch (err) {
-      if (err?.response?.status === 409 || err?.status === 409) {
-        setIsPlaying(false);
-        setStreamConflictModal(true);
-        return null;
+      return null;
+    };
+
+    // 1. Thử tạo playback session từ enrollment-service (chỉ gọi khi không ở chế độ xem thử và user có ROLE_STUDENT)
+    if (!isPreviewMode && isAuthenticated && isStudentRole) {
+      try {
+        const sessionRes = await enrollmentService.createPlaybackSession(lessonId, { deviceId });
+        const result = applySessionData(sessionRes);
+        if (result) return result;
+      } catch (err) {
+        const status = err?.response?.status || err?.status;
+        if (status === 409) {
+          setIsPlaying(false);
+          setStreamConflictModal(true);
+          return null;
+        }
+        // Chỉ auto-enroll khi đã có metadata khóa học xác nhận miễn phí (tránh 403 trên khóa trả phí)
+        const isConfirmedFreeCourse = Boolean(courseDetail) && (
+          courseDetail.isFree === true ||
+          (courseDetail.isFree !== false && Number(courseDetail.price || 0) === 0)
+        );
+        if (
+          status === 403 &&
+          isConfirmedFreeCourse &&
+          cid &&
+          UUID_REGEX.test(cid) &&
+          !hasAttemptedAutoEnrollRef.current[cid]
+        ) {
+          hasAttemptedAutoEnrollRef.current[cid] = true;
+          try {
+            await enrollmentService.enrollCourse(cid);
+            const retryRes = await enrollmentService.createPlaybackSession(lessonId, { deviceId });
+            const retryResult = applySessionData(retryRes);
+            if (retryResult) return retryResult;
+          } catch (retryErr) {
+            console.warn('[LearnPlayer] auto-enroll + createPlaybackSession retry notice:', retryErr?.message);
+          }
+        } else {
+          console.warn('[LearnPlayer] createPlaybackSession notice:', err?.message);
+        }
       }
-      console.warn('[LearnPlayer] createPlaybackSession notice:', err?.message);
     }
 
-    // 2. Thử lấy qua Free Preview / Public Preview nếu có courseId
-    const cid = targetCourseId || courseId;
-    if (cid && UUID_REGEX.test(cid)) {
+    // 2. Thử lấy qua Free Preview / Public Preview chỉ khi bài học là preview hoặc đang ở preview mode
+    if (cid && UUID_REGEX.test(cid) && (isPreviewMode || currentLesson?.isFreePreview)) {
       try {
         const prevRes = await courseService.getPreviewLesson(cid, lessonId);
         const pData = prevRes?.data || prevRes;
@@ -321,38 +565,32 @@ export default function LearnPlayerPage() {
     }
 
     return null;
-  }, [courseId, deviceId]);
+  }, [courseId, deviceId, isPreviewMode, isAuthenticated, isStudentRole, courseDetail, currentLesson?.isFreePreview]);
 
-  // Nạp video thật từ CSDL khi đổi bài học
+  // Nạp video thật từ CSDL khi đổi bài học (chờ authInitialized để có đủ X-User-Id & X-User-Roles)
   useEffect(() => {
     let isSubscribed = true;
-    if (!currentLesson?.id || !UUID_REGEX.test(currentLesson.id) || lessonMode !== 'video') {
+    if (!authInitialized || !currentLesson?.id || !UUID_REGEX.test(currentLesson.id) || lessonMode !== 'video') {
       return;
     }
 
-    if (lastFetchedLessonIdRef.current === currentLesson.id && currentLesson.videoUrl) {
+    if (lastFetchedLessonIdRef.current === currentLesson.id) {
       return;
     }
     lastFetchedLessonIdRef.current = currentLesson.id;
 
+    setVideoError(false);
     setVideoLoading(true);
     fetchRealLessonVideo(currentLesson.id, courseId)
       .then((result) => {
         if (!isSubscribed) return;
         if (result?.videoUrl) {
+          setVideoError(false);
           setCurrentLesson((prev) => {
             if (prev.videoUrl === result.videoUrl) return prev;
             return {
               ...prev,
               videoUrl: result.videoUrl
-            };
-          });
-        } else {
-          setCurrentLesson((prev) => {
-            if (!prev.videoUrl) return prev;
-            return {
-              ...prev,
-              videoUrl: ''
             };
           });
         }
@@ -363,11 +601,53 @@ export default function LearnPlayerPage() {
     return () => {
       isSubscribed = false;
     };
-  }, [currentLesson?.id, lessonMode, courseId, fetchRealLessonVideo]);
+  }, [authInitialized, currentLesson?.id, lessonMode, courseId, fetchRealLessonVideo]);
+
+  // Bộ đếm thời gian phát dự phòng mỗi giây cho video nhúng YouTube khi đang Play
+  useEffect(() => {
+    if (!isPlaying || lessonMode !== 'video') return;
+    const isYt = Boolean(currentLesson?.videoUrl && (currentLesson.videoUrl.includes('youtube') || currentLesson.videoUrl.includes('youtu.be')));
+    if (!isYt) return;
+
+    const timer = setInterval(() => {
+      setCurrentTime((prev) => {
+        const next = prev + 1;
+        return duration > 0 ? Math.min(duration, next) : next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPlaying, lessonMode, currentLesson?.videoUrl, duration]);
+
+  // Lưu tiến độ cục bộ định kỳ khi đang ngoại tuyến (để đồng bộ qua POST /progress/sync khi có mạng lại)
+  useEffect(() => {
+    if (isOnline || !isPlaying || lessonMode !== 'video' || !currentLesson?.id || !UUID_REGEX.test(currentLesson.id)) {
+      return;
+    }
+    const offlineTimer = setInterval(() => {
+      enqueueOfflineProgress(currentLesson.id, {
+        lessonType: 'VIDEO',
+        lastPositionSeconds: Math.floor(currentTimeRef.current),
+        durationSeconds: Math.floor(duration || 0),
+        isCompleted: duration > 0 && currentTimeRef.current >= duration * 0.9
+      });
+    }, 5000);
+    return () => clearInterval(offlineTimer);
+  }, [isOnline, isPlaying, lessonMode, currentLesson?.id, duration, enqueueOfflineProgress]);
 
   // Heartbeat 10s & Single Active Stream Enforcement (STT 5: POST /api/v1/courses/lessons/{id}/heartbeat)
   useEffect(() => {
-    if (!isPlaying || lessonMode !== 'video' || !currentLesson?.id || !UUID_REGEX.test(currentLesson.id)) return;
+    if (
+      !isOnline ||
+      !isPlaying ||
+      lessonMode !== 'video' ||
+      !currentLesson?.id ||
+      !UUID_REGEX.test(currentLesson.id) ||
+      !activePlaybackSessionId ||
+      !UUID_REGEX.test(String(activePlaybackSessionId)) ||
+      !deviceId
+    ) {
+      return;
+    }
     const interval = setInterval(() => {
       // Ghi nhận thời gian học tích lũy và ngày hoạt động thực tế vào localStorage cho học viên
       try {
@@ -385,20 +665,47 @@ export default function LearnPlayerPage() {
       } catch {}
 
       enrollmentService.sendPlaybackHeartbeat(currentLesson.id, {
-        sessionId: playbackSessionIdRef.current || `sess-${Date.now()}`,
+        sessionId: activePlaybackSessionId,
         deviceId,
-        currentPositionSeconds: Math.floor(currentTimeRef.current),
-        durationSeconds: Math.floor(duration || 1725)
+        currentPositionSeconds: Math.max(0, Math.floor(currentTimeRef.current)),
+        durationSeconds: Math.max(1, Math.floor(duration || 1725))
+      }).then((hbRes) => {
+        const hbData = hbRes?.data?.data || hbRes?.data || hbRes;
+        if (hbData?.isCompleted) {
+          setLessonProgressMap((prev) => ({
+            ...prev,
+            [currentLesson.id]: { ...(prev[currentLesson.id] || {}), lessonId: currentLesson.id, status: 'COMPLETED' }
+          }));
+          setUnlockedLessonIds((prev) => new Set([...prev, currentLesson.id]));
+          if (courseId && UUID_REGEX.test(courseId)) {
+            enrollmentService.getCourseProgress(courseId).then((pRes) => {
+              const pData = pRes?.data?.data || pRes?.data || pRes;
+              if (pData?.progressPercent !== undefined) {
+                setCourseProgressPercent(Number(pData.progressPercent));
+              }
+              if (pData?.status === 'COMPLETED') {
+                setCourseCompleteModal(true);
+              }
+            }).catch(() => {});
+          }
+        }
       }).catch((err) => {
         // Nếu phát hiện phát đồng thời trên thiết bị khác (409 Conflict per BR-STREAM-01)
         if (err?.response?.status === 409 || err?.status === 409) {
           setIsPlaying(false);
           setStreamConflictModal(true);
+        } else if (!err?.response || err?.code === 'ERR_NETWORK') {
+          enqueueOfflineProgress(currentLesson.id, {
+            lessonType: 'VIDEO',
+            lastPositionSeconds: Math.floor(currentTimeRef.current),
+            durationSeconds: Math.floor(duration || 0),
+            isCompleted: duration > 0 && currentTimeRef.current >= duration * 0.9
+          });
         }
       });
     }, 10000);
     return () => clearInterval(interval);
-  }, [isPlaying, lessonMode, currentLesson?.id, deviceId, duration, user?.userId, user?.id]);
+  }, [isOnline, isPlaying, lessonMode, currentLesson?.id, activePlaybackSessionId, deviceId, duration, user?.userId, user?.id, courseId, enqueueOfflineProgress]);
 
   // Tự động giải quyết courseId thật nếu URL chưa truyền hoặc đang dùng ID mock
   useEffect(() => {
@@ -535,7 +842,7 @@ export default function LearnPlayerPage() {
           searchParams.get('quiz_id') ||
           searchParams.get('quizz_id') ||
           searchParams.get('quizzId') ||
-          searchParams.get('id');
+          null;
 
         let savedCourseQuizId = null;
         try {
@@ -726,38 +1033,67 @@ export default function LearnPlayerPage() {
   }, [urlLessonId, curriculumModules, currentLesson?.id]);
 
   // 2. Tải tiến độ học tập toàn diện từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/progress)
-  useEffect(() => {
-    if (!courseId || !UUID_REGEX.test(courseId) || !isAuthenticated) return;
-    enrollmentService.getCourseProgress(courseId)
-      .then((res) => {
-        const data = res?.data || res;
+  const applyCourseProgressPayload = useCallback((res) => {
+    const data = res?.data?.data || res?.data || res;
+    if (!data || typeof data !== 'object') return;
 
-        if (data?.isSequential !== undefined) {
-          setIsSequentialMode(data.isSequential);
-        }
-        if (data?.progressPercent !== undefined) {
-          setCourseProgressPercent(data.progressPercent);
-        }
-        if (Array.isArray(data?.lessons)) {
-          const unlocked = new Set();
-          const pMap = {};
-          data.lessons.forEach((l) => {
-            const lid = l.lessonId || l.id;
-            if (lid) {
-              pMap[lid] = l;
-              if (l.status === 'COMPLETED' || l.status === 'IN_PROGRESS' || !data.isSequential || l.isUnlocked) {
-                unlocked.add(lid);
-              }
-            }
-          });
-          setLessonProgressMap(pMap);
-          if (unlocked.size > 0) {
-            setUnlockedLessonIds((prev) => new Set([...prev, ...unlocked]));
+    if (data.isSequential !== undefined) {
+      setIsSequentialMode(data.isSequential);
+    }
+    if (data.progressPercent !== undefined) {
+      setCourseProgressPercent(Number(data.progressPercent));
+    }
+    if (Array.isArray(data.lessons)) {
+      const unlocked = new Set();
+      const pMap = {};
+      data.lessons.forEach((l) => {
+        const lid = l.lessonId || l.id;
+        if (lid) {
+          pMap[lid] = l;
+          if (l.status === 'COMPLETED' || l.status === 'IN_PROGRESS' || !data.isSequential || l.isUnlocked) {
+            unlocked.add(lid);
           }
         }
+      });
+      setLessonProgressMap(pMap);
+      if (unlocked.size > 0) {
+        setUnlockedLessonIds((prev) => new Set([...prev, ...unlocked]));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authInitialized || !courseId || !UUID_REGEX.test(courseId) || !isAuthenticated || !isStudentRole || isPreviewMode) return;
+    let isMounted = true;
+
+    enrollmentService.getCourseProgress(courseId)
+      .then((res) => {
+        if (isMounted) applyCourseProgressPayload(res);
       })
-      .catch((err) => console.warn('[getCourseProgress] fallback:', err?.message));
-  }, [courseId, isAuthenticated, UUID_REGEX]);
+      .catch(async (err) => {
+        const status = err?.response?.status || err?.status;
+        const isConfirmedFreeCourse = Boolean(courseDetail) && (
+          courseDetail.isFree === true ||
+          (courseDetail.isFree !== false && Number(courseDetail.price || 0) === 0)
+        );
+        if (status === 403 && isConfirmedFreeCourse && !hasAttemptedAutoEnrollRef.current[courseId]) {
+          hasAttemptedAutoEnrollRef.current[courseId] = true;
+          try {
+            await enrollmentService.enrollCourse(courseId);
+            const retryRes = await enrollmentService.getCourseProgress(courseId);
+            if (isMounted) applyCourseProgressPayload(retryRes);
+            return;
+          } catch (retryErr) {
+            console.warn('[getCourseProgress] auto-enroll retry notice:', retryErr?.message);
+          }
+        }
+        console.warn('[getCourseProgress] fallback:', err?.message);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [authInitialized, courseId, isAuthenticated, isStudentRole, isPreviewMode, courseDetail, applyCourseProgressPayload]);
 
   // 3. Quản lý ghi chú cá nhân (Đồng bộ với localStorage)
   useEffect(() => {
@@ -802,7 +1138,7 @@ export default function LearnPlayerPage() {
   // Tải danh sách câu hỏi Q&A từ Community Service (mục 5.1 GET /api/v1/lessons/{id}/qa/threads)
   useEffect(() => {
     let isMounted = true;
-    if (currentLesson?.id) {
+    if (authInitialized && currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
       communityService.getLessonQaThreads(currentLesson.id, {}, { includeAnswers: true })
         .then((res) => {
           const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
@@ -844,7 +1180,7 @@ export default function LearnPlayerPage() {
     return () => {
       isMounted = false;
     };
-  }, [currentLesson?.id, user, formatTime, isDemo]);
+  }, [authInitialized, currentLesson?.id, user, formatTime, isDemo]);
 
   // Handle QA Submit (mục 5.1 POST /api/v1/lessons/{lessonId}/qa/threads)
   const handleAskQuestion = async (e) => {
@@ -1047,6 +1383,9 @@ export default function LearnPlayerPage() {
     });
     setLessonMode(type || 'video');
     setCurrentTime(0);
+    setSeekState({ seconds: 0, trigger: 0 });
+    setAutoPlayVideo(type === 'video');
+    setVideoError(false);
     setIsPlaying(type === 'video');
     if (targetId) {
       setUnlockedLessonIds((prev) => new Set([...prev, targetId]));
@@ -1085,6 +1424,12 @@ export default function LearnPlayerPage() {
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+            {!isOnline && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                Ngoại tuyến — lưu cục bộ
+              </span>
+            )}
             <div className="hidden md:flex items-center gap-3 text-xs sm:text-sm font-mono">
               <span className="text-[#6E6E7A]">Tiến độ khóa học:</span>
               <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
@@ -1119,95 +1464,36 @@ export default function LearnPlayerPage() {
         </div>
       </header>
 
-      {/* Simulator Toolbar */}
-      <div className="bg-[#F6F8FB] border-b border-[#ECECF1] py-3.5 sm:py-4 text-sm text-[#6E6E7A]">
-        <div className="wrap flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-lg sm:text-xl text-[#E5382E]">tune</span>
-            <span className="font-bold text-[#0E1424] text-sm sm:text-base">Kiểm thử kịch bản học tập:</span>
-          </div>
-
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm flex-wrap">
-            <button
-              type="button"
-              onClick={() => setLessonMode(prev => prev === 'video' ? 'reading' : 'video')}
-              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
-            >
-              <span className="material-symbols-outlined text-base text-[#6E6E7A]">
-                {lessonMode === 'video' ? 'article' : 'play_circle'}
-              </span>
-              <span>{lessonMode === 'video' ? 'Chuyển sang Bài Đọc (Reading)' : 'Chuyển sang Video VOD'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsSequentialMode(prev => !prev)}
-              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#17171C] border border-[#ECECF1] font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
-            >
-              <span className="material-symbols-outlined text-base text-[#6E6E7A]">
-                {isSequentialMode ? 'lock' : 'lock_open'}
-              </span>
-              <span>{isSequentialMode ? 'Chế độ: Học Tuần Tự (Sequential)' : 'Chế độ: Tự Do (Flexible)'}</span>
-            </button>
-
-            <span className="text-slate-300 hidden sm:inline">|</span>
-
-            <button
-              type="button"
-              onClick={() => setAutoNextCountdown(5)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span className="material-symbols-outlined text-lg">check_circle</span>
-              <span>Đạt ≥ 90% (Auto-next 5s)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStreamConflictModal(true)}
-              className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span className="material-symbols-outlined text-lg">devices</span>
-              <span>Phát 2 thiết bị</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCourseCompleteModal(true)}
-              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span className="material-symbols-outlined text-lg">workspace_premium</span>
-              <span>Hoàn Thành 100%</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Resume Playback Banner */}
-      {showResumeBanner && (
+      {showResumeBanner && resumePositionSeconds > 0 && (
         <div className="bg-blue-50 text-blue-950 border-b border-blue-200 py-3.5 sm:py-4 text-sm sm:text-base transition-all">
           <div className="wrap flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
             <div className="flex items-center gap-3">
               <span className="material-symbols-outlined text-xl sm:text-2xl text-blue-600">history</span>
               <span className="font-medium text-blue-900">
-                Hệ thống đồng bộ: Bạn đã xem đến mốc <strong className="font-mono text-[#E5382E] font-bold text-base sm:text-lg">07:12</strong> trong lần học gần nhất.
+                Hệ thống đồng bộ: Bạn đã xem đến mốc <strong className="font-mono text-[#E5382E] font-bold text-base sm:text-lg">{formatTime(resumePositionSeconds)}</strong> trong lần học gần nhất.
               </span>
             </div>
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => {
-                  setCurrentTime(432);
+                  setCurrentTime(resumePositionSeconds);
+                  setSeekState((prev) => ({ seconds: resumePositionSeconds, trigger: prev.trigger + 1 }));
+                  setAutoPlayVideo(true);
                   setIsPlaying(true);
                   setShowResumeBanner(false);
                 }}
                 className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-sm hover:bg-[#CC2E25] cursor-pointer shadow-sm"
               >
-                ▶ Tiếp tục từ 07:12
+                ▶ Tiếp tục từ {formatTime(resumePositionSeconds)}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setCurrentTime(0);
+                  setSeekState((prev) => ({ seconds: 0, trigger: prev.trigger + 1 }));
+                  setAutoPlayVideo(true);
                   setIsPlaying(true);
                   setShowResumeBanner(false);
                 }}
@@ -1238,7 +1524,37 @@ export default function LearnPlayerPage() {
                 <VideoPlayerEmbed
                   url={currentLesson?.videoUrl || ''}
                   title={currentLesson?.title || 'Video bài giảng'}
-                  autoPlay={isPlaying}
+                  autoPlay={autoPlayVideo}
+                  playbackRate={playbackSpeed}
+                  startAtSeconds={seekState.seconds}
+                  seekTrigger={seekState.trigger}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => {
+                    setIsPlaying(false);
+                    if (!isOnline && currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
+                      enqueueOfflineProgress(currentLesson.id, {
+                        lessonType: 'VIDEO',
+                        lastPositionSeconds: Math.floor(currentTimeRef.current),
+                        durationSeconds: Math.floor(duration || 0),
+                        isCompleted: duration > 0 && currentTimeRef.current >= duration * 0.9
+                      });
+                    }
+                  }}
+                  onTimeUpdate={(t, dur) => {
+                    if (typeof t === 'number' && !Number.isNaN(t)) setCurrentTime(t);
+                    if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
+                  }}
+                  onLoadedMetadata={(dur) => {
+                    if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
+                  }}
+                  onEnded={() => {
+                    setIsPlaying(false);
+                    if (currentLesson?.id) {
+                      markLessonCompletedOnServer(currentLesson.id);
+                    }
+                    setAutoNextCountdown(5);
+                  }}
+                  onError={() => setVideoError(true)}
                   className="w-full h-full"
                   aspectRatio="aspect-video"
                 />
@@ -1252,7 +1568,21 @@ export default function LearnPlayerPage() {
                       <p className="text-sm text-slate-300 leading-relaxed">Không thể kết nối máy chủ CDN.</p>
                       <button
                         type="button"
-                        onClick={() => setVideoError(false)}
+                        onClick={() => {
+                          setVideoError(false);
+                          lastFetchedLessonIdRef.current = null;
+                          if (currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
+                            setVideoLoading(true);
+                            fetchRealLessonVideo(currentLesson.id, courseId)
+                              .then((result) => {
+                                if (result?.videoUrl) {
+                                  setVideoError(false);
+                                  setCurrentLesson((prev) => ({ ...prev, videoUrl: result.videoUrl }));
+                                }
+                              })
+                              .finally(() => setVideoLoading(false));
+                          }
+                        }}
                         className="tactile-btn px-6 py-3 rounded-xl bg-[#E5382E] text-white font-bold text-sm shadow-md cursor-pointer"
                       >
                         Tải Lại Video Ngay
@@ -1282,7 +1612,22 @@ export default function LearnPlayerPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+                  {!isPreviewMode && currentLesson?.id && UUID_REGEX.test(currentLesson.id) && (
+                    <button
+                      type="button"
+                      onClick={() => markLessonCompletedOnServer(currentLesson.id)}
+                      disabled={lessonProgressMap[currentLesson.id]?.status === 'COMPLETED'}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border ${
+                        lessonProgressMap[currentLesson.id]?.status === 'COMPLETED'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default'
+                          : 'bg-white hover:bg-emerald-50 text-[#3F3F49] hover:text-emerald-700 border-[#ECECF1] hover:border-emerald-200 cursor-pointer'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-base">check_circle</span>
+                      <span>{lessonProgressMap[currentLesson.id]?.status === 'COMPLETED' ? 'Đã hoàn thành' : 'Hoàn thành bài'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleChangeSpeed}
@@ -1314,16 +1659,7 @@ export default function LearnPlayerPage() {
                   type="button"
                   onClick={async () => {
                     if (currentLesson?.id) {
-                      try {
-                        const res = await enrollmentService.completeLesson(currentLesson.id);
-                        const data = res?.data || res;
-                        setUnlockedLessonIds((prev) => new Set([...prev, currentLesson.id]));
-                        if (data?.isCourseCompleted) {
-                          setCourseCompleteModal(true);
-                        }
-                      } catch (err) {
-                        console.warn('[completeLesson reading] notice:', err.message);
-                      }
+                      await markLessonCompletedOnServer(currentLesson.id);
                     }
                     if (typeof window.showToast === 'function') {
                       window.showToast('Hoàn thành bài đọc', 'Đã lưu tiến độ hoàn thành bài đọc lên hệ thống!', 'success');
@@ -1579,6 +1915,7 @@ export default function LearnPlayerPage() {
                             type="button"
                             onClick={() => {
                               setCurrentTime(note.seconds);
+                              setSeekState((prev) => ({ seconds: note.seconds, trigger: prev.trigger + 1 }));
                               setIsPlaying(true);
                             }}
                             className="font-mono font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer"
@@ -1611,12 +1948,12 @@ export default function LearnPlayerPage() {
                       <div className="flex items-center gap-2.5">
                         <span className="material-symbols-outlined text-[#E5382E] text-xl">attach_file</span>
                         <div>
-                          <div className="font-bold text-[#0E1424]">{att.name || att.title || `Tài liệu đính kèm ${idx + 1}`}</div>
-                          <div className="text-slate-500 text-xs">{att.size || 'Tài liệu tham khảo'}</div>
+                          <div className="font-bold text-[#0E1424]">{att.name || att.fileName || att.title || `Tài liệu đính kèm ${idx + 1}`}</div>
+                          <div className="text-slate-500 text-xs">{att.size || (att.fileSizeBytes ? `${Math.round(att.fileSizeBytes / 1024)} KB` : 'Tài liệu tham khảo')}</div>
                         </div>
                       </div>
                       <a
-                        href={att.url || '#'}
+                        href={att.url || att.downloadUrl || att.storagePath || '#'}
                         target="_blank"
                         rel="noreferrer"
                         className="px-3.5 py-1.5 rounded-lg border border-[#ECECF1] bg-white hover:bg-slate-50 font-bold text-xs cursor-pointer shadow-xs inline-flex items-center gap-1 text-[#0E1424]"
@@ -1946,7 +2283,7 @@ export default function LearnPlayerPage() {
               </p>
             </div>
             <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 text-xs font-mono text-emerald-950 text-left space-y-1">
-              <div>Mã chứng nhận: <strong className="text-emerald-700">LMS-CERT-2026-8821</strong></div>
+              <div>Mã chứng nhận: <strong className="text-emerald-700">{earnedCertUuid || 'Đang cấp phát...'}</strong></div>
               <div>Trạng thái: <strong>CONFIRMED (Ed25519 Signed)</strong></div>
             </div>
             <div className="flex gap-2.5 pt-2">
@@ -1958,7 +2295,7 @@ export default function LearnPlayerPage() {
                 Ở Lại Phòng Học
               </button>
               <Link
-                to="/certificate-verify?cert=LMS-CERT-2026-8821"
+                to={earnedCertUuid ? `/certificate-verify?cert=${encodeURIComponent(earnedCertUuid)}` : '/student-dashboard'}
                 className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-sm">verified</span>

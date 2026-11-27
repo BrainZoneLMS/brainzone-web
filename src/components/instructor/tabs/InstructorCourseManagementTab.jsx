@@ -79,67 +79,56 @@ export default function InstructorCourseManagementTab({
 
       {/* 2. Thống kê nhanh các nhóm trạng thái */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('all')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'all'
-              ? 'bg-[#101828] text-white border-[#101828] shadow-xs'
-              : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
-          }`}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-wider opacity-80">Tổng Khóa Học</div>
-          <div className="text-2xl font-bold font-mono mt-1">{metrics.total}</div>
-          <div className="text-[11px] opacity-70 mt-0.5">Tất cả giáo trình</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('live')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'live'
-              ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-              : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
-          }`}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-wider opacity-80">Đã Xuất Bản (Live)</div>
-          <div className="text-2xl font-bold font-mono mt-1 text-emerald-600 group-hover:text-emerald-700">
-            {metrics.live}
-          </div>
-          <div className="text-[11px] text-emerald-700 font-medium mt-0.5">Đang phục vụ học viên</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('draft')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'draft'
-              ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
-              : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
-          }`}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-wider opacity-80">Bản Nháp (Draft)</div>
-          <div className="text-2xl font-bold font-mono mt-1 text-amber-600">
-            {metrics.draft}
-          </div>
-          <div className="text-[11px] text-amber-700 font-medium mt-0.5">Đang soạn thảo đề cương</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('pending_review')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'pending_review'
-              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-              : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
-          }`}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-wider opacity-80">Chờ Kiểm Duyệt</div>
-          <div className="text-2xl font-bold font-mono mt-1 text-blue-600">
-            {metrics.review}
-          </div>
-          <div className="text-[11px] text-blue-700 font-medium mt-0.5">Admin đang thẩm định</div>
-        </button>
+        {[
+          {
+            id: 'all',
+            label: 'Tổng Khóa Học',
+            value: metrics.total,
+            subtitle: 'Tất cả giáo trình'
+          },
+          {
+            id: 'live',
+            label: 'Đã Xuất Bản (Live)',
+            value: metrics.live,
+            subtitle: 'Đang phục vụ học viên'
+          },
+          {
+            id: 'draft',
+            label: 'Bản Nháp (Draft)',
+            value: metrics.draft,
+            subtitle: 'Đang soạn thảo đề cương'
+          },
+          {
+            id: 'pending_review',
+            label: 'Chờ Kiểm Duyệt',
+            value: metrics.review,
+            subtitle: 'Admin đang thẩm định'
+          }
+        ].map((card) => {
+          const isActive = statusFilter === card.id;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => setStatusFilter(card.id)}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                isActive
+                  ? 'bg-[#101828] text-white border-[#101828] shadow-xs'
+                  : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
+              }`}
+            >
+              <div className={`text-[11px] font-bold uppercase tracking-wider ${isActive ? 'text-slate-300' : 'text-[#101828]'}`}>
+                {card.label}
+              </div>
+              <div className={`text-2xl font-bold font-mono mt-1 ${isActive ? 'text-white' : 'text-[#101828]'}`}>
+                {card.value}
+              </div>
+              <div className={`text-[11px] font-medium mt-0.5 ${isActive ? 'text-slate-300' : 'text-[#101828]'}`}>
+                {card.subtitle}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* 3. Thanh Tìm Kiếm & Lọc Khóa Học (UML: Tìm kiếm khóa học) */}

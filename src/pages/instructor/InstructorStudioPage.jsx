@@ -6,7 +6,7 @@ import { tokenStorage } from '../../api/axiosClientApi';
 import { resolveAvatarUrl } from '../../api/auth-service';
 import courseService from '../../api/course-service';
 import communityService from '../../api/community-service';
-import assessmentService from '../../api/assessment-service';
+import assessmentService, { assessmentClient } from '../../api/assessment-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
@@ -68,6 +68,32 @@ export const isValidBackendId = (id) => {
     return false;
   }
   return true;
+};
+
+const normalizeModuleQuiz = (rawQuiz, fallbackTitle = 'Module') => {
+  if (!rawQuiz || typeof rawQuiz !== 'object') return null;
+  const quizId = rawQuiz.id || rawQuiz.quizId || rawQuiz.quiz_id || rawQuiz.quizz_id;
+  if (!quizId) return null;
+  const assignedQuestionIds = Array.isArray(rawQuiz.questions)
+    ? rawQuiz.questions.map((q) => q.questionId || q.id).filter(Boolean)
+    : (Array.isArray(rawQuiz.assignedQuestionIds) ? rawQuiz.assignedQuestionIds : []);
+  const qCount =
+    rawQuiz.totalQuestions ??
+    rawQuiz.questionCount ??
+    (assignedQuestionIds.length > 0 ? assignedQuestionIds.length : 0);
+  return {
+    id: quizId,
+    quizId,
+    title: rawQuiz.title || `Bài Kiểm Tra Đánh Giá: ${fallbackTitle}`,
+    description: rawQuiz.description || '',
+    duration: Number(rawQuiz.durationMinutes ?? rawQuiz.duration ?? 30),
+    passScore: Number(rawQuiz.passingScorePercent ?? rawQuiz.passScore ?? 80),
+    maxRetakes: Number(rawQuiz.maxRetakes ?? 3),
+    shuffleQuestions: rawQuiz.shuffleQuestions !== undefined ? Boolean(rawQuiz.shuffleQuestions) : true,
+    status: rawQuiz.status || 'PUBLISHED',
+    questionCount: Number(qCount),
+    assignedQuestionIds
+  };
 };
 
 export default function InstructorStudioPage() {
@@ -175,6 +201,7 @@ export default function InstructorStudioPage() {
   // Curriculum Data State
   const [courseData, setCourseData] = useState({ title: '', modules: [] });
   const [expandedModules, setExpandedModules] = useState({});
+  const [loadingQuizModules, setLoadingQuizModules] = useState({});
 
   // Question Bank State
   const [questionBank, setQuestionBank] = useState([]);
@@ -445,10 +472,15 @@ export default function InstructorStudioPage() {
     if (lessons.length === 0 && mods.length > 0) count++;
     const emptyMedia = lessons.filter((l) => !l.videoUrl && !l.content && !l.readingContent);
     if (emptyMedia.length > 0) count++;
-    const unrepliedQa = (qaThreads || []).filter((t) => !t.resolved);
+    const unrepliedQa = (qaThreads || []).filter((t) => !(t.isResolved ?? t.resolved));
     if (unrepliedQa.length > 0) count += unrepliedQa.length;
     return count;
   }, [courseData.modules, qaThreads]);
+
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const selectedCourseIdRef = useRef(currentSelectedCourseId);
+  selectedCourseIdRef.current = currentSelectedCourseId;
 
   // 1. Đồng bộ Danh sách Khóa học của Giảng viên qua Course Service (GET /api/v1/instructor/courses)
   const fetchInstructorCourses = useCallback(async () => {
@@ -465,9 +497,10 @@ export default function InstructorStudioPage() {
         : (data?.content || data?.items || (Array.isArray(res) ? res : null));
 
       if (Array.isArray(list) && list.length > 0) {
+        const currentCats = categoriesRef.current || [];
         const mapped = list.map((c) => {
           const realId = c.courseId || c.id;
-          const foundCat = categories.find((cat) => String(cat.id || cat.categoryId) === String(c.categoryId));
+          const foundCat = currentCats.find((cat) => String(cat.id || cat.categoryId) === String(c.categoryId));
           const categoryName = c.categoryName
             || foundCat?.name
             || c.category
@@ -508,7 +541,8 @@ export default function InstructorStudioPage() {
           };
         });
         setInstructorCourses(mapped);
-        if (!currentSelectedCourseId || !mapped.some((c) => c.id === currentSelectedCourseId)) {
+        const curId = selectedCourseIdRef.current;
+        if (!curId || !mapped.some((c) => c.id === curId)) {
           setCurrentSelectedCourseId(mapped[0]?.id || '');
         }
       } else if (Array.isArray(list) && list.length === 0) {
@@ -518,93 +552,95 @@ export default function InstructorStudioPage() {
     } catch (err) {
       console.warn('[InstructorStudio] fetch courses error fallback:', err.message);
     }
-  }, [categories, currentSelectedCourseId]);
+  }, []);
 
   useEffect(() => {
     fetchInstructorCourses();
   }, [fetchInstructorCourses]);
 
   // 2. Đồng bộ Đề cương bài giảng chi tiết của khóa học đang chọn (API 12: GET /api/v1/instructor/courses/{id})
-  useEffect(() => {
-    if (!currentSelectedCourseId || currentSelectedCourseId === 'NONE') return;
-
-    const fetchCourseDetail = async () => {
+  const fetchCourseDetail = useCallback(async (targetId = currentSelectedCourseId) => {
+    if (!targetId || targetId === 'NONE') return;
+    try {
+      let res;
       try {
-        let res;
-        try {
-          // API 12: GET /api/v1/instructor/courses/{id}
-          res = await courseService.getInstructorCourseById(currentSelectedCourseId);
-        } catch {
-          res = await courseService.getCurriculum(currentSelectedCourseId);
-        }
-
-        const data = res?.data || res;
-        const mods = Array.isArray(data) ? data : (data?.chapters || data?.modules || null);
-        if (Array.isArray(mods)) {
-          if (mods.length > 0) {
-            setCourseData((prev) => ({
-              ...prev,
-              title: data?.title || prev.title,
-              modules: mods.map((m, mIdx) => {
-                const realChapId = m.chapterId || m.id || `mod-${mIdx + 1}`;
-                return {
-                  id: realChapId,
-                  chapterId: realChapId,
-                  title: m.title || `Module ${mIdx + 1}`,
-                  isNewInDraft: Boolean(m.isNewInDraft),
-                  lessons: (m.lessons || []).map((l, lIdx) => {
-                    const realLesId = l.lessonId || l.id || `les-${mIdx + 1}-${lIdx + 1}`;
-                    return {
-                      id: realLesId,
-                      lessonId: realLesId,
-                      title: l.title,
-                      type: l.lessonType?.toLowerCase() === 'reading' ? 'reading' : 'video',
-                      videoSource: l.videoSource || 'minio',
-                      videoUrl: l.videoUrl || '',
-                      duration: l.videoDurationSeconds
-                        ? `${Math.floor(l.videoDurationSeconds / 60)}:${String(l.videoDurationSeconds % 60).padStart(2, '0')}`
-                        : (l.durationSeconds ? `${Math.floor(l.durationSeconds / 60)}:${String(l.durationSeconds % 60).padStart(2, '0')}` : '20:00'),
-                      content: l.content || l.readingContent || '',
-                      attachments: l.attachments || []
-                    };
-                  })
-                };
-              })
-            }));
-          } else {
-            setCourseData((prev) => ({ ...prev, title: data?.title || prev.title, modules: [] }));
-          }
-        }
-
-        // Đồng bộ trạng thái thực tế mới nhất từ CSDL máy chủ vào danh sách khóa học
-        if (data?.status) {
-          const fetchedStatus = String(data.status).toLowerCase();
-          setInstructorCourses((prev) =>
-            prev.map((c) => {
-              if (c.id === currentSelectedCourseId) {
-                const isPublished = fetchedStatus === 'published';
-                const isPending = fetchedStatus === 'pending_review' || fetchedStatus === 'review';
-                return {
-                  ...c,
-                  status: fetchedStatus,
-                  statusLabel: isPublished ? 'ĐANG CHẠY' : (isPending ? 'ĐANG DUYỆT' : 'BẢN NHÁP'),
-                  statusBadgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700',
-                  badgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700',
-                  statusText: isPublished ? 'ĐÃ XUẤT BẢN' : (isPending ? 'CHỜ DUYỆT' : 'BẢN NHÁP (Draft)'),
-                  version: data.version !== undefined ? data.version : c.version
-                };
-              }
-              return c;
-            })
-          );
-        }
-      } catch (err) {
-        console.warn('[InstructorStudio] getInstructorCourseById fallback:', err.message);
+        // API 12: GET /api/v1/instructor/courses/{id}
+        res = await courseService.getInstructorCourseById(targetId);
+      } catch {
+        res = await courseService.getCurriculum(targetId);
       }
-    };
 
-    fetchCourseDetail();
+      const data = res?.data || res;
+      const mods = Array.isArray(data) ? data : (data?.chapters || data?.modules || null);
+      if (Array.isArray(mods)) {
+        if (mods.length > 0) {
+          setCourseData((prev) => ({
+            ...prev,
+            title: data?.title || prev.title,
+            modules: mods.map((m, mIdx) => {
+              const realChapId = m.chapterId || m.id || `mod-${mIdx + 1}`;
+              const rawQuiz = m.quiz || (Array.isArray(m.quizzes) && m.quizzes.length > 0 ? m.quizzes[0] : null);
+              const normalizedQuiz = normalizeModuleQuiz(rawQuiz, m.title || `Module ${mIdx + 1}`);
+              return {
+                id: realChapId,
+                chapterId: realChapId,
+                title: m.title || `Module ${mIdx + 1}`,
+                isNewInDraft: Boolean(m.isNewInDraft),
+                quiz: normalizedQuiz,
+                lessons: (m.lessons || []).map((l, lIdx) => {
+                  const realLesId = l.lessonId || l.id || `les-${mIdx + 1}-${lIdx + 1}`;
+                  return {
+                    id: realLesId,
+                    lessonId: realLesId,
+                    title: l.title,
+                    type: l.lessonType?.toLowerCase() === 'reading' ? 'reading' : 'video',
+                    videoSource: l.videoSource || 'minio',
+                    videoUrl: l.videoUrl || '',
+                    duration: l.videoDurationSeconds
+                      ? `${Math.floor(l.videoDurationSeconds / 60)}:${String(l.videoDurationSeconds % 60).padStart(2, '0')}`
+                      : (l.durationSeconds ? `${Math.floor(l.durationSeconds / 60)}:${String(l.durationSeconds % 60).padStart(2, '0')}` : '20:00'),
+                    content: l.content || l.readingContent || '',
+                    attachments: l.attachments || []
+                  };
+                })
+              };
+            })
+          }));
+        } else {
+          setCourseData((prev) => ({ ...prev, title: data?.title || prev.title, modules: [] }));
+        }
+      }
+
+      // Đồng bộ trạng thái thực tế mới nhất từ CSDL máy chủ vào danh sách khóa học
+      if (data?.status) {
+        const fetchedStatus = String(data.status).toLowerCase();
+        setInstructorCourses((prev) =>
+          prev.map((c) => {
+            if (c.id === targetId) {
+              const isPublished = fetchedStatus === 'published';
+              const isPending = fetchedStatus === 'pending_review' || fetchedStatus === 'review';
+              return {
+                ...c,
+                status: fetchedStatus,
+                statusLabel: isPublished ? 'ĐANG CHẠY' : (isPending ? 'ĐANG DUYỆT' : 'BẢN NHÁP'),
+                statusBadgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700',
+                badgeClass: isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700',
+                statusText: isPublished ? 'ĐÃ XUẤT BẢN' : (isPending ? 'CHỜ DUYỆT' : 'BẢN NHÁP (Draft)'),
+                version: data.version !== undefined ? data.version : c.version
+              };
+            }
+            return c;
+          })
+        );
+      }
+    } catch (err) {
+      console.warn('[InstructorStudio] getInstructorCourseById fallback:', err.message);
+    }
   }, [currentSelectedCourseId]);
+
+  useEffect(() => {
+    fetchCourseDetail(currentSelectedCourseId);
+  }, [currentSelectedCourseId, fetchCourseDetail]);
 
   // 3. Đồng bộ Danh sách Thảo luận Q&A từ Community Service (mục 5.1)
   useEffect(() => {
@@ -739,9 +775,109 @@ export default function InstructorStudioPage() {
     }
   }, [instructorCourses, addToast]);
 
+  const fetchModuleQuizById = useCallback(async (modId, moduleSnapshot = null) => {
+    const mod = moduleSnapshot || courseData.modules.find((m) => m.id === modId || m.chapterId === modId);
+    const chapterId = mod?.chapterId || mod?.id || modId;
+    if (!chapterId || !UUID_REGEX.test(String(chapterId))) return;
+
+    setLoadingQuizModules((prev) => ({ ...prev, [modId]: true }));
+    try {
+      let existingQuizId =
+        mod?.quiz?.id ||
+        mod?.quiz?.quizId ||
+        mod?.quizId ||
+        (Array.isArray(mod?.quizzes) && (mod.quizzes[0]?.id || mod.quizzes[0]?.quizId)) ||
+        null;
+      if (existingQuizId && !UUID_REGEX.test(String(existingQuizId))) {
+        existingQuizId = null;
+      }
+
+      let chapterQuizSummary = null;
+      try {
+        const qRes = await courseService.getChapterQuizzes(chapterId);
+        const qList = Array.isArray(qRes) ? qRes : (qRes?.quizzes || qRes?.data || []);
+        if (Array.isArray(qList) && qList.length > 0) {
+          const matched = existingQuizId
+            ? qList.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === existingQuizId)
+            : null;
+          chapterQuizSummary = matched || qList[0];
+          const foundId =
+            chapterQuizSummary?.id ||
+            chapterQuizSummary?.quizId ||
+            chapterQuizSummary?.quiz_id ||
+            chapterQuizSummary?.quizz_id;
+          if (foundId && UUID_REGEX.test(String(foundId))) {
+            existingQuizId = foundId;
+          }
+        }
+      } catch (err) {
+        console.warn('[InstructorStudio] getChapterQuizzes notice:', err?.message);
+      }
+
+      if (!existingQuizId) {
+        try {
+          const cachedQuizId = localStorage.getItem(`quiz_chapter_${chapterId}`);
+          if (cachedQuizId && UUID_REGEX.test(cachedQuizId)) {
+            existingQuizId = cachedQuizId;
+          }
+        } catch {
+          // ignore storage error
+        }
+      }
+
+      if (!existingQuizId) {
+        return;
+      }
+
+      let quizDetail = null;
+      try {
+        const detailRes = await assessmentService.getInstructorQuizDetail(existingQuizId);
+        quizDetail = detailRes?.data || detailRes;
+      } catch {
+        try {
+          const ovRes = await assessmentService.getQuizOverview(existingQuizId);
+          quizDetail = ovRes?.data || ovRes;
+        } catch {
+          try {
+            const rawRes = await assessmentClient.get(`/api/v1/quizzes/${existingQuizId}`);
+            quizDetail = rawRes?.data || rawRes;
+          } catch {
+            // Fallback to chapterQuizSummary if detail endpoints are unavailable
+          }
+        }
+      }
+
+      const merged = {
+        ...(chapterQuizSummary || {}),
+        ...(quizDetail && typeof quizDetail === 'object' ? quizDetail : {})
+      };
+      if (!merged.id && !merged.quizId && !merged.quiz_id && !merged.quizz_id) {
+        merged.id = existingQuizId;
+      }
+
+      const normalizedQuiz = normalizeModuleQuiz(merged, mod?.title || 'Module');
+      if (normalizedQuiz) {
+        setCourseData((prev) => ({
+          ...prev,
+          modules: (prev.modules || []).map((m) =>
+            (m.id === modId || m.chapterId === chapterId)
+              ? { ...m, quiz: normalizedQuiz }
+              : m
+          )
+        }));
+      }
+    } finally {
+      setLoadingQuizModules((prev) => ({ ...prev, [modId]: false }));
+    }
+  }, [courseData.modules]);
+
   const handleToggleModuleExpand = useCallback((modId) => {
-    setExpandedModules((prev) => ({ ...prev, [modId]: !prev[modId] }));
-  }, []);
+    const willExpand = !expandedModules[modId];
+    setExpandedModules((prev) => ({ ...prev, [modId]: willExpand }));
+    if (willExpand) {
+      fetchModuleQuizById(modId);
+    }
+  }, [expandedModules, fetchModuleQuizById]);
 
   const handleExpandAllModules = useCallback((expand = true) => {
     const updated = {};
@@ -749,7 +885,12 @@ export default function InstructorStudioPage() {
       updated[m.id] = expand;
     });
     setExpandedModules(updated);
-  }, [courseData.modules]);
+    if (expand) {
+      courseData.modules.forEach((m) => {
+        fetchModuleQuizById(m.id, m);
+      });
+    }
+  }, [courseData.modules, fetchModuleQuizById]);
 
   // Module Add / Edit
   const handleOpenAddModule = useCallback(() => {
@@ -1279,73 +1420,98 @@ export default function InstructorStudioPage() {
     addToast('Quản lý Media', `Đang chỉnh sửa media cho bài học #${lessonId}`, 'info');
   }, [addToast]);
 
-  const handleSimulateVideoUpload = useCallback(async () => {
-    if (currentCourseStatus !== 'published') {
-      if (!activeMediaLessonId || !isValidBackendId(activeMediaLessonId)) {
-        addToast('Lỗi Bài học', 'Bài học chưa có mã định danh hợp lệ trong cơ sở dữ liệu.', 'error');
-        return;
-      }
+  const handleSimulateVideoUpload = useCallback(async (file) => {
+    if (!file) {
+      addToast('Chưa chọn file', 'Vui lòng chọn tệp video (.mp4, .webm, .mov) để tải lên.', 'warning');
+      return;
+    }
+
+    if (!activeMediaLessonId || !isValidBackendId(activeMediaLessonId)) {
+      addToast('Lỗi Bài học', 'Bài học chưa có mã định danh hợp lệ trong cơ sở dữ liệu.', 'error');
+      return;
     }
 
     setIsUploadingVideo(true);
-    setUploadProgress(0);
+    setUploadProgress(5);
 
-    // API 21: POST /api/v1/instructor/lessons/{id}/video/upload-url (chỉ gọi với bài học draft trực tiếp)
-    let uploadSession = null;
-    if (currentCourseStatus !== 'published') {
-      try {
-        const urlRes = await courseService.getVideoUploadUrl(activeMediaLessonId, {
-          fileName: 'lesson-video.mp4',
-          fileSizeBytes: 104857600
-        });
-        uploadSession = urlRes?.data || urlRes;
-      } catch (err) {
-        console.error('[handleSimulateVideoUpload] getVideoUploadUrl error:', err);
-        setIsUploadingVideo(false);
-        addToast('Lỗi lấy link upload MinIO', err?.response?.data?.message || err.message, 'error');
-        return;
-      }
-    }
+    const fileName = file.name || 'lesson-video.mp4';
+    const fileSizeBytes = Number(file.size || 0);
+    const contentType = file.type || 'video/mp4';
 
-    const interval = setInterval(async () => {
-      setUploadProgress((p) => {
-        if (p >= 100) {
-          clearInterval(interval);
-          setIsUploadingVideo(false);
-
-          if (currentCourseStatus === 'published') {
-            const updatedModules = (courseData.modules || []).map((m) => ({
-              ...m,
-              lessons: (m.lessons || []).map((les) =>
-                (les.lessonId || les.id) === activeMediaLessonId
-                  ? { ...les, videoUrl: 'videos/lesson-video.mp4', videoSource: 'minio', videoStatus: 'READY', isNewInDraft: true }
-                  : les
-              )
-            }));
-            setCourseData((prev) => ({ ...prev, modules: updatedModules }));
-            syncPublishedShadowDraft(updatedModules);
-            addToast('Tải video thành công', 'File video đã lưu trữ vào bản nháp cập nhật (Shadow Draft).', 'success');
-            return 100;
-          }
-
-          // API 22: POST /api/v1/instructor/lessons/{id}/video/confirm
-          courseService.confirmVideoUpload(activeMediaLessonId, {
-            storageKey: uploadSession?.storagePath || uploadSession?.storageKey || 'videos/lesson-video.mp4',
-            durationSeconds: 900
-          })
-            .then(() => {
-              addToast('Tải video thành công', 'File video đã lưu trữ an toàn trên MinIO S3 và xác nhận vào database.', 'success');
-            })
-            .catch((err) => {
-              console.error('[handleSimulateVideoUpload] confirmVideoUpload error:', err);
-              addToast('Lỗi xác nhận video', err?.response?.data?.message || err.message, 'error');
-            });
-
-          return 100;
-        }
-        return p + 20;
+    try {
+      // API 21: POST /api/v1/instructor/lessons/{id}/video/upload-url
+      const urlRes = await courseService.getVideoUploadUrl(activeMediaLessonId, {
+        fileName,
+        fileSizeBytes,
+        contentType
       });
-    }, 400);
+      const uploadSession = urlRes?.data || urlRes;
+      let uploadTarget = uploadSession?.uploadUrl;
+      if (!uploadTarget) {
+        throw new Error('Máy chủ không trả về Pre-signed URL để tải video lên MinIO.');
+      }
+
+      if (uploadTarget.includes('://minio:9000') && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+        uploadTarget = uploadTarget.replace('http://minio:9000', 'http://localhost:9000');
+      }
+
+      setUploadProgress(20);
+
+      // Thực hiện PUT file nhị phân trực tiếp lên MinIO bằng XMLHttpRequest để theo dõi tiến trình thật
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', uploadTarget, true);
+        xhr.setRequestHeader('Content-Type', contentType);
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            const pct = Math.min(90, Math.max(20, Math.round((evt.loaded / evt.total) * 70) + 20));
+            setUploadProgress(pct);
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve();
+          } else {
+            reject(new Error(`MinIO trả về mã lỗi HTTP ${xhr.status} khi tải file video.`));
+          }
+        };
+        xhr.onerror = () => reject(new Error('Lỗi kết nối mạng tới máy chủ lưu trữ MinIO khi tải video.'));
+        xhr.send(file);
+      });
+
+      setUploadProgress(95);
+
+      const storageKey = uploadSession?.storagePath || uploadSession?.storageKey || `videos/${activeMediaLessonId}/${fileName}`;
+      // API 22: POST /api/v1/instructor/lessons/{id}/video/confirm
+      const confirmRes = await courseService.confirmVideoUpload(activeMediaLessonId, {
+        storageKey,
+        durationSeconds: 900
+      });
+      const confirmedData = confirmRes?.data || confirmRes;
+      const finalVideoUrl = confirmedData?.videoUrl || storageKey;
+
+      const updatedModules = (courseData.modules || []).map((m) => ({
+        ...m,
+        lessons: (m.lessons || []).map((les) =>
+          (les.lessonId || les.id) === activeMediaLessonId
+            ? { ...les, videoUrl: finalVideoUrl, videoSource: 'minio', videoStatus: 'READY', isNewInDraft: currentCourseStatus === 'published' }
+            : les
+        )
+      }));
+      setCourseData((prev) => ({ ...prev, modules: updatedModules }));
+
+      if (currentCourseStatus === 'published') {
+        syncPublishedShadowDraft(updatedModules);
+      }
+
+      setUploadProgress(100);
+      addToast('Tải video thành công', `Đã tải lên "${fileName}" và xác nhận lưu trữ vào hệ thống.`, 'success');
+    } catch (err) {
+      console.error('[handleSimulateVideoUpload] upload error:', err);
+      addToast('Tải video thất bại', err?.response?.data?.message || err.message || 'Không thể tải video lên MinIO.', 'error');
+    } finally {
+      setIsUploadingVideo(false);
+    }
   }, [activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, addToast]);
 
   const handleSaveYoutubeUrl = useCallback(async (e) => {
@@ -2148,12 +2314,15 @@ export default function InstructorStudioPage() {
                 setCourseData((prev) => ({
                   ...prev,
                   title: draftPayload.title || prev.title,
-                  modules: rawChapters.map((m, mIdx) => ({
-                    id: m.id || m.chapterId || `mod-${mIdx + 1}`,
-                    chapterId: m.chapterId || m.id,
-                    title: m.title || `Module ${mIdx + 1}`,
-                    isNewInDraft: Boolean(m.isNewInDraft),
-                    lessons: (m.lessons || []).map((l, lIdx) => ({
+                  modules: rawChapters.map((m, mIdx) => {
+                    const rawQuiz = m.quiz || (Array.isArray(m.quizzes) && m.quizzes.length > 0 ? m.quizzes[0] : null);
+                    return {
+                      id: m.id || m.chapterId || `mod-${mIdx + 1}`,
+                      chapterId: m.chapterId || m.id,
+                      title: m.title || `Module ${mIdx + 1}`,
+                      isNewInDraft: Boolean(m.isNewInDraft),
+                      quiz: normalizeModuleQuiz(rawQuiz, m.title || `Module ${mIdx + 1}`),
+                      lessons: (m.lessons || []).map((l, lIdx) => ({
                       id: l.id || l.lessonId || `les-${mIdx + 1}-${lIdx + 1}`,
                       lessonId: l.lessonId || l.id,
                       title: l.title || `Bài ${lIdx + 1}`,
@@ -2166,7 +2335,8 @@ export default function InstructorStudioPage() {
                       content: l.content || l.readingContent || '',
                       attachments: l.attachments || []
                     }))
-                  }))
+                    };
+                  })
                 }));
               }
             }
@@ -2180,13 +2350,15 @@ export default function InstructorStudioPage() {
       } catch (err) {
         console.warn('[handleSetVersionMode] ShadowDraft lifecycle info:', err.message);
       }
+    } else if (mode === 'live' && currentSelectedCourseId && currentSelectedCourseId !== 'NONE') {
+      await fetchCourseDetail(currentSelectedCourseId);
     }
     addToast(
       'Chuyển đổi phiên bản',
       mode === 'live' ? 'Đang xem Bản Trực Tiếp v1.2 (Chỉ đọc)' : 'Đang soạn thảo Bản Nháp Song Song v1.3 (Shadow Draft)',
       mode === 'live' ? 'info' : 'warning'
     );
-  }, [currentSelectedCourseId, currentCourseStatus, addToast]);
+  }, [currentSelectedCourseId, currentCourseStatus, fetchCourseDetail, addToast]);
 
   const handleSaveShadowDraft = useCallback(async () => {
     if (currentCourseStatus !== 'published') return;
@@ -2924,7 +3096,7 @@ export default function InstructorStudioPage() {
                   </div>
                   {pendingIssuesCount > 0 ? (
                     <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 font-mono shrink-0">
-                      {pendingIssuesCount} LƯU Ý
+                      {pendingIssuesCount}
                     </span>
                   ) : (
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
@@ -3056,9 +3228,14 @@ export default function InstructorStudioPage() {
                     </span>
                     <span className="truncate">Hỏi Đáp Học Viên</span>
                   </div>
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#D92D20] text-white text-[10px] font-bold font-mono shrink-0">
-                    3
-                  </span>
+                  {(() => {
+                    const unreadQa = (qaThreads || []).filter((t) => !(t.isResolved ?? t.resolved)).length;
+                    return unreadQa > 0 ? (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#D92D20] text-white text-[10px] font-bold font-mono shrink-0">
+                        {unreadQa}
+                      </span>
+                    ) : null;
+                  })()}
                 </button>
 
                 {/* Tab 5: Announcements */}
@@ -3219,6 +3396,7 @@ export default function InstructorStudioPage() {
                 courseData={courseData}
                 setCourseData={setCourseData}
                 expandedModules={expandedModules}
+                loadingQuizModules={loadingQuizModules}
                 setIsAssignQuestionsModalOpen={setIsAssignQuestionsModalOpen}
                 setAssignQuizModuleIndex={setAssignQuizModuleIndex}
                 setIsQuizScoreModalOpen={setIsQuizScoreModalOpen}

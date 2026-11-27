@@ -35,12 +35,11 @@ export default function EnrolledCourseCard({
   className = '',
 }) {
   // Normalizer: Hỗ trợ linh hoạt API camelCase lẫn data format ngắn gọn
-  const id = course.id || course.courseId || 'c1';
-  // console.log("courseId:", id);
-  const title = course.title || 'lỗi title ko có trong enrolled';
-  
-  let instructorName = 'TS. Nguyễn Hoàng Nam';
-  if (typeof course.instructor === 'string') {
+  const id = course.id || course.courseId || course.enrollmentId || 'c1';
+  const title = course.title || course.courseTitle || course.courseName || 'Khóa học';
+
+  let instructorName = 'Giảng viên phụ trách';
+  if (typeof course.instructor === 'string' && course.instructor.trim()) {
     instructorName = course.instructor;
   } else if (course.instructor && typeof course.instructor === 'object') {
     instructorName = course.instructor.name || course.instructor.fullName || instructorName;
@@ -48,15 +47,16 @@ export default function EnrolledCourseCard({
     instructorName = course.instructorName;
   }
 
-  const progress = Math.min(100, Math.max(0, Number(course.progress ?? course.completionRate ?? 0)));
-  const status = course.status || (progress >= 100 ? 'completed' : 'in_progress');
-  const isCompleted = status === 'completed' || progress >= 100;
+  const progress = Math.min(100, Math.max(0, Number(course.progress ?? course.progressPercent ?? course.completionRate ?? 0)));
+  const rawStatus = String(course.status || '').toUpperCase();
+  const isCompleted = rawStatus === 'COMPLETED' || progress >= 100 || Boolean(course.certificateUuid);
+  const status = isCompleted ? 'completed' : 'in_progress';
 
   const hoursStudied = course.hoursStudied || `${Math.round((progress / 100) * 48)}h / 48h`;
   const nextLesson = course.nextLesson || (isCompleted ? 'Đã hoàn thành toàn bộ khóa học' : 'Bài học tiếp theo');
-  const lastActive = course.lastActive || 'Gần đây';
-  const category = (course.category || course.topic || 'CHUYÊN SÂU').toUpperCase();
-  const certCode = course.certCode || course.certificateId || '';
+  const lastActive = course.lastActive || (course.lastAccessedAt ? new Date(course.lastAccessedAt).toLocaleDateString('vi-VN') : 'Gần đây');
+  const category = (course.category || course.categoryName || course.topic || 'CHUYÊN SÂU').toUpperCase();
+  const certCode = course.certCode || course.certificateUuid || course.certificateId || '';
   
   const defaultBadge = isCompleted ? 'ĐÃ HOÀN THÀNH' : (progress > 0 ? 'ĐANG HỌC DỞ' : 'MỚI BẮT ĐẦU');
   const badgeText = course.badge || defaultBadge;

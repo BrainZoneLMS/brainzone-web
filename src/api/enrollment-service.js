@@ -1,4 +1,3 @@
-import { data } from 'react-router-dom';
 import { createServiceClient, tokenStorage } from './axiosClientApi';
 
 /**
@@ -21,19 +20,21 @@ export const enrollmentClient = createServiceClient(ENROLLMENT_SERVICE_BASE_URL,
   enableAuthRefresh: true
 });
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Helper: Tạo hoặc lấy Device ID duy nhất của trình duyệt để phục vụ Redis Mutex Single Stream
  */
 export const getOrCreateDeviceId = () => {
   try {
     let deviceId = localStorage.getItem('brainzone_device_id');
-    if (!deviceId) {
+    if (!deviceId || !deviceId.trim()) {
       deviceId = typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID()
         : 'dev-' + Math.random().toString(36).substring(2, 11) + '-' + Date.now().toString(36);
       localStorage.setItem('brainzone_device_id', deviceId);
     }
-    return deviceId;
+    return deviceId.trim();
   } catch {
     return 'dev-browser-client';
   }
@@ -194,9 +195,10 @@ export const enrollmentService = {
    * }>}
    */
   createPlaybackSession: async (lessonId, payloadOrDeviceId) => {
-    const deviceId = typeof payloadOrDeviceId === 'string'
+    const rawDeviceId = typeof payloadOrDeviceId === 'string'
       ? payloadOrDeviceId
-      : (payloadOrDeviceId?.deviceId || getOrCreateDeviceId());
+      : payloadOrDeviceId?.deviceId;
+    const deviceId = String(rawDeviceId || '').trim() || getOrCreateDeviceId();
     const body = { deviceId };
 
     try {
@@ -241,11 +243,19 @@ export const enrollmentService = {
    * }>}
    */
   sendPlaybackHeartbeat: async (lessonId, payload = {}) => {
+    const sessionId = payload.sessionId ? String(payload.sessionId).trim() : '';
+    const deviceId = String(payload.deviceId || getOrCreateDeviceId() || '').trim();
+
+    // Backend HeartbeatRequest yêu cầu @NotNull UUID sessionId và @NotBlank deviceId
+    if (!lessonId || !UUID_REGEX.test(String(lessonId)) || !UUID_REGEX.test(sessionId) || !deviceId) {
+      return null;
+    }
+
     const body = {
-      sessionId: payload.sessionId || `sess-${Date.now()}`,
-      deviceId: payload.deviceId || getOrCreateDeviceId(),
-      currentPositionSeconds: Number(payload.currentPositionSeconds || 0),
-      durationSeconds: Number(payload.durationSeconds || 0)
+      sessionId,
+      deviceId,
+      currentPositionSeconds: Math.max(0, Math.floor(Number(payload.currentPositionSeconds || 0))),
+      durationSeconds: Math.max(1, Math.floor(Number(payload.durationSeconds || 1)))
     };
 
     try {
@@ -328,17 +338,38 @@ export const enrollmentService = {
    * }>}
    */
   syncProgress: async (payload = {}) => {
+    const courseId = payload.courseId ? String(payload.courseId).trim() : '';
+    const rawItems = Array.isArray(payload.syncItems)
+      ? payload.syncItems
+      : (Array.isArray(payload.items) ? payload.items : []);
+
+    const syncItems = rawItems
+      .filter((item) => item?.lessonId && UUID_REGEX.test(String(item.lessonId)))
+      .slice(0, 50)
+      .map((item) => ({
+        lessonId: String(item.lessonId).trim(),
+        lessonType: String(item.lessonType || 'VIDEO').toUpperCase() === 'READING' ? 'READING' : 'VIDEO',
+        lastPositionSeconds: Math.max(0, Math.floor(Number(item.lastPositionSeconds || 0))),
+        durationSeconds: Math.max(0, Math.floor(Number(item.durationSeconds || 0))),
+        isCompleted: Boolean(item.isCompleted),
+        clientTimestamp: item.clientTimestamp || item.completedAt || new Date().toISOString()
+      }));
+
+    if (!UUID_REGEX.test(courseId) || syncItems.length === 0) {
+      return null;
+    }
+
     const body = {
-      courseId: payload.courseId || '',
-      deviceId: payload.deviceId || getOrCreateDeviceId(),
-      syncItems: payload.syncItems || payload.items || []
+      courseId,
+      deviceId: String(payload.deviceId || getOrCreateDeviceId() || '').trim(),
+      syncItems
     };
 
     try {
       // 1. Thử endpoint theo bảng Controller (Image 2 STT 7)
       return await enrollmentClient.post('/api/v1/courses/progress/sync', body);
     } catch (err) {
-      if (err.response?.status === 404) {
+      if (err.response?.status === 404 || err.response?.status === 405) {
         // 2. Fallback endpoint theo Image 1 STT 7
         return await enrollmentClient.post('/api/v1/progress/sync', body);
       }

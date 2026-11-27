@@ -4,6 +4,7 @@ export default function InstructorCurriculumTab({
   courseData,
   setCourseData,
   expandedModules,
+  loadingQuizModules = {},
   setIsAssignQuestionsModalOpen,
   setAssignQuizModuleIndex,
   setIsQuizScoreModalOpen,
@@ -254,7 +255,12 @@ export default function InstructorCurriculumTab({
 
                             {/* Quiz Card for Module */}
                             <div className="pt-2">
-                              {mod.quiz ? (
+                              {loadingQuizModules[mod.id] && !mod.quiz ? (
+                                <div className="p-4 rounded-xl border border-[#EAECF0] bg-slate-50/70 flex items-center gap-3 text-xs text-[#667085]">
+                                  <span className="material-symbols-outlined text-lg animate-spin text-blue-600">progress_activity</span>
+                                  <span>Đang tải thông tin bài kiểm tra của module...</span>
+                                </div>
+                              ) : mod.quiz ? (
                                 <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                   <div className="flex items-center gap-3">
                                     <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -297,6 +303,12 @@ export default function InstructorCurriculumTab({
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        const chId = mod.chapterId || mod.id;
+                                        try {
+                                          if (chId) localStorage.removeItem(`quiz_chapter_${chId}`);
+                                        } catch {
+                                          // ignore
+                                        }
                                         setCourseData((prev) => {
                                           const next = [...prev.modules];
                                           next[modIdx] = { ...next[modIdx], quiz: null, hasDraftEdits: true };
