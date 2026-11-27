@@ -180,6 +180,44 @@ export default function LearnPlayerPage() {
   // console.log("allQuizzes: ", allQuizzes);
   // console.log("finalQuizzes: ", finalQuiz);
 
+  // Tiến độ khóa học động theo thời gian thực (kết hợp các bài đã hoàn thành + % bài đang học dở)
+  const displayCourseProgress = useMemo(() => {
+    const totalLessons = allLessons.length;
+    const totalQuizzes = allQuizzes.length;
+    const totalItems = totalLessons + totalQuizzes;
+    if (totalItems === 0) return courseProgressPercent;
+
+    let completedUnits = 0;
+    allLessons.forEach((l) => {
+      const lid = l.id || l.lessonId;
+      const prog = lessonProgressMap[lid];
+      if (prog?.status === 'COMPLETED' || l.status === 'COMPLETED') {
+        completedUnits += 1;
+      } else {
+        const isCurrent = String(lid) === String(currentLesson?.id);
+        const dur = (isCurrent && duration > 0)
+          ? duration
+          : (prog?.durationSeconds || l.durationSeconds || l.duration_seconds || 900);
+        const watched = isCurrent
+          ? Math.max(currentTime, prog?.watchedSeconds || prog?.lastPositionSeconds || 0)
+          : (prog?.watchedSeconds || prog?.lastPositionSeconds || 0);
+        if (dur > 0 && watched > 0) {
+          completedUnits += Math.min(0.9, watched / dur);
+        }
+      }
+    });
+
+    allQuizzes.forEach((q) => {
+      const qId = q.id || q.quizId || q.quiz_id;
+      if (quizOverviewData?.passed && (quizOverviewData?.quizId === qId || quizOverviewData?.id === qId)) {
+        completedUnits += 1;
+      }
+    });
+
+    const livePct = Math.round((completedUnits / totalItems) * 100);
+    return Math.min(100, Math.max(courseProgressPercent, livePct));
+  }, [allLessons, allQuizzes, lessonProgressMap, currentLesson?.id, duration, currentTime, courseProgressPercent, quizOverviewData]);
+
   const offlineStorageKey = useMemo(
     () => (courseId && UUID_REGEX.test(courseId) ? `brainzone_offline_progress_${courseId}` : null),
     [courseId]
@@ -603,7 +641,7 @@ export default function LearnPlayerPage() {
     };
   }, [authInitialized, currentLesson?.id, lessonMode, courseId, fetchRealLessonVideo]);
 
-  // Bộ đếm thời gian phát dự phòng mỗi giây cho video nhúng YouTube khi đang Play
+  // Bộ đếm thời gian phát dự phòng mỗi giây cho video khi đang Play
   useEffect(() => {
     if (!isPlaying || lessonMode !== 'video') return;
     const isYt = Boolean(currentLesson?.videoUrl && (currentLesson.videoUrl.includes('youtube') || currentLesson.videoUrl.includes('youtu.be')));
@@ -612,11 +650,21 @@ export default function LearnPlayerPage() {
     const timer = setInterval(() => {
       setCurrentTime((prev) => {
         const next = prev + 1;
-        return duration > 0 ? Math.min(duration, next) : next;
+        const targetDur = duration > 0 ? duration : (currentLesson?.durationSeconds || 900);
+        // Tự động kích hoạt hoàn thành khi vượt ngưỡng 90% (BR-PROGRESS-01)
+        if (
+          targetDur > 0 &&
+          next >= targetDur * 0.9 &&
+          currentLesson?.id &&
+          lessonProgressMap[currentLesson.id]?.status !== 'COMPLETED'
+        ) {
+          markLessonCompletedOnServer(currentLesson.id);
+        }
+        return targetDur > 0 ? Math.min(targetDur, next) : next;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [isPlaying, lessonMode, currentLesson?.videoUrl, duration]);
+  }, [isPlaying, lessonMode, currentLesson?.videoUrl, currentLesson?.id, currentLesson?.durationSeconds, duration, lessonProgressMap, markLessonCompletedOnServer]);
 
   // Lưu tiến độ cục bộ định kỳ khi đang ngoại tuyến (để đồng bộ qua POST /progress/sync khi có mạng lại)
   useEffect(() => {
@@ -671,11 +719,25 @@ export default function LearnPlayerPage() {
         durationSeconds: Math.max(1, Math.floor(duration || 1725))
       }).then((hbRes) => {
         const hbData = hbRes?.data?.data || hbRes?.data || hbRes;
+
+        // Cập nhật vị trí và trạng thái trong lessonProgressMap
+        setLessonProgressMap((prev) => ({
+          ...prev,
+          [currentLesson.id]: {
+            ...(prev[currentLesson.id] || {}),
+            lessonId: currentLesson.id,
+            status: hbData?.isCompleted ? 'COMPLETED' : (prev[currentLesson.id]?.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS'),
+            lastPositionSeconds: Math.max(0, Math.floor(currentTimeRef.current)),
+            watchedSeconds: Math.max(prev[currentLesson.id]?.watchedSeconds || 0, Math.floor(currentTimeRef.current)),
+            durationSeconds: Math.max(1, Math.floor(duration || 1725))
+          }
+        }));
+
+        if (hbData?.courseProgressPercent !== undefined) {
+          setCourseProgressPercent(Number(hbData.courseProgressPercent));
+        }
+
         if (hbData?.isCompleted) {
-          setLessonProgressMap((prev) => ({
-            ...prev,
-            [currentLesson.id]: { ...(prev[currentLesson.id] || {}), lessonId: currentLesson.id, status: 'COMPLETED' }
-          }));
           setUnlockedLessonIds((prev) => new Set([...prev, currentLesson.id]));
           if (courseId && UUID_REGEX.test(courseId)) {
             enrollmentService.getCourseProgress(courseId).then((pRes) => {
@@ -1435,10 +1497,10 @@ export default function LearnPlayerPage() {
               <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
                 <div
                   className="h-full bg-[#E5382E] rounded-full transition-all duration-500"
-                  style={{ width: `${courseProgressPercent}%` }}
+                  style={{ width: `${displayCourseProgress}%` }}
                 ></div>
               </div>
-              <span className="text-[#E5382E] font-bold text-sm sm:text-base">{courseProgressPercent}%</span>
+              <span className="text-[#E5382E] font-bold text-sm sm:text-base">{displayCourseProgress}%</span>
             </div>
 
             <NotificationCenter
@@ -1513,7 +1575,12 @@ export default function LearnPlayerPage() {
           {lessonMode === 'video' ? (
             /* Mode Video */
             <div className="space-y-4">
-              <div className="relative aspect-video rounded-2xl lg:rounded-3xl overflow-hidden bg-[#0A0E17] shadow-2xl border border-slate-800">
+              <div 
+                className="relative aspect-video rounded-2xl lg:rounded-3xl overflow-hidden bg-[#0A0E17] shadow-2xl border border-slate-800 cursor-pointer"
+                onClick={() => {
+                  if (!isPlaying) setIsPlaying(true);
+                }}
+              >
                 {videoLoading && (
                   <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center gap-3 p-4 select-none">
                     <div className="w-9 h-9 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>

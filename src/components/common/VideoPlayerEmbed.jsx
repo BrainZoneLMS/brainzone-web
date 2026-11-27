@@ -111,13 +111,14 @@ export default function VideoPlayerEmbed({
     const startSec = seekTrigger > 0
       ? Math.max(0, Math.floor(startAtSeconds || 0))
       : (source.startSeconds || (startAtSeconds > 0 ? Math.floor(startAtSeconds) : 0));
-    return `https://www.youtube-nocookie.com/embed/${source.videoId}?autoplay=${
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `https://www.youtube.com/embed/${source.videoId}?autoplay=${
       autoPlay ? 1 : 0
-    }&rel=0&modestbranding=1&enablejsapi=1${
+    }&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(currentOrigin)}${
       startSec ? `&start=${startSec}` : ''
     }`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source.type, source.videoId, source.startSeconds, seekTrigger]);
+  }, [source.type, source.videoId, source.startSeconds, seekTrigger, autoPlay, startAtSeconds]);
 
   // Áp dụng tốc độ phát cho thẻ <video>
   useEffect(() => {
@@ -140,9 +141,22 @@ export default function VideoPlayerEmbed({
     }
   }, [seekTrigger, startAtSeconds, autoPlay, source.type, source.url]);
 
-  // Lắng nghe sự kiện từ YouTube IFrame API (postMessage)
+  // Lắng nghe sự kiện từ YouTube IFrame API (postMessage) & tương tác trực tiếp
   useEffect(() => {
     if (source.type !== 'youtube') return;
+
+    // Bắt tay gửi tín hiệu listening định kỳ trong 3.5 giây đầu
+    const sendListening = () => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ event: 'listening', id: source.videoId }),
+          '*'
+        );
+      } catch {}
+    };
+
+    const handshakeTimer = setInterval(sendListening, 500);
+    const stopHandshake = setTimeout(() => clearInterval(handshakeTimer), 3500);
 
     const handleMessage = (event) => {
       if (
@@ -151,37 +165,61 @@ export default function VideoPlayerEmbed({
       ) {
         return;
       }
-      if (typeof event.data !== 'string') return;
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.event === 'onStateChange') {
-          if (msg.info === 1) callbacksRef.current.onPlay?.();
-          else if (msg.info === 2) callbacksRef.current.onPause?.();
-          else if (msg.info === 0) callbacksRef.current.onEnded?.();
-        } else if (msg.event === 'infoDelivery' && msg.info) {
-          if (msg.info.playerState === 1) callbacksRef.current.onPlay?.();
-          else if (msg.info.playerState === 2) callbacksRef.current.onPause?.();
-          else if (msg.info.playerState === 0) callbacksRef.current.onEnded?.();
 
-          if (typeof msg.info.currentTime === 'number') {
-            callbacksRef.current.onTimeUpdate?.(msg.info.currentTime, msg.info.duration);
-          }
-          if (typeof msg.info.duration === 'number' && msg.info.duration > 0) {
-            callbacksRef.current.onLoadedMetadata?.(msg.info.duration);
-          }
+      let msg = event.data;
+      if (typeof msg === 'string') {
+        try {
+          msg = JSON.parse(msg);
+        } catch {
+          return;
         }
-      } catch {
-        // Bỏ qua message không phải JSON
+      }
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.event === 'onStateChange') {
+        if (msg.info === 1) callbacksRef.current.onPlay?.();
+        else if (msg.info === 2) callbacksRef.current.onPause?.();
+        else if (msg.info === 0) callbacksRef.current.onEnded?.();
+      } else if (msg.event === 'infoDelivery' && msg.info) {
+        if (msg.info.playerState === 1) callbacksRef.current.onPlay?.();
+        else if (msg.info.playerState === 2) callbacksRef.current.onPause?.();
+        else if (msg.info.playerState === 0) callbacksRef.current.onEnded?.();
+
+        if (typeof msg.info.currentTime === 'number') {
+          callbacksRef.current.onTimeUpdate?.(msg.info.currentTime, msg.info.duration);
+        }
+        if (typeof msg.info.duration === 'number' && msg.info.duration > 0) {
+          callbacksRef.current.onLoadedMetadata?.(msg.info.duration);
+        }
       }
     };
 
+    // Bắt sự kiện focus vào iframe (người dùng bấm Play trực tiếp trên video YouTube)
+    const handleBlur = () => {
+      setTimeout(() => {
+        if (document.activeElement === iframeRef.current) {
+          callbacksRef.current.onPlay?.();
+        }
+      }, 150);
+    };
+
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [source.type]);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      clearInterval(handshakeTimer);
+      clearTimeout(stopHandshake);
+      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [source.type, source.videoId]);
 
   if (source.type === 'youtube') {
     return (
-      <div className={`relative w-full ${aspectRatio} bg-black overflow-hidden rounded-xl shadow-md ${className}`}>
+      <div 
+        className={`relative w-full ${aspectRatio} bg-black overflow-hidden rounded-xl shadow-md cursor-pointer ${className}`}
+        onClick={() => callbacksRef.current.onPlay?.()}
+      >
         <iframe
           ref={iframeRef}
           src={embedUrl}
