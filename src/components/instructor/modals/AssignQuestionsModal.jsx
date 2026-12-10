@@ -3,6 +3,26 @@ import assessmentService from '../../../api/assessment-service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const mapBankQuestions = (rawQuestions = [], fallbackBankId = '') => {
+  if (!Array.isArray(rawQuestions)) return [];
+  return rawQuestions.map((q) => ({
+    id: q.id,
+    bankId: q.bankId || fallbackBankId,
+    module: 'Module 1',
+    type: q.questionType === 'MULTIPLE_CHOICE' ? 'multiple' : (q.questionType === 'TRUE_FALSE' ? 'boolean' : 'single'),
+    difficulty: 'medium',
+    defaultPoints: q.defaultPoints ?? 1.0,
+    questionText: q.questionText,
+    content: q.questionText,
+    explanation: q.explanation || '',
+    options: (q.answers || []).map((a) => ({
+      id: a.id,
+      text: a.answerText,
+      isCorrect: Boolean(a.isCorrect)
+    }))
+  }));
+};
+
 export default function AssignQuestionsModal({
   isOpen,
   onClose,
@@ -66,22 +86,63 @@ export default function AssignQuestionsModal({
   const [bankQuestionsMap, setBankQuestionsMap] = useState({});
   const [isLoadingBankQuestions, setIsLoadingBankQuestions] = useState(false);
 
-  // Đồng bộ danh sách ngân hàng đề thi khi mở modal
+  // Đồng bộ danh sách ngân hàng đề thi và toàn bộ câu hỏi khi mở modal
   useEffect(() => {
     if (!isOpen) return;
-    if (questionBanks && questionBanks.length > 0) {
-      setBanksList(questionBanks);
-    } else {
-      assessmentService.getQuestionBanks()
-        .then((res) => {
+    let isCancelled = false;
+
+    const loadBanksAndQuestions = async () => {
+      setIsLoadingBankQuestions(true);
+      try {
+        let resolvedBanks = Array.isArray(questionBanks) && questionBanks.length > 0 ? questionBanks : [];
+        if (resolvedBanks.length === 0) {
+          const res = await assessmentService.getQuestionBanks();
           const pageData = res?.data || res;
           const list = pageData?.data || pageData?.content || (Array.isArray(pageData) ? pageData : []);
-          if (list && list.length > 0) {
-            setBanksList(list);
+          resolvedBanks = Array.isArray(list) ? list : [];
+        }
+        if (isCancelled) return;
+        setBanksList(resolvedBanks);
+
+        const bankIds = resolvedBanks.map((b) => b?.id).filter(Boolean);
+        if (bankIds.length === 0) return;
+
+        const detailResults = await Promise.all(
+          bankIds.map(async (bankId) => {
+            try {
+              const detailRes = await assessmentService.getQuestionBankDetail(bankId);
+              const detail = detailRes?.data || detailRes;
+              return { bankId, questions: mapBankQuestions(detail?.questions, bankId) };
+            } catch (err) {
+              console.warn(`[AssignQuestionsModal] getQuestionBankDetail(${bankId}) error:`, err?.message);
+              return { bankId, questions: null };
+            }
+          })
+        );
+        if (isCancelled) return;
+
+        setBankQuestionsMap((prev) => {
+          const next = { ...prev };
+          for (const item of detailResults) {
+            if (item.questions !== null) {
+              next[item.bankId] = item.questions;
+            }
           }
-        })
-        .catch((err) => console.warn('[AssignQuestionsModal] getQuestionBanks error:', err.message));
-    }
+          return next;
+        });
+      } catch (err) {
+        console.warn('[AssignQuestionsModal] loadBanksAndQuestions error:', err?.message);
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingBankQuestions(false);
+        }
+      }
+    };
+
+    loadBanksAndQuestions();
+    return () => {
+      isCancelled = true;
+    };
   }, [isOpen, questionBanks]);
 
   // Xử lý khi người dùng chọn lọc theo một ngân hàng câu hỏi cụ thể
@@ -92,23 +153,7 @@ export default function AssignQuestionsModal({
       try {
         const res = await assessmentService.getQuestionBankDetail(bankId);
         const detail = res?.data || res;
-        const rawQuestions = detail?.questions || [];
-        const mapped = rawQuestions.map((q) => ({
-          id: q.id,
-          bankId: q.bankId || bankId,
-          module: 'Module 1',
-          type: q.questionType === 'MULTIPLE_CHOICE' ? 'multiple' : (q.questionType === 'TRUE_FALSE' ? 'boolean' : 'single'),
-          difficulty: 'medium',
-          defaultPoints: q.defaultPoints ?? 1.0,
-          questionText: q.questionText,
-          content: q.questionText,
-          explanation: q.explanation || '',
-          options: (q.answers || []).map((a) => ({
-            id: a.id,
-            text: a.answerText,
-            isCorrect: Boolean(a.isCorrect)
-          }))
-        }));
+        const mapped = mapBankQuestions(detail?.questions, bankId);
         setBankQuestionsMap((prev) => ({ ...prev, [bankId]: mapped }));
       } catch (err) {
         console.warn('[AssignQuestionsModal] getQuestionBankDetail error:', err.message);
@@ -516,7 +561,7 @@ export default function AssignQuestionsModal({
             {isLoadingBankQuestions && (
               <div className="p-3 text-center text-xs text-blue-700 bg-blue-50/70 rounded-xl border border-blue-100 flex items-center justify-center gap-2">
                 <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
-                <span>Đang tải danh sách câu hỏi từ ngân hàng đã chọn...</span>
+                <span>Đang tải danh sách câu hỏi từ ngân hàng đề thi...</span>
               </div>
             )}
 
