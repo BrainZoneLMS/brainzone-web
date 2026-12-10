@@ -90,7 +90,7 @@ const normalizeModuleQuiz = (rawQuiz, fallbackTitle = 'Module') => {
     passScore: Number(rawQuiz.passingScorePercent ?? rawQuiz.passScore ?? 80),
     maxRetakes: Number(rawQuiz.maxRetakes ?? 3),
     shuffleQuestions: rawQuiz.shuffleQuestions !== undefined ? Boolean(rawQuiz.shuffleQuestions) : true,
-    status: rawQuiz.status || 'PUBLISHED',
+    status: rawQuiz.status || 'DRAFT',
     questionCount: Number(qCount),
     assignedQuestionIds
   };
@@ -2426,6 +2426,31 @@ export default function InstructorStudioPage() {
 
     setIsSubmittingReview(true);
     try {
+      // Xuất bản các bài Quiz đang ở trạng thái DRAFT trước khi nộp duyệt khóa học (BR-QUIZ-05 & UC-INS-06)
+      const modulesList = courseData?.modules || [];
+      for (const mod of modulesList) {
+        const qId = mod?.quiz?.id || mod?.quiz?.quizId;
+        if (qId && isValidBackendId(qId) && String(mod?.quiz?.status || '').toUpperCase() !== 'PUBLISHED') {
+          await assessmentService.publishQuiz(qId).catch((pubErr) => {
+            console.warn('[handleSubmitForReview] publishQuiz notice:', pubErr?.message);
+          });
+        } else if (!qId) {
+          const chId = mod?.chapterId || mod?.id;
+          if (chId && isValidBackendId(chId)) {
+            const qRes = await courseService.getChapterQuizzes(chId).catch(() => null);
+            const qList = Array.isArray(qRes) ? qRes : (qRes?.quizzes || qRes?.data || []);
+            for (const qItem of qList) {
+              const itemId = qItem?.id || qItem?.quizId || qItem?.quiz_id || qItem?.quizz_id;
+              if (itemId && isValidBackendId(itemId) && String(qItem?.status || '').toUpperCase() !== 'PUBLISHED') {
+                await assessmentService.publishQuiz(itemId).catch((pubErr) => {
+                  console.warn('[handleSubmitForReview] publishQuiz notice:', pubErr?.message);
+                });
+              }
+            }
+          }
+        }
+      }
+
       let res;
       if (currentVersionMode === 'draft' && currentCourseStatus === 'published') {
         // Đảm bảo Shadow Draft đã có và được cập nhật đầy đủ cấu trúc "chapters" & "lessons" đạt chuẩn BR-COURSE-01
@@ -3577,6 +3602,8 @@ export default function InstructorStudioPage() {
         onClose={() => setIsAssignQuestionsModalOpen(false)}
         courseId={currentSelectedCourseId}
         courseData={courseData}
+        courseStatus={currentCourseStatus}
+        versionMode={currentVersionMode}
         assignQuizModuleIndex={assignQuizModuleIndex}
         questionBank={questionBank}
         questionBanks={questionBanks}
