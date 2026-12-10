@@ -272,6 +272,15 @@ export default function InstructorCurriculumTab({
                                         <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-300">
                                           {mod.quiz.questionCount} câu hỏi
                                         </span>
+                                        <span
+                                          className={`px-2 py-0.2 rounded-full text-[10px] font-bold border ${
+                                            String(mod.quiz.status || 'DRAFT').toUpperCase() === 'PUBLISHED'
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                              : 'bg-amber-100 text-amber-800 border-amber-300'
+                                          }`}
+                                        >
+                                          {String(mod.quiz.status || 'DRAFT').toUpperCase() === 'PUBLISHED' ? 'Đã xuất bản' : 'Bản nháp'}
+                                        </span>
                                       </div>
                                       <div className="text-sm font-bold text-[#101828] mt-0.5">{mod.quiz.title}</div>
                                       <div className="text-xs text-[#475467] mt-0.5">
