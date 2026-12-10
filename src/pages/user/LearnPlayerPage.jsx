@@ -869,7 +869,7 @@ export default function LearnPlayerPage() {
               if (existingQuizzes.length === 0 && m?.quiz && (m.quiz.id || m.quiz.quizId)) {
                 existingQuizzes.push(m.quiz);
               }
-              if (chId && UUID_REGEX.test(chId)) {
+              if (!Array.isArray(m?.quizzes) && chId && UUID_REGEX.test(chId)) {
                 try {
                   const qRes = await courseService.getChapterQuizzes(chId);
                   const qList = Array.isArray(qRes) ? qRes : qRes?.quizzes || qRes?.data || [];

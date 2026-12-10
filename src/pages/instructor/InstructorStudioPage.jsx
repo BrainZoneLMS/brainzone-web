@@ -121,7 +121,10 @@ export default function InstructorStudioPage() {
     }
     if (!hasFetchedRef.current) {
       hasFetchedRef.current = true;
-      fetchMe();
+      // AuthContext đã tự gọi fetchMe() khi khởi tạo phiên; chỉ gọi bổ sung nếu chưa có userId
+      if (!user?.userId) {
+        fetchMe();
+      }
     }
   }, [fetchMe, navigate]);
 
@@ -586,6 +589,7 @@ export default function InstructorStudioPage() {
                 chapterId: realChapId,
                 title: m.title || `Module ${mIdx + 1}`,
                 isNewInDraft: Boolean(m.isNewInDraft),
+                quizzes: Array.isArray(m.quizzes) ? m.quizzes : undefined,
                 quiz: normalizedQuiz,
                 lessons: (m.lessons || []).map((l, lIdx) => {
                   const realLesId = l.lessonId || l.id || `les-${mIdx + 1}-${lIdx + 1}`;
@@ -793,25 +797,28 @@ export default function InstructorStudioPage() {
       }
 
       let chapterQuizSummary = null;
-      try {
-        const qRes = await courseService.getChapterQuizzes(chapterId);
-        const qList = Array.isArray(qRes) ? qRes : (qRes?.quizzes || qRes?.data || []);
-        if (Array.isArray(qList) && qList.length > 0) {
-          const matched = existingQuizId
-            ? qList.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === existingQuizId)
-            : null;
-          chapterQuizSummary = matched || qList[0];
-          const foundId =
-            chapterQuizSummary?.id ||
-            chapterQuizSummary?.quizId ||
-            chapterQuizSummary?.quiz_id ||
-            chapterQuizSummary?.quizz_id;
-          if (foundId && UUID_REGEX.test(String(foundId))) {
-            existingQuizId = foundId;
+      // Chỉ gọi API phụ getChapterQuizzes khi dữ liệu module chưa được backend nhúng sẵn mảng quizzes
+      if (!Array.isArray(mod?.quizzes)) {
+        try {
+          const qRes = await courseService.getChapterQuizzes(chapterId);
+          const qList = Array.isArray(qRes) ? qRes : (qRes?.quizzes || qRes?.data || []);
+          if (Array.isArray(qList) && qList.length > 0) {
+            const matched = existingQuizId
+              ? qList.find((q) => (q.id || q.quizId || q.quiz_id || q.quizz_id) === existingQuizId)
+              : null;
+            chapterQuizSummary = matched || qList[0];
+            const foundId =
+              chapterQuizSummary?.id ||
+              chapterQuizSummary?.quizId ||
+              chapterQuizSummary?.quiz_id ||
+              chapterQuizSummary?.quizz_id;
+            if (foundId && UUID_REGEX.test(String(foundId))) {
+              existingQuizId = foundId;
+            }
           }
+        } catch (err) {
+          console.warn('[InstructorStudio] getChapterQuizzes notice:', err?.message);
         }
-      } catch (err) {
-        console.warn('[InstructorStudio] getChapterQuizzes notice:', err?.message);
       }
 
       if (!existingQuizId) {
