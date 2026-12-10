@@ -3,6 +3,7 @@ import React from 'react';
 export default function InstructorCurriculumTab({
   courseData,
   setCourseData,
+  isCourseLocked = false,
   expandedModules,
   loadingQuizModules = {},
   setIsAssignQuestionsModalOpen,
@@ -51,8 +52,9 @@ export default function InstructorCurriculumTab({
                     </button>
                     <button
                       type="button"
+                      disabled={isCourseLocked}
                       onClick={handleOpenAddModule}
-                      className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       <span className="material-symbols-outlined text-base">add</span>
                       <span>Thêm Module</span>
@@ -73,8 +75,9 @@ export default function InstructorCurriculumTab({
                       </p>
                       <button
                         type="button"
+                        disabled={isCourseLocked}
                         onClick={handleOpenAddModule}
-                        className="px-4 py-2 rounded-xl bg-[#D92D20] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#D92D20] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <span className="material-symbols-outlined text-base">add</span>
                         <span>Thêm Module Mới</span>
@@ -118,7 +121,7 @@ export default function InstructorCurriculumTab({
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              disabled={modIdx === 0}
+                              disabled={isCourseLocked || modIdx === 0}
                               onClick={() => handleMoveModule(modIdx, -1)}
                               className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                               title="Di chuyển lên trên"
@@ -127,7 +130,7 @@ export default function InstructorCurriculumTab({
                             </button>
                             <button
                               type="button"
-                              disabled={modIdx === courseData.modules.length - 1}
+                              disabled={isCourseLocked || modIdx === courseData.modules.length - 1}
                               onClick={() => handleMoveModule(modIdx, 1)}
                               className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                               title="Di chuyển xuống dưới"
@@ -136,24 +139,27 @@ export default function InstructorCurriculumTab({
                             </button>
                             <button
                               type="button"
+                              disabled={isCourseLocked}
                               onClick={() => handleOpenEditModule(modIdx)}
-                              className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] cursor-pointer shadow-2xs"
+                              className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                               title="Chỉnh sửa tên Module"
                             >
                               <span className="material-symbols-outlined text-base">edit</span>
                             </button>
                             <button
                               type="button"
+                              disabled={isCourseLocked}
                               onClick={() => handleOpenAddLesson(modIdx)}
-                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-bold text-[#344054] flex items-center gap-1 cursor-pointer shadow-2xs"
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-bold text-[#344054] flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                             >
                               <span className="material-symbols-outlined text-sm text-[#D92D20]">add</span>
                               <span>Bài học</span>
                             </button>
                             <button
                               type="button"
+                              disabled={isCourseLocked}
                               onClick={() => handleDeleteModule(modIdx)}
-                              className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                              className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                               title="Xóa Module"
                             >
                               <span className="material-symbols-outlined text-base">delete</span>
@@ -213,12 +219,13 @@ export default function InstructorCurriculumTab({
 
                                     {/* Lesson Actions */}
                                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                                      <label className="flex items-center gap-1.5 text-xs text-[#475467] cursor-pointer mr-2">
+                                      <label className={`flex items-center gap-1.5 text-xs text-[#475467] mr-2 ${isCourseLocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
                                         <input
                                           type="checkbox"
-                                          checked={les.freePreview}
+                                          disabled={isCourseLocked}
+                                          checked={Boolean(les.freePreview)}
                                           onChange={(e) => handleToggleLessonFreePreview(modIdx, lesIdx, e.target.checked)}
-                                          className="rounded text-[#D92D20] focus:ring-[#D92D20]"
+                                          className="rounded text-[#D92D20] focus:ring-[#D92D20] disabled:cursor-not-allowed"
                                         />
                                         <span>Xem thử</span>
                                       </label>
@@ -233,16 +240,18 @@ export default function InstructorCurriculumTab({
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={isCourseLocked}
                                         onClick={() => handleOpenEditLesson(modIdx, lesIdx)}
-                                        className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] cursor-pointer shadow-2xs"
+                                        className="p-1.5 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#667085] hover:text-[#101828] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                                         title="Sửa bài học"
                                       >
                                         <span className="material-symbols-outlined text-base">edit</span>
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={isCourseLocked}
                                         onClick={() => handleDeleteLesson(modIdx, lesIdx)}
-                                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                                         title="Xóa bài học"
                                       >
                                         <span className="material-symbols-outlined text-base">delete</span>
@@ -291,11 +300,12 @@ export default function InstructorCurriculumTab({
                                   <div className="flex items-center gap-2 shrink-0">
                                     <button
                                       type="button"
+                                      disabled={isCourseLocked}
                                       onClick={() => {
                                         setAssignQuizModuleIndex(modIdx);
                                         setIsAssignQuestionsModalOpen(true);
                                       }}
-                                      className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 hover:bg-blue-50 text-xs font-bold text-blue-800 cursor-pointer shadow-2xs"
+                                      className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 hover:bg-blue-50 text-xs font-bold text-blue-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                                     >
                                       Gán câu hỏi
                                     </button>
@@ -311,7 +321,9 @@ export default function InstructorCurriculumTab({
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={isCourseLocked}
                                       onClick={() => {
+                                        if (isCourseLocked) return;
                                         const chId = mod.chapterId || mod.id;
                                         try {
                                           if (chId) localStorage.removeItem(`quiz_chapter_${chId}`);
@@ -325,7 +337,7 @@ export default function InstructorCurriculumTab({
                                         });
                                         addToast('Đã gỡ bài kiểm tra', `Đã gỡ quiz khỏi ${mod.title}`, 'info');
                                       }}
-                                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs"
+                                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                                       title="Gỡ quiz"
                                     >
                                       <span className="material-symbols-outlined text-base">close</span>
@@ -335,7 +347,9 @@ export default function InstructorCurriculumTab({
                               ) : (
                                 <button
                                   type="button"
+                                  disabled={isCourseLocked}
                                   onClick={() => {
+                                    if (isCourseLocked) return;
                                     setCourseData((prev) => {
                                       const next = [...prev.modules];
                                       next[modIdx] = {
@@ -353,7 +367,7 @@ export default function InstructorCurriculumTab({
                                     });
                                     addToast('Gắn bài kiểm tra', `Đã tạo quiz đánh giá cho ${mod.title}`, 'success');
                                   }}
-                                  className="w-full py-3 rounded-xl border border-dashed border-[#EAECF0] hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/30 text-xs font-bold text-[#475467] hover:text-blue-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                  className="w-full py-3 rounded-xl border border-dashed border-[#EAECF0] hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/30 text-xs font-bold text-[#475467] hover:text-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-base text-blue-600">add_task</span>
                                   <span>+ Gắn bài kiểm tra đánh giá cho module này</span>

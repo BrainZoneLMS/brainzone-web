@@ -57,6 +57,12 @@ export const DEFAULT_BACKEND_CATEGORIES = [
 export const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
+ * Chuẩn hóa cờ học thử miễn phí từ nhiều định dạng DTO của backend (Live Course / Shadow Draft)
+ */
+const resolveLessonFreePreview = (lesson) =>
+  Boolean(lesson?.isFreePreview ?? lesson?.freePreview ?? lesson?.isPreview);
+
+/**
  * Kiểm tra ID hợp lệ từ backend CSDL (hỗ trợ cả UUID lẫn định danh chuỗi như c-01, CRS-1001)
  * và chỉ loại trừ các ID tạm cục bộ chưa lưu vào CSDL (ví dụ mod-12345, les-1-1).
  */
@@ -200,6 +206,17 @@ export default function InstructorStudioPage() {
   }, [instructorCourses, currentSelectedCourseId, fallbackCourse]);
 
   const currentCourseStatus = (currentCourse?.status || 'draft').toLowerCase(); // 'draft' | 'pending_review' | 'published' | 'rejected'
+  const isCoursePendingReview = currentCourseStatus === 'pending_review' || currentCourseStatus === 'review';
+
+  const guardPendingReviewLock = useCallback(() => {
+    if (!isCoursePendingReview) return false;
+    addToast(
+      'Khóa học đang chờ duyệt',
+      'Toàn bộ thao tác chỉnh sửa đề cương và bài giảng tạm thời bị đóng băng để Quản trị viên kiểm duyệt.',
+      'warning'
+    );
+    return true;
+  }, [isCoursePendingReview, addToast]);
 
   // Curriculum Data State
   const [courseData, setCourseData] = useState({ title: '', modules: [] });
@@ -598,6 +615,7 @@ export default function InstructorStudioPage() {
                     lessonId: realLesId,
                     title: l.title,
                     type: l.lessonType?.toLowerCase() === 'reading' ? 'reading' : 'video',
+                    freePreview: resolveLessonFreePreview(l),
                     videoSource: l.videoSource || 'minio',
                     videoUrl: l.videoUrl || '',
                     duration: l.videoDurationSeconds
@@ -901,16 +919,18 @@ export default function InstructorStudioPage() {
 
   // Module Add / Edit
   const handleOpenAddModule = useCallback(() => {
+    if (guardPendingReviewLock()) return;
     setEditingModuleIndex(null);
     setModuleTitleInput('');
     setIsAddModuleModalOpen(true);
-  }, []);
+  }, [guardPendingReviewLock]);
 
   const handleOpenEditModule = useCallback((index) => {
+    if (guardPendingReviewLock()) return;
     setEditingModuleIndex(index);
     setModuleTitleInput(courseData.modules[index]?.title || '');
     setIsAddModuleModalOpen(true);
-  }, [courseData.modules]);
+  }, [courseData.modules, guardPendingReviewLock]);
 
   // Helper chuẩn hóa cấu trúc payload tương thích 100% với backend CourseDraftServiceImpl (BR-COURSE-01 & BR-COURSE-04)
   const formatShadowDraftPayload = useCallback((modules, extraCourseData = {}) => {
@@ -924,7 +944,7 @@ export default function InstructorStudioPage() {
         title: l.title || `Bài ${lIdx + 1}`,
         lessonType: (l.type || l.lessonType || 'VIDEO').toUpperCase() === 'READING' ? 'READING' : 'VIDEO',
         sortOrder: lIdx + 1,
-        isFreePreview: Boolean(l.isFreePreview || l.isPreview || l.freePreview),
+        isFreePreview: resolveLessonFreePreview(l),
         videoSourceType: (l.videoSource || 'minio').toUpperCase() === 'YOUTUBE' ? 'YOUTUBE' : 'MINIO',
         videoUrl: l.videoUrl || '',
         videoDurationSeconds: l.videoDurationSeconds || l.durationSeconds || 900,
@@ -982,6 +1002,7 @@ export default function InstructorStudioPage() {
 
   const handleSaveModule = useCallback(async (e) => {
     e.preventDefault();
+    if (guardPendingReviewLock()) return;
     if (!moduleTitleInput.trim()) return;
 
     if (!currentSelectedCourseId || !isValidBackendId(currentSelectedCourseId)) {
@@ -1087,9 +1108,10 @@ export default function InstructorStudioPage() {
       `Đã lưu chương mục vào database: ${moduleTitleInput.trim()}`,
       'success'
     );
-  }, [moduleTitleInput, editingModuleIndex, currentSelectedCourseId, courseData, currentCourseStatus, syncPublishedShadowDraft, addToast]);
+  }, [moduleTitleInput, editingModuleIndex, currentSelectedCourseId, courseData, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleMoveModule = useCallback(async (index, direction) => {
+    if (guardPendingReviewLock()) return;
     let reorderedList = null;
     setCourseData((prev) => {
       const newModules = [...prev.modules];
@@ -1114,9 +1136,10 @@ export default function InstructorStudioPage() {
       }
     }
     addToast('Sắp xếp đề cương', 'Đã thay đổi thứ tự module thành công.', 'info');
-  }, [currentSelectedCourseId, addToast]);
+  }, [currentSelectedCourseId, guardPendingReviewLock, addToast]);
 
   const handleDeleteModule = useCallback((index) => {
+    if (guardPendingReviewLock()) return;
     const mod = courseData.modules[index];
     const chapterId = mod?.chapterId || mod?.id;
     setConfirmModal({
@@ -1154,10 +1177,11 @@ export default function InstructorStudioPage() {
         addToast('Đã xóa Module', `Đã xóa module ${mod.title} khỏi cơ sở dữ liệu.`, 'info');
       }
     });
-  }, [courseData.modules, currentCourseStatus, syncPublishedShadowDraft, addToast]);
+  }, [courseData.modules, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   // Lesson Add / Edit
   const handleOpenAddLesson = useCallback((modIdx) => {
+    if (guardPendingReviewLock()) return;
     setTargetModuleIndex(modIdx);
     setEditingLessonIndex(null);
     setLessonForm({
@@ -1168,9 +1192,10 @@ export default function InstructorStudioPage() {
       videoUrl: ''
     });
     setIsAddLessonModalOpen(true);
-  }, []);
+  }, [guardPendingReviewLock]);
 
   const handleOpenEditLesson = useCallback((modIdx, lesIdx) => {
+    if (guardPendingReviewLock()) return;
     setTargetModuleIndex(modIdx);
     setEditingLessonIndex(lesIdx);
     const les = courseData.modules[modIdx].lessons[lesIdx];
@@ -1182,10 +1207,11 @@ export default function InstructorStudioPage() {
       videoUrl: les.videoUrl || ''
     });
     setIsAddLessonModalOpen(true);
-  }, [courseData.modules]);
+  }, [courseData.modules, guardPendingReviewLock]);
 
   const handleSaveLesson = useCallback(async (e) => {
     e.preventDefault();
+    if (guardPendingReviewLock()) return;
     if (!lessonForm.title.trim()) return;
 
     const currentMod = courseData.modules[targetModuleIndex];
@@ -1353,9 +1379,10 @@ export default function InstructorStudioPage() {
       `Đã lưu bài học vào database: ${lessonForm.title.trim()}`,
       'success'
     );
-  }, [lessonForm, targetModuleIndex, editingLessonIndex, courseData.modules, currentCourseStatus, syncPublishedShadowDraft, addToast]);
+  }, [lessonForm, targetModuleIndex, editingLessonIndex, courseData.modules, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleDeleteLesson = useCallback((modIdx, lesIdx) => {
+    if (guardPendingReviewLock()) return;
     const les = courseData.modules[modIdx].lessons[lesIdx];
     const lessonId = les?.lessonId || les?.id;
     setConfirmModal({
@@ -1403,22 +1430,66 @@ export default function InstructorStudioPage() {
         addToast('Đã xóa Bài học', `Đã xóa: ${les.title} khỏi database.`, 'info');
       }
     });
-  }, [courseData.modules, currentCourseStatus, syncPublishedShadowDraft, addToast]);
+  }, [courseData.modules, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
-  const handleToggleLessonFreePreview = useCallback((modIdx, lesIdx, isChecked) => {
-    setCourseData((prev) => {
-      const newModules = [...prev.modules];
-      const lessons = [...newModules[modIdx].lessons];
-      lessons[lesIdx] = { ...lessons[lesIdx], freePreview: isChecked, isNewInDraft: true };
-      newModules[modIdx] = { ...newModules[modIdx], lessons, hasDraftEdits: true };
-      return { ...prev, modules: newModules };
-    });
+  const handleToggleLessonFreePreview = useCallback(async (modIdx, lesIdx, isChecked) => {
+    if (guardPendingReviewLock()) return;
+
+    const currentMod = courseData.modules?.[modIdx];
+    const currentLesson = currentMod?.lessons?.[lesIdx];
+    if (!currentLesson) return;
+
+    const updatedModules = [...courseData.modules];
+    const updatedLessons = [...currentMod.lessons];
+    updatedLessons[lesIdx] = {
+      ...currentLesson,
+      freePreview: Boolean(isChecked),
+      ...(currentCourseStatus === 'published' ? { isNewInDraft: true } : {})
+    };
+    updatedModules[modIdx] = {
+      ...currentMod,
+      lessons: updatedLessons,
+      hasDraftEdits: true
+    };
+
+    if (currentCourseStatus === 'published') {
+      setCourseData((prev) => ({ ...prev, modules: updatedModules }));
+      setCurrentVersionMode('draft');
+      await syncPublishedShadowDraft(updatedModules);
+      addToast(
+        'Học thử miễn phí (Shadow Draft)',
+        isChecked
+          ? 'Đã bật chế độ xem thử trước vào bản nháp song song.'
+          : 'Đã tắt chế độ xem thử trước trong bản nháp song song.',
+        'info'
+      );
+      return;
+    }
+
+    const lessonId = currentLesson.lessonId || currentLesson.id;
+    if (lessonId && isValidBackendId(lessonId)) {
+      try {
+        await courseService.updateLesson(lessonId, {
+          isFreePreview: Boolean(isChecked)
+        });
+      } catch (err) {
+        console.error('[handleToggleLessonFreePreview] Update lesson error:', err);
+        addToast(
+          'Lỗi cập nhật Học thử',
+          err?.response?.data?.message || err?.message || 'Không thể lưu trạng thái học thử vào cơ sở dữ liệu.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    setCourseData((prev) => ({ ...prev, modules: updatedModules }));
     addToast(
       'Học thử miễn phí',
       isChecked ? 'Đã bật chế độ xem thử trước cho học viên chưa ghi danh.' : 'Đã khóa bài học vào chương trình trả phí.',
       'info'
     );
-  }, [addToast]);
+  }, [courseData.modules, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   // Media Management
   const handleQuickManageMedia = useCallback((lessonId) => {
@@ -1428,6 +1499,7 @@ export default function InstructorStudioPage() {
   }, [addToast]);
 
   const handleSimulateVideoUpload = useCallback(async (file) => {
+    if (guardPendingReviewLock()) return;
     if (!file) {
       addToast('Chưa chọn file', 'Vui lòng chọn tệp video (.mp4, .webm, .mov) để tải lên.', 'warning');
       return;
@@ -1519,10 +1591,11 @@ export default function InstructorStudioPage() {
     } finally {
       setIsUploadingVideo(false);
     }
-  }, [activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, addToast]);
+  }, [activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleSaveYoutubeUrl = useCallback(async (e) => {
     e.preventDefault();
+    if (guardPendingReviewLock()) return;
     if (!youtubeInputUrl.trim()) return;
 
     if (currentCourseStatus === 'published') {
@@ -1570,9 +1643,10 @@ export default function InstructorStudioPage() {
       return { ...prev, modules: newModules };
     });
     addToast('Lưu liên kết YouTube', 'Đã lưu URL video YouTube bài giảng vào database thành công.', 'success');
-  }, [youtubeInputUrl, activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, addToast]);
+  }, [youtubeInputUrl, activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleSaveReadingContent = useCallback(async () => {
+    if (guardPendingReviewLock()) return;
     if (currentCourseStatus === 'published') {
       const updatedModules = (courseData.modules || []).map((m) => ({
         ...m,
@@ -1616,9 +1690,10 @@ export default function InstructorStudioPage() {
       return { ...prev, modules: newModules };
     });
     addToast('Đã lưu nội dung bài đọc', 'Nội dung bài viết giáo trình đã được lưu vào database.', 'success');
-  }, [readingContentDraft, activeMediaLessonId, addToast]);
+  }, [readingContentDraft, activeMediaLessonId, currentCourseStatus, courseData.modules, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleAddAttachment = useCallback(async (fileOrData) => {
+    if (guardPendingReviewLock()) return;
     let file = null;
     let fileName = '';
     let fileSizeBytes = 5242880;
@@ -1794,9 +1869,10 @@ export default function InstructorStudioPage() {
     } else {
       addToast('Tải tài liệu thành công', `Đã tải lên và lưu tài liệu "${newAtt.name}" vào bài giảng thành công!`, 'success');
     }
-  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, addToast]);
+  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   const handleDeleteAttachment = useCallback(async (attId, attName = '') => {
+    if (guardPendingReviewLock()) return;
     if (!attId) return;
 
     const targetLesson = activeLesson || courseData.modules[0]?.lessons[0];
@@ -1840,7 +1916,7 @@ export default function InstructorStudioPage() {
     } else {
       addToast('Xóa tài liệu', `Đã xóa tài liệu "${attName || 'đính kèm'}" khỏi cơ sở dữ liệu thành công.`, 'info');
     }
-  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, addToast]);
+  }, [activeLesson, activeMediaLessonId, currentCourseStatus, currentVersionMode, courseData, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
 
   // Question Bank
   const filteredQuestionBank = useMemo(() => {
@@ -2334,6 +2410,7 @@ export default function InstructorStudioPage() {
                       lessonId: l.lessonId || l.id,
                       title: l.title || `Bài ${lIdx + 1}`,
                       type: (l.type || l.lessonType || 'video').toLowerCase() === 'reading' ? 'reading' : 'video',
+                      freePreview: resolveLessonFreePreview(l),
                       videoSource: (l.videoSourceType || l.videoSource || 'minio').toLowerCase(),
                       videoUrl: l.videoUrl || '',
                       duration: l.videoDurationSeconds
@@ -3427,6 +3504,7 @@ export default function InstructorStudioPage() {
               <InstructorCurriculumTab
                 courseData={courseData}
                 setCourseData={setCourseData}
+                isCourseLocked={isCoursePendingReview}
                 expandedModules={expandedModules}
                 loadingQuizModules={loadingQuizModules}
                 setIsAssignQuestionsModalOpen={setIsAssignQuestionsModalOpen}
