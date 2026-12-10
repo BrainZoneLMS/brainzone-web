@@ -9,6 +9,8 @@ export default function AssignQuestionsModal({
   setIsAssignQuestionsModalOpen = onClose,
   courseId,
   courseData,
+  courseStatus = 'draft',
+  versionMode = 'draft',
   assignQuizModuleIndex,
   questionBank = [],
   questionBanks = [],
@@ -179,6 +181,7 @@ export default function AssignQuestionsModal({
     }
 
     let savedQuizId = null;
+    let savedQuizStatus = existingQuiz?.status || 'DRAFT';
     try {
       const targetCourseId = courseId || currentModule?.courseId;
       const targetChapterId = currentModule?.chapterId || currentModule?.id;
@@ -223,12 +226,21 @@ export default function AssignQuestionsModal({
 
         const resData = saveRes?.data || saveRes;
         savedQuizId = resData?.id || resData?.quizId || existingQuizId;
+        const shouldAutoPublish =
+          String(courseStatus || '').toLowerCase() === 'published' &&
+          String(versionMode || '').toLowerCase() !== 'draft';
+        savedQuizStatus = resData?.status || existingQuiz?.status || 'DRAFT';
 
         if (savedQuizId) {
-          // Xuất bản đề thi sang trạng thái PUBLISHED để học viên có thể vào thi (UC-INS-06)
-          await assessmentService.publishQuiz(savedQuizId).catch((err) => {
-            console.warn('[AssignQuestionsModal] publishQuiz notice:', err?.message);
-          });
+          if (shouldAutoPublish && savedQuizStatus !== 'PUBLISHED') {
+            const pubRes = await assessmentService.publishQuiz(savedQuizId).catch((err) => {
+              console.warn('[AssignQuestionsModal] publishQuiz notice:', err?.message);
+              return null;
+            });
+            if (pubRes) {
+              savedQuizStatus = pubRes?.data?.status || pubRes?.status || 'PUBLISHED';
+            }
+          }
 
           // Lưu mapping tham chiếu để Frontend đồng bộ với CSDL
           try {
@@ -239,6 +251,7 @@ export default function AssignQuestionsModal({
               JSON.stringify({
                 id: savedQuizId,
                 title: quizTitle.trim(),
+                status: savedQuizStatus,
                 courseId: targetCourseId,
                 chapterId: targetChapterId,
                 durationMinutes: Number(durationMinutes),
@@ -273,6 +286,7 @@ export default function AssignQuestionsModal({
             passScore: Number(passingScorePercent),
             maxRetakes: Number(maxRetakes),
             shuffleQuestions: Boolean(shuffleQuestions),
+            status: savedQuizId ? savedQuizStatus : 'DRAFT',
             questionCount: selectedQuestionIdsForQuiz.length,
             assignedQuestionIds: [...selectedQuestionIdsForQuiz]
           }
