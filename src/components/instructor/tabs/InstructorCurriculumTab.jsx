@@ -216,7 +216,7 @@ export default function InstructorCurriculumTab({
                                       <label className="flex items-center gap-1.5 text-xs text-[#475467] cursor-pointer mr-2">
                                         <input
                                           type="checkbox"
-                                          checked={les.freePreview}
+                                          checked={Boolean(les.freePreview)}
                                           onChange={(e) => handleToggleLessonFreePreview(modIdx, lesIdx, e.target.checked)}
                                           className="rounded text-[#D92D20] focus:ring-[#D92D20]"
                                         />
