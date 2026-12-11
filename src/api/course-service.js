@@ -680,20 +680,18 @@ const courseService = {
   },
 
   /**
-   * Lấy chi tiết bài học (tương thích ngược)
+   * Lấy chi tiết bài học (chỉ Giảng viên / Admin có endpoint /api/v1/instructor/lessons/{id})
    */
   getLessonById: (lessonId) => {
-    return courseClient.get(`/api/v1/lessons/${lessonId}`).catch((err) => {
-      const { roles } = resolveSessionIdentity();
-      if (roles.some((r) => r === 'ROLE_INSTRUCTOR' || r === 'ROLE_ADMIN')) {
-        return courseClient.get(`/api/v1/instructor/lessons/${lessonId}`);
-      }
-      throw err;
-    });
+    const { roles } = resolveSessionIdentity();
+    if (roles.some((r) => r === 'ROLE_INSTRUCTOR' || r === 'ROLE_ADMIN')) {
+      return courseClient.get(`/api/v1/instructor/lessons/${lessonId}`);
+    }
+    return Promise.reject(new Error('Endpoint chi tiết bài học chỉ hỗ trợ vai trò Giảng viên / Quản trị viên.'));
   },
 
   /**
-   * Lấy thông tin video phát bài học VOD từ CSDL/MinIO/YouTube
+   * Lấy thông tin video phát bài học VOD từ CSDL/MinIO/YouTube (preview hoặc instructor/admin)
    * @param {string} lessonId
    * @param {string} [courseId]
    */
@@ -701,22 +699,31 @@ const courseService = {
     if (!lessonId) return null;
     const { roles } = resolveSessionIdentity();
     const isInstructorOrAdmin = roles.some((r) => r === 'ROLE_INSTRUCTOR' || r === 'ROLE_ADMIN');
-    const urlsToTry = [
-      courseId ? `/api/v1/courses/${courseId}/lessons/${lessonId}/video` : null,
-      isInstructorOrAdmin ? `/api/v1/instructor/lessons/${lessonId}` : null
-    ].filter(Boolean);
 
-    for (const url of urlsToTry) {
+    if (isInstructorOrAdmin) {
       try {
-        const res = await courseClient.get(url);
+        const res = await courseClient.get(`/api/v1/instructor/lessons/${lessonId}`);
         const data = res?.data || res;
         if (data?.videoUrl || data?.streamingUrl || data?.playbackUrl || data?.url) {
           return data;
         }
       } catch {
-        // Thử phương án tiếp theo
+        // Fallback sang preview nếu lesson có bật học thử
       }
     }
+
+    if (courseId) {
+      try {
+        const res = await courseService.getPreviewLesson(courseId, lessonId);
+        const data = res?.data || res;
+        if (data?.videoUrl || data?.streamingUrl || data?.playbackUrl || data?.url) {
+          return data;
+        }
+      } catch {
+        // Bỏ qua nếu bài không bật isFreePreview
+      }
+    }
+
     throw new Error(`Không tìm thấy video cho bài học ${lessonId}`);
   },
 

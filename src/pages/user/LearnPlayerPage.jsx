@@ -40,6 +40,9 @@ export default function LearnPlayerPage() {
   const [courseDetail, setCourseDetail] = useState(null);
   const [curriculumModules, setCurriculumModules] = useState([]);
   const [curriculumLoading, setCurriculumLoading] = useState(false);
+  const [isCurriculumReady, setIsCurriculumReady] = useState(!courseId || !UUID_REGEX.test(courseId));
+  const [isCourseEnrolled, setIsCourseEnrolled] = useState(null); // null = chưa kiểm tra | true | false
+  const [isPreviewOnlyPlayback, setIsPreviewOnlyPlayback] = useState(isPreviewMode);
   const [quizOverviewData, setQuizOverviewData] = useState(null);
   const [courseProgressPercent, setCourseProgressPercent] = useState(0);
   const [unlockedLessonIds, setUnlockedLessonIds] = useState(new Set());
@@ -365,7 +368,9 @@ export default function LearnPlayerPage() {
   }, [isOnline, isAuthenticated, courseId, flushOfflineProgress]);
 
   const markLessonCompletedOnServer = useCallback(async (lessonId) => {
-    if (!lessonId || !UUID_REGEX.test(lessonId) || isPreviewMode || !isAuthenticated) return null;
+    if (!lessonId || !UUID_REGEX.test(lessonId) || isPreviewMode || isPreviewOnlyPlayback || isCourseEnrolled !== true || !isAuthenticated) {
+      return null;
+    }
     if (completedLessonsSentRef.current.has(lessonId)) return null;
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -416,7 +421,7 @@ export default function LearnPlayerPage() {
       console.warn('[completeLesson] notice:', err?.message);
       return null;
     }
-  }, [isPreviewMode, isAuthenticated, enqueueOfflineProgress, lessonMode, duration]);
+  }, [isPreviewMode, isPreviewOnlyPlayback, isCourseEnrolled, isAuthenticated, enqueueOfflineProgress, lessonMode, duration]);
 
   // Chuyển sang bài học tiếp theo theo tiến độ thực tế
   const handleGoToNextLesson = useCallback(async () => {
@@ -428,6 +433,10 @@ export default function LearnPlayerPage() {
     if (currIdx !== -1 && currIdx + 1 < allLessons.length) {
       const nextLes = allLessons[currIdx + 1];
       const nextId = nextLes.id || nextLes.lessonId;
+      const nextIsFreePreview = Boolean(nextLes.isFreePreview || nextLes.freePreview || nextLes.isPreview);
+      if ((isPreviewMode || isCourseEnrolled !== true) && !nextIsFreePreview) {
+        return;
+      }
       const isReading = String(nextLes.lessonType || nextLes.type || '').toLowerCase() === 'reading';
       setCurrentLesson({
         id: nextId,
@@ -437,7 +446,7 @@ export default function LearnPlayerPage() {
         readingContent: nextLes.readingContent || nextLes.content || '',
         attachments: nextLes.attachments || [],
         videoUrl: nextLes.videoUrl || nextLes.video_url || nextLes.mediaUrl || nextLes.media_url || '',
-        isFreePreview: Boolean(nextLes.isFreePreview || nextLes.freePreview || nextLes.isPreview)
+        isFreePreview: nextIsFreePreview
       });
       setLessonMode(isReading ? 'reading' : 'video');
       setCurrentTime(0);
@@ -445,17 +454,16 @@ export default function LearnPlayerPage() {
       setAutoPlayVideo(!isReading);
       setIsPlaying(!isReading);
       if (nextId) {
-        setUnlockedLessonIds((prev) => new Set([...prev, nextId]));
         const params = new URLSearchParams(searchParams);
         if (params.get('lessonId') !== nextId) {
           params.set('lessonId', nextId);
           navigate(`?${params.toString()}`, { replace: true });
         }
       }
-    } else if (currIdx !== -1 && currIdx + 1 >= allLessons.length) {
+    } else if (currIdx !== -1 && currIdx + 1 >= allLessons.length && !isPreviewMode && !isPreviewOnlyPlayback && isCourseEnrolled === true) {
       setCourseCompleteModal(true);
     }
-  }, [allLessons, currentLesson?.id, markLessonCompletedOnServer, navigate, searchParams]);
+  }, [allLessons, currentLesson?.id, isPreviewMode, isPreviewOnlyPlayback, isCourseEnrolled, markLessonCompletedOnServer, navigate, searchParams]);
 
   // Auto next countdown effect & Complete Lesson (mục 5.1 POST /api/v1/lessons/{lessonId}/complete)
   useEffect(() => {
@@ -508,14 +516,22 @@ export default function LearnPlayerPage() {
       return null;
     };
 
-    // 1. Thử tạo playback session từ enrollment-service (chỉ gọi khi không ở chế độ xem thử và user có ROLE_STUDENT)
-    if (!isPreviewMode && isAuthenticated && isStudentRole) {
+    // 1. Thử tạo playback session từ enrollment-service (chỉ gọi khi không ở chế độ xem thử và đã ghi danh với ROLE_STUDENT)
+    const isInstructorOrAdmin = roles.includes(SYSTEM_ROLES.INSTRUCTOR) || roles.includes(SYSTEM_ROLES.ADMIN);
+    if (!isPreviewMode && isAuthenticated && isStudentRole && isCourseEnrolled !== false) {
       try {
         const sessionRes = await enrollmentService.createPlaybackSession(lessonId, { deviceId });
         const result = applySessionData(sessionRes);
-        if (result) return result;
+        if (result) {
+          setIsPreviewOnlyPlayback(false);
+          return result;
+        }
       } catch (err) {
         const status = err?.response?.status || err?.status;
+        const errCode = String(err?.response?.data?.errorCode || err?.response?.data?.code || '').toUpperCase();
+        const errText = String(err?.response?.data?.detail || err?.response?.data?.message || '').toLowerCase();
+        const isSequentialLocked = errCode === 'LESSON_LOCKED' || errText.includes('tuần tự') || errText.includes('sequential') || errText.includes('locked');
+
         if (status === 409) {
           setIsPlaying(false);
           setStreamConflictModal(true);
@@ -528,6 +544,7 @@ export default function LearnPlayerPage() {
         );
         if (
           status === 403 &&
+          !isSequentialLocked &&
           isConfirmedFreeCourse &&
           cid &&
           UUID_REGEX.test(cid) &&
@@ -536,25 +553,30 @@ export default function LearnPlayerPage() {
           hasAttemptedAutoEnrollRef.current[cid] = true;
           try {
             await enrollmentService.enrollCourse(cid);
+            setIsCourseEnrolled(true);
             const retryRes = await enrollmentService.createPlaybackSession(lessonId, { deviceId });
             const retryResult = applySessionData(retryRes);
-            if (retryResult) return retryResult;
+            if (retryResult) {
+              setIsPreviewOnlyPlayback(false);
+              return retryResult;
+            }
           } catch (retryErr) {
             console.warn('[LearnPlayer] auto-enroll + createPlaybackSession retry notice:', retryErr?.message);
           }
-        } else {
-          console.warn('[LearnPlayer] createPlaybackSession notice:', err?.message);
+        } else if (status === 403 && !isSequentialLocked) {
+          setIsCourseEnrolled(false);
         }
       }
     }
 
-    // 2. Thử lấy qua Free Preview / Public Preview chỉ khi bài học là preview hoặc đang ở preview mode
+    // 2. Fallback sang Free Preview (khách xem thử, chưa ghi danh, hoặc đã ghi danh khóa SEQUENTIAL nhưng bấm vào bài Học thử)
     if (cid && UUID_REGEX.test(cid) && (isPreviewMode || currentLesson?.isFreePreview)) {
       try {
         const prevRes = await courseService.getPreviewLesson(cid, lessonId);
         const pData = prevRes?.data || prevRes;
         const pUrl = pData?.videoUrl || pData?.streamingUrl;
         if (pUrl && typeof pUrl === 'string') {
+          setIsPreviewOnlyPlayback(true);
           if (pData?.durationSeconds) setDuration(pData.durationSeconds);
           return {
             videoUrl: pUrl,
@@ -567,55 +589,47 @@ export default function LearnPlayerPage() {
       }
     }
 
-    // 3. Thử lấy chi tiết bài học qua courseService.getLessonVideo
-    try {
-      const vidRes = await courseService.getLessonVideo(lessonId, cid);
-      const vData = vidRes?.data || vidRes;
-      const vUrl = vData?.videoUrl || vData?.streamingUrl;
-      if (vUrl && typeof vUrl === 'string') {
-        if (vData?.durationSeconds) setDuration(vData.durationSeconds);
-        return {
-          videoUrl: vUrl,
-          videoSourceType: vData?.videoSourceType || 'MINIO',
-          durationSeconds: vData?.durationSeconds
-        };
+    // 3. Fallback cho Giảng viên / Admin xem trước bài học nháp hoặc chưa publish
+    if (isInstructorOrAdmin) {
+      try {
+        const vidRes = await courseService.getLessonVideo(lessonId, cid);
+        const vData = vidRes?.data || vidRes;
+        const vUrl = vData?.videoUrl || vData?.streamingUrl;
+        if (vUrl && typeof vUrl === 'string') {
+          setIsPreviewOnlyPlayback(true);
+          if (vData?.durationSeconds) setDuration(vData.durationSeconds);
+          return {
+            videoUrl: vUrl,
+            videoSourceType: vData?.videoSourceType || 'MINIO',
+            durationSeconds: vData?.durationSeconds
+          };
+        }
+      } catch {
+        // Bỏ qua
       }
-    } catch {
-      // Tiếp tục fallback
-    }
-
-    // 4. Thử lấy qua courseService.getLessonById
-    try {
-      const lesRes = await courseService.getLessonById(lessonId);
-      const lData = lesRes?.data || lesRes;
-      const lUrl = lData?.videoUrl || lData?.mediaUrl;
-      if (lUrl && typeof lUrl === 'string') {
-        const dur = lData?.videoDurationSeconds || lData?.durationSeconds;
-        if (dur) setDuration(dur);
-        return {
-          videoUrl: lUrl,
-          videoSourceType: lData?.videoSourceType || 'MINIO',
-          durationSeconds: dur
-        };
-      }
-    } catch {
-      // Bỏ qua
     }
 
     return null;
-  }, [courseId, deviceId, isPreviewMode, isAuthenticated, isStudentRole, courseDetail, currentLesson?.isFreePreview]);
+  }, [courseId, deviceId, isPreviewMode, isAuthenticated, isStudentRole, isCourseEnrolled, roles, courseDetail, currentLesson?.isFreePreview]);
 
-  // Nạp video thật từ CSDL khi đổi bài học (chờ authInitialized để có đủ X-User-Id & X-User-Roles)
+  // Nạp video thật từ CSDL khi đổi bài học (chờ đề cương + trạng thái ghi danh sẵn sàng để tránh race condition)
   useEffect(() => {
     let isSubscribed = true;
     if (!authInitialized || !currentLesson?.id || !UUID_REGEX.test(currentLesson.id) || lessonMode !== 'video') {
       return;
     }
-
-    if (lastFetchedLessonIdRef.current === currentLesson.id) {
+    if (courseId && UUID_REGEX.test(courseId) && !isCurriculumReady) {
       return;
     }
-    lastFetchedLessonIdRef.current = currentLesson.id;
+    if (!isPreviewMode && isAuthenticated && isStudentRole && isCourseEnrolled === null) {
+      return;
+    }
+
+    const fetchKey = `${currentLesson.id}:${isPreviewMode ? 'p' : 'n'}:${isCourseEnrolled}:${currentLesson?.isFreePreview ? '1' : '0'}`;
+    if (lastFetchedLessonIdRef.current === fetchKey) {
+      return;
+    }
+    lastFetchedLessonIdRef.current = fetchKey;
 
     setVideoError(false);
     setVideoLoading(true);
@@ -639,7 +653,7 @@ export default function LearnPlayerPage() {
     return () => {
       isSubscribed = false;
     };
-  }, [authInitialized, currentLesson?.id, lessonMode, courseId, fetchRealLessonVideo]);
+  }, [authInitialized, isCurriculumReady, isPreviewMode, isAuthenticated, isStudentRole, isCourseEnrolled, currentLesson?.id, currentLesson?.isFreePreview, lessonMode, courseId, fetchRealLessonVideo]);
 
   // Bộ đếm thời gian phát dự phòng mỗi giây cho video khi đang Play
   useEffect(() => {
@@ -836,6 +850,7 @@ export default function LearnPlayerPage() {
     hasLoadedCourseIdRef.current = courseId;
 
     setCurriculumLoading(true);
+    setIsCurriculumReady(false);
 
     const loadData = async () => {
       try {
@@ -846,6 +861,9 @@ export default function LearnPlayerPage() {
 
         if (cData && typeof cData === 'object') {
           setCourseDetail(cData);
+          if (cData.learningMode) {
+            setIsSequentialMode(String(cData.learningMode).toUpperCase() === 'SEQUENTIAL');
+          }
         }
 
         // Trích xuất đề cương (chapters) từ courseDetail hoặc gọi getCurriculum
@@ -1015,11 +1033,15 @@ export default function LearnPlayerPage() {
           const targetLessonId = searchParams.get('lessonId');
           let matchedLesson = null;
           let firstLesson = null;
+          let firstFreePreviewLesson = null;
 
           for (const m of modulesList) {
             const lessons = Array.isArray(m?.lessons) ? m.lessons : [];
             for (const l of lessons) {
               if (!firstLesson) firstLesson = l;
+              if (!firstFreePreviewLesson && Boolean(l.isFreePreview || l.freePreview || l.isPreview)) {
+                firstFreePreviewLesson = l;
+              }
               if (targetLessonId && String(l.id || l.lessonId) === String(targetLessonId)) {
                 matchedLesson = l;
                 break;
@@ -1028,7 +1050,7 @@ export default function LearnPlayerPage() {
             if (matchedLesson) break;
           }
 
-          const activeLes = matchedLesson || firstLesson;
+          const activeLes = matchedLesson || (isPreviewMode ? (firstFreePreviewLesson || firstLesson) : firstLesson);
           if (activeLes) {
             const activeId = activeLes.id || activeLes.lessonId;
             const isReading = String(activeLes.lessonType || activeLes.type || '').toLowerCase() === 'reading';
@@ -1043,9 +1065,6 @@ export default function LearnPlayerPage() {
               isFreePreview: Boolean(activeLes.isFreePreview || activeLes.freePreview || activeLes.isPreview)
             });
             setLessonMode(isReading ? 'reading' : 'video');
-            if (activeId) {
-              setUnlockedLessonIds((prev) => new Set([...prev, activeId]));
-            }
           }
         }
       } catch (err) {
@@ -1053,6 +1072,7 @@ export default function LearnPlayerPage() {
       } finally {
         if (isMounted) {
           setCurriculumLoading(false);
+          setIsCurriculumReady(true);
         }
       }
     };
@@ -1086,9 +1106,6 @@ export default function LearnPlayerPage() {
           isFreePreview: Boolean(found.isFreePreview || found.freePreview || found.isPreview)
         });
         setLessonMode(isReading ? 'reading' : 'video');
-        if (foundId) {
-          setUnlockedLessonIds((prev) => new Set([...prev, foundId]));
-        }
         break;
       }
     }
@@ -1125,12 +1142,19 @@ export default function LearnPlayerPage() {
   }, []);
 
   useEffect(() => {
-    if (!authInitialized || !courseId || !UUID_REGEX.test(courseId) || !isAuthenticated || !isStudentRole || isPreviewMode) return;
+    if (!authInitialized) return;
+    if (!courseId || !UUID_REGEX.test(courseId) || !isAuthenticated || !isStudentRole || isPreviewMode) {
+      setIsCourseEnrolled(false);
+      return;
+    }
     let isMounted = true;
 
     enrollmentService.getCourseProgress(courseId)
       .then((res) => {
-        if (isMounted) applyCourseProgressPayload(res);
+        if (isMounted) {
+          setIsCourseEnrolled(true);
+          applyCourseProgressPayload(res);
+        }
       })
       .catch(async (err) => {
         const status = err?.response?.status || err?.status;
@@ -1143,13 +1167,20 @@ export default function LearnPlayerPage() {
           try {
             await enrollmentService.enrollCourse(courseId);
             const retryRes = await enrollmentService.getCourseProgress(courseId);
-            if (isMounted) applyCourseProgressPayload(retryRes);
+            if (isMounted) {
+              setIsCourseEnrolled(true);
+              applyCourseProgressPayload(retryRes);
+            }
             return;
           } catch (retryErr) {
             console.warn('[getCourseProgress] auto-enroll retry notice:', retryErr?.message);
           }
         }
-        console.warn('[getCourseProgress] fallback:', err?.message);
+        if (isMounted && status === 403) {
+          setIsCourseEnrolled(false);
+        } else if (isMounted) {
+          console.warn('[getCourseProgress] fallback:', err?.message);
+        }
       });
 
     return () => {
@@ -1427,12 +1458,13 @@ export default function LearnPlayerPage() {
     });
   }, [qaThreads, qaFilter]);
 
-  const handleLessonClick = async (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false) => {
+  const handleLessonClick = async (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false) => {
     if (isLocked) {
       setLockedLessonModal({ isOpen: true, title });
       return;
     }
     const targetId = lessonId || `les-${Date.now()}`;
+    setIsPreviewOnlyPlayback(Boolean(isPreviewMode || isPreviewAccess || isCourseEnrolled !== true));
     setCurrentLesson({
       id: targetId,
       title,
@@ -1450,7 +1482,6 @@ export default function LearnPlayerPage() {
     setVideoError(false);
     setIsPlaying(type === 'video');
     if (targetId) {
-      setUnlockedLessonIds((prev) => new Set([...prev, targetId]));
       const params = new URLSearchParams(searchParams);
       if (params.get('lessonId') !== targetId) {
         params.set('lessonId', targetId);
@@ -1568,6 +1599,30 @@ export default function LearnPlayerPage() {
         </div>
       )}
 
+      {/* Preview-Only Playback Notice Banner */}
+      {(isPreviewMode || isPreviewOnlyPlayback) && (
+        <div className="bg-emerald-50 text-emerald-950 border-b border-emerald-200 py-2.5 text-xs sm:text-sm">
+          <div className="wrap flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-lg text-emerald-600 shrink-0">visibility</span>
+              <span>
+                {isCourseEnrolled === true
+                  ? 'Đang xem bài học thử (chưa tính tiến độ). Hãy hoàn thành các bài trước để mở khóa ghi nhận tiến độ.'
+                  : 'Bạn đang xem ở chế độ Học thử miễn phí. Ghi danh khóa học để mở toàn bộ bài giảng và lưu tiến độ.'}
+              </span>
+            </div>
+            {isCourseEnrolled !== true && courseId && (
+              <Link
+                to={`/course-detail?id=${courseId}`}
+                className="font-bold text-[#E5382E] hover:underline shrink-0"
+              >
+                Xem thông tin ghi danh →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Main Workspace */}
       <main className="flex-1 wrap py-8 lg:py-10 flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
         {/* Left Column: Player & Tabs */}
@@ -1680,7 +1735,7 @@ export default function LearnPlayerPage() {
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                  {!isPreviewMode && currentLesson?.id && UUID_REGEX.test(currentLesson.id) && (
+                  {!isPreviewMode && !isPreviewOnlyPlayback && isCourseEnrolled === true && currentLesson?.id && UUID_REGEX.test(currentLesson.id) && (
                     <button
                       type="button"
                       onClick={() => markLessonCompletedOnServer(currentLesson.id)}
@@ -1722,6 +1777,7 @@ export default function LearnPlayerPage() {
                   <span className="material-symbols-outlined text-2xl sm:text-3xl">article</span>
                   <span className="badge badge-blue font-mono text-xs font-bold px-3 py-1.5">TÀI LIỆU HƯỚNG DẪN KỸ THUẬT</span>
                 </div>
+                {!isPreviewMode && !isPreviewOnlyPlayback && isCourseEnrolled === true && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -1737,6 +1793,7 @@ export default function LearnPlayerPage() {
                   <span className="material-symbols-outlined text-base">check_circle</span>
                   <span>Đánh dấu đã đọc</span>
                 </button>
+                )}
               </div>
 
               <div className="prose max-w-none text-base sm:text-lg text-[#3F3F49] space-y-5 leading-relaxed">
@@ -2102,9 +2159,23 @@ export default function LearnPlayerPage() {
                           const isCompleted = prog?.status === 'COMPLETED' || les.status === 'COMPLETED';
                           const isFreePreview = Boolean(les.isFreePreview || les.freePreview || les.isPreview);
                           const isFirstLessonOfCourse = mIdx === 0 && lIdx === 0;
+                          const isStaffRole = roles.includes(SYSTEM_ROLES.INSTRUCTOR) || roles.includes(SYSTEM_ROLES.ADMIN);
 
-                          // Bài học mở khóa nếu: không phải chế độ tuần tự, hoặc là học thử, hoặc bài đầu tiên, hoặc đã hoàn thành, hoặc đã được mở khóa, hoặc đang học
-                          const isUnlocked = !isSequentialMode || isFreePreview || isFirstLessonOfCourse || isActive || isCompleted || unlockedLessonIds.has(lessonKey);
+                          // Chưa ghi danh / xem thử: chỉ mở bài isFreePreview (không hở Bài 1 nếu Bài 1 không bật học thử).
+                          // Đã ghi danh: mở theo tiến độ tuần tự; nếu bài bật isFreePreview vẫn cho xem ở chế độ học thử (không tính tiến độ).
+                          const isProgressUnlocked = isStaffRole || (
+                            !isPreviewMode &&
+                            isCourseEnrolled === true && (
+                              !isSequentialMode ||
+                              isFirstLessonOfCourse ||
+                              isCompleted ||
+                              prog?.status === 'IN_PROGRESS' ||
+                              Boolean(prog?.isUnlocked) ||
+                              unlockedLessonIds.has(lessonKey)
+                            )
+                          );
+                          const isPreviewOnlyItem = !isProgressUnlocked && isFreePreview;
+                          const isUnlocked = isProgressUnlocked || isFreePreview;
                           const isLocked = !isUnlocked;
                           const isReading = String(les.lessonType || les.type || '').toLowerCase() === 'reading';
 
@@ -2120,7 +2191,8 @@ export default function LearnPlayerPage() {
                                   les.readingContent || les.content,
                                   les.attachments,
                                   les.videoUrl || les.video_url || les.mediaUrl || les.media_url || '',
-                                  isFreePreview
+                                  isFreePreview,
+                                  isPreviewOnlyItem
                                 )
                               }
                               className={`flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer transition-colors ${
