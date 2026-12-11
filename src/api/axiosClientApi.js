@@ -48,6 +48,10 @@ export const tokenStorage = {
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem('user_profile');
+    if (typeof axiosClientApi !== 'undefined' && axiosClientApi?.defaults?.headers?.common) {
+      delete axiosClientApi.defaults.headers.common.Authorization;
+      delete axiosClientApi.defaults.headers.common.authorization;
+    }
   }
 };
 
@@ -105,10 +109,20 @@ const isPublicAuthRequest = (reqUrl = '') => {
     url.includes('/api/v1/auth/register') ||
     url.includes('/api/v1/auth/verify') ||
     url.includes('/api/v1/auth/forgot-password') ||
+    url.includes('/api/v1/auth/password-reset') ||
     url.includes('/api/v1/auth/reset-password') ||
     url.includes('/api/v1/auth/resend-otp') ||
     url.includes('/api/v1/auth/refresh-token')
   );
+};
+
+const stripAuthorizationHeader = (config) => {
+  if (!config?.headers) return;
+  if (typeof config.headers.delete === 'function') {
+    config.headers.delete('Authorization');
+  }
+  delete config.headers.Authorization;
+  delete config.headers.authorization;
 };
 
 // Promise dùng chung để gộp nhiều lời gọi refresh đồng thời thành 1 request duy nhất
@@ -208,9 +222,13 @@ const ensureFreshAccessToken = async (reqUrl = '') => {
  */
 axiosClientApi.interceptors.request.use(
   async (config) => {
-    const token = await ensureFreshAccessToken(config.url);
-    if (token && !config.headers.Authorization) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (isPublicAuthRequest(config.url)) {
+      stripAuthorizationHeader(config);
+    } else {
+      const token = await ensureFreshAccessToken(config.url);
+      if (token && !config.headers.Authorization) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
     }
     // Khi gửi FormData (upload file/avatar), xoá Content-Type để Axios và browser tự sinh boundary multipart/form-data
     if (config.data instanceof FormData) {
@@ -365,9 +383,13 @@ export const createServiceClient = (serviceBaseUrl, options = {}) => {
 
   client.interceptors.request.use(
     async (config) => {
-      const token = await ensureFreshAccessToken(config.url);
-      if (token && !config.headers.Authorization) {
-        config.headers.Authorization = `Bearer ${token}`;
+      if (isPublicAuthRequest(config.url)) {
+        stripAuthorizationHeader(config);
+      } else {
+        const token = await ensureFreshAccessToken(config.url);
+        if (token && !config.headers.Authorization) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
       }
       if (attachIdentityHeaders) {
         const identityHeaders = getUserIdentityHeaders();
