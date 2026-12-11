@@ -45,10 +45,11 @@ export default function StudentDashboardPage() {
   const [certIncompleteModalOpen, setCertIncompleteModalOpen] = useState(false);
   const [certPreviewModal, setCertPreviewModal] = useState({
     isOpen: false,
-    certCode: 'LMS-CERT-2026-8821',
-    courseTitle: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-    issuedDate: '18/09/2026',
-    studentName: ''
+    certCode: '',
+    courseTitle: '',
+    issuedDate: '',
+    studentName: '',
+    downloadUrl: ''
   });
   const certDialogRef = useRef(null);
   const certDialogPressedOutsideRef = useRef(false);
@@ -111,8 +112,12 @@ export default function StudentDashboardPage() {
         progress: progressVal,
         progressPercent: progressVal,
         normalizedStatus: isCompleted ? 'completed' : 'in_progress',
-        certCode: e.certCode || e.certificateUuid || e.certificateId || '',
-        issuedDate: e.completedAt ? new Date(e.completedAt).toLocaleDateString('vi-VN') : (e.issuedDate || ''),
+        certCode: e.certificate?.certificateUuid || e.certificateUuid || e.certCode || e.certificateId || '',
+        certStudentName: e.certificate?.studentName || e.studentName || '',
+        certDownloadUrl: e.certificate?.downloadUrl || '',
+        issuedDate: (e.certificate?.issuedAt || e.completedAt)
+          ? new Date(e.certificate?.issuedAt || e.completedAt).toLocaleDateString('vi-VN')
+          : (e.issuedDate || ''),
       };
     });
   }, [enrollments]);
@@ -167,13 +172,24 @@ export default function StudentDashboardPage() {
     }
   };
 
-  const handleOpenCertPreview = (certCode, courseTitle, issuedDate, studentName) => {
+  const handleOpenCertPreview = (certCode, courseTitle, issuedDate, studentName, downloadUrl = '') => {
+    if (!certCode) {
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          'Chứng chỉ đang được xử lý',
+          'Chưa có mã chứng chỉ cho khóa học này. Vui lòng thử bấm Làm mới sau ít giây.',
+          'info'
+        );
+      }
+      return;
+    }
     setCertPreviewModal({
       isOpen: true,
-      certCode: certCode || 'LMS-CERT-2026-8821',
-      courseTitle: courseTitle || 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-      issuedDate: issuedDate || '18/09/2026',
-      studentName: studentName || ''
+      certCode,
+      courseTitle: courseTitle || 'Khóa học hoàn thành',
+      issuedDate: issuedDate || new Date().toLocaleDateString('vi-VN'),
+      studentName: studentName || '',
+      downloadUrl: downloadUrl || ''
     });
   };
 
@@ -220,64 +236,69 @@ export default function StudentDashboardPage() {
   }, [activeTab, fetchCertificates]);
 
   // Tải bản in PDF chứng chỉ số qua Enrollment Service (STT 10: GET /api/v1/certificates/{certificateUuid}/download)
-  const handleDownloadCertPdf = useCallback(async (certCode, courseTitle) => {
-    const code = certCode || 'LMS-CERT-2026-8821';
+  const handleDownloadCertPdf = useCallback(async (certCode, courseTitle, downloadUrl = '') => {
+    if (!certCode) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Chưa có mã chứng chỉ', 'Không tìm thấy mã chứng chỉ hợp lệ để tải PDF.', 'warning');
+      }
+      return;
+    }
     if (typeof window.showToast === 'function') {
-      window.showToast('Tải chứng chỉ PDF', `Đang kết nối xuất chứng chỉ ${code}...`, 'info');
+      window.showToast('Tải chứng chỉ PDF', `Đang kết nối xuất chứng chỉ ${certCode}...`, 'info');
+    }
+    if (downloadUrl && /^https?:\/\//i.test(downloadUrl)) {
+      window.open(downloadUrl, '_blank');
+      return;
     }
     try {
-      const res = await enrollmentService.downloadCertificate(code);
+      const res = await enrollmentService.downloadCertificate(certCode);
       const blob = res instanceof Blob ? res : new Blob([res], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Certificate_${code}.pdf`;
+      a.download = `Certificate_${certCode}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
       if (typeof window.showToast === 'function') {
-        window.showToast('Tải thành công', `Đã lưu bản in chứng chỉ PDF cho "${courseTitle || code}".`, 'success');
+        window.showToast('Tải thành công', `Đã lưu bản in chứng chỉ PDF cho "${courseTitle || certCode}".`, 'success');
       }
     } catch (err) {
       console.warn('[handleDownloadCertPdf] Thử mở link trực tiếp:', err.message);
       try {
-        const directUrl = enrollmentService.getCertificateDownloadUrl(code);
+        const directUrl = enrollmentService.getCertificateDownloadUrl(certCode);
         window.open(directUrl, '_blank');
       } catch {
-        navigate(`/certificate-verify?cert=${encodeURIComponent(code)}`);
+        navigate(`/certificate-verify?cert=${encodeURIComponent(certCode)}`);
       }
     }
   }, [navigate]);
 
-  // Danh sách chứng chỉ hợp lệ (kết hợp backend certificates và completed enrollments)
+  // Danh sách chứng chỉ hợp lệ (kết hợp backend certificates và completed enrollments có certificateUuid thật)
   const displayCertificates = useMemo(() => {
-    if (certificatesList && certificatesList.length > 0) {
-      return certificatesList.map((c) => ({
-        certCode: c.certificateUuid || c.certCode || c.code || 'LMS-CERT-2026-8821',
-        courseTitle: c.courseTitle || c.courseName || 'Khóa học hoàn thành',
-        issuedDate: c.issuedAt ? new Date(c.issuedAt).toLocaleDateString('vi-VN') : (c.issuedDate || '18/09/2026'),
-        status: 'verified',
-        score: c.score || 92,
-        signature: c.signature || c.verificationHash || '4f8a92bc71e3...d82a10c9e'
-      }));
-    }
-    const completedFromEnrollments = (enrollments || [])
-      .filter((e) => e.status === 'COMPLETED' || e.progress >= 100 || e.certificateUuid)
-      .map((e) => ({
-        certCode: e.certificateUuid || `LMS-CERT-2026-${e.courseId ? String(e.courseId).slice(-4) : '8821'}`,
-        courseTitle: e.title || e.courseTitle || 'Khóa học hoàn thành',
-        issuedDate: e.completedAt ? new Date(e.completedAt).toLocaleDateString('vi-VN') : '18/09/2026',
-        status: 'verified',
-        score: e.finalScore || 92,
-        signature: '4f8a92bc71e3...d82a10c9e'
-      }));
+    const source = (certificatesList && certificatesList.length > 0)
+      ? certificatesList
+      : (enrollments || []).filter((e) => e.status === 'COMPLETED' || e.progress >= 100 || e.certificateUuid || e.certificate?.certificateUuid);
 
-    if (completedFromEnrollments.length > 0) {
-      return completedFromEnrollments;
-    }
-
-    return [];
+    return source
+      .map((c) => {
+        const certObj = c.certificate || {};
+        const certCode = certObj.certificateUuid || c.certificateUuid || c.certCode || c.code || '';
+        const issuedRaw = certObj.issuedAt || c.issuedAt || c.completedAt;
+        return {
+          certCode,
+          certificateUuid: certCode,
+          studentName: certObj.studentName || c.studentName || '',
+          courseTitle: certObj.courseTitle || c.courseTitle || c.title || c.courseName || 'Khóa học hoàn thành',
+          issuedDate: issuedRaw ? new Date(issuedRaw).toLocaleDateString('vi-VN') : (c.issuedDate || ''),
+          status: 'verified',
+          score: c.score ?? c.finalScore ?? null,
+          signature: c.signature || c.verificationHash || '',
+          downloadUrl: certObj.downloadUrl || c.downloadUrl || ''
+        };
+      })
+      .filter((c) => Boolean(c.certCode));
   }, [certificatesList, enrollments]);
 
   // =========================================================================
@@ -817,8 +838,8 @@ export default function StudentDashboardPage() {
                       course={c}
                       onContinue={() => navigate(`/learn-player?courseId=${c.courseId || c.id}`)}
                       onViewProgress={handleOpenProgressModal}
-                      onViewCertificate={(course) => handleOpenCertPreview(course.certCode || course.certificateUuid, course.title || course.courseTitle, course.issuedDate)}
-                      onDownloadPdf={() => handleDownloadCertPdf(c.certCode || c.certificateUuid, c.title || c.courseTitle)}
+                      onViewCertificate={(course) => handleOpenCertPreview(course.certCode || course.certificateUuid, course.title || course.courseTitle, course.issuedDate, course.certStudentName, course.certDownloadUrl)}
+                      onDownloadPdf={() => handleDownloadCertPdf(c.certCode || c.certificateUuid, c.title || c.courseTitle, c.certDownloadUrl)}
                     />
                   ))}
                 </div>
@@ -931,8 +952,8 @@ export default function StudentDashboardPage() {
                     <CertificateCard
                       key={cert.certCode || idx}
                       certificate={cert}
-                      onPreview={(c) => handleOpenCertPreview(c.certCode, c.courseTitle, c.issuedDate, c.studentName)}
-                      onDownloadPdf={(c) => handleDownloadCertPdf(c?.certCode || cert.certCode, c?.courseTitle || cert.courseTitle)}
+                      onPreview={(c) => handleOpenCertPreview(c.certCode, c.courseTitle, c.issuedDate, c.studentName, c.downloadUrl)}
+                      onDownloadPdf={(c) => handleDownloadCertPdf(c?.certCode || cert.certCode, c?.courseTitle || cert.courseTitle, c?.downloadUrl || cert.downloadUrl)}
                     />
                   ))}
 
@@ -1260,7 +1281,7 @@ export default function StudentDashboardPage() {
             </button>
             <button
               type="button"
-              onClick={() => handleDownloadCertPdf(certPreviewModal.certCode, certPreviewModal.courseTitle)}
+              onClick={() => handleDownloadCertPdf(certPreviewModal.certCode, certPreviewModal.courseTitle, certPreviewModal.downloadUrl)}
               className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <span className="material-symbols-outlined text-sm">download</span>

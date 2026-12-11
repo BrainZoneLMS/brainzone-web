@@ -61,17 +61,17 @@ export default function CertificateVerifyPage() {
       if (certRecord && (certRecord.certificateUuid || certRecord.studentName)) {
         setCertData({
           certCode: certRecord.certificateUuid || code,
-          studentName: certRecord.studentName || 'Lê Quốc Bảo',
-          studentId: certRecord.studentId || '#STU-8821',
-          courseName: certRecord.courseName || certRecord.courseTitle || 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-          duration: certRecord.duration || '32 giờ video VOD • 10 bài Lab thực hành',
-          score: certRecord.score ?? 92,
-          issueDate: certRecord.issuedAt ? new Date(certRecord.issuedAt).toLocaleDateString('vi-VN') : '18/09/2026',
+          studentName: certRecord.studentName || 'Học viên',
+          studentId: certRecord.studentId || '',
+          courseName: certRecord.courseTitle || certRecord.courseName || 'Khóa học hoàn thành',
+          duration: certRecord.duration || '',
+          score: certRecord.score ?? null,
+          issueDate: certRecord.issuedAt ? new Date(certRecord.issuedAt).toLocaleDateString('vi-VN') : '',
           issuer: 'BrainZone Root CA Certificate Authority',
-          sha256Hash: certRecord.verificationHash || '8c19a4e27f09312b6f481c5d9921045b8a7c2e3f19a0d4c8e7b1a2f3c4d5e6f7',
+          sha256Hash: certRecord.verificationHash || '',
           publicKey: 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
-          blockNumber: '184,209',
-          pdfUrl: certRecord.pdfUrl
+          blockNumber: '',
+          pdfUrl: certRecord.downloadUrl || certRecord.pdfUrl || ''
         });
         setVerifyStatus('valid');
         return;
@@ -124,7 +124,7 @@ export default function CertificateVerifyPage() {
 
   const handleDownloadPdf = async () => {
     const code = certData?.certCode || searchCode;
-    if (certData?.pdfUrl) {
+    if (certData?.pdfUrl && /^https?:\/\//i.test(certData.pdfUrl)) {
       window.open(certData.pdfUrl, '_blank');
       return;
     }
@@ -329,7 +329,11 @@ export default function CertificateVerifyPage() {
 
                   <div className="space-y-1">
                     <div className="text-[#6E6E7A] font-bold text-xs uppercase tracking-wider">KẾT QUẢ KHẢO THÍ</div>
-                    <div className="text-base font-bold font-mono text-emerald-600">{certData.score}% • XUẤT SẮC</div>
+                    <div className="text-base font-bold font-mono text-emerald-600">
+                      {certData.score !== null && certData.score !== undefined
+                        ? `${certData.score}% • XUẤT SẮC`
+                        : 'ĐẠT YÊU CẦU (100%)'}
+                    </div>
                     <div className="text-[#6E6E7A] text-xs">Tiêu chuẩn BrainZone Core CA</div>
                   </div>
 

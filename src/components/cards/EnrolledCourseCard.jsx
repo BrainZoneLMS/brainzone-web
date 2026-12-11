@@ -52,11 +52,14 @@ export default function EnrolledCourseCard({
   const isCompleted = rawStatus === 'COMPLETED' || progress >= 100 || Boolean(course.certificateUuid);
   const status = isCompleted ? 'completed' : 'in_progress';
 
-  const hoursStudied = course.hoursStudied || `${Math.round((progress / 100) * 48)}h / 48h`;
+  const totalHours = course.totalDurationSeconds > 0
+    ? Math.max(1, Math.round(course.totalDurationSeconds / 3600))
+    : 48;
+  const hoursStudied = course.hoursStudied || `${Math.round((progress / 100) * totalHours)}h / ${totalHours}h`;
   const nextLesson = course.nextLesson || (isCompleted ? 'Đã hoàn thành toàn bộ khóa học' : 'Bài học tiếp theo');
   const lastActive = course.lastActive || (course.lastAccessedAt ? new Date(course.lastAccessedAt).toLocaleDateString('vi-VN') : 'Gần đây');
   const category = (course.category || course.categoryName || course.topic || 'CHUYÊN SÂU').toUpperCase();
-  const certCode = course.certCode || course.certificateUuid || course.certificateId || '';
+  const certCode = course.certCode || course.certificateUuid || course.certificate?.certificateUuid || course.certificateId || '';
   
   const defaultBadge = isCompleted ? 'ĐÃ HOÀN THÀNH' : (progress > 0 ? 'ĐANG HỌC DỞ' : 'MỚI BẮT ĐẦU');
   const badgeText = course.badge || defaultBadge;
@@ -80,6 +83,7 @@ export default function EnrolledCourseCard({
 
   const handleCertClick = (e) => {
     if (typeof onViewCertificate === 'function') {
+      e.preventDefault();
       onViewCertificate(course);
     }
   };
@@ -160,13 +164,22 @@ export default function EnrolledCourseCard({
 
         {isCompleted ? (
           <div className="flex items-center gap-2">
-            <Link
-              to={certCode ? `/certificate-verify?cert=${certCode}` : '/certificate-verify'}
-              onClick={handleCertClick}
-              className="tactile-btn px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 font-bold text-xs hover:bg-emerald-50 cursor-pointer"
-            >
-              Xem Bằng
-            </Link>
+            {typeof onViewCertificate === 'function' ? (
+              <button
+                type="button"
+                onClick={handleCertClick}
+                className="tactile-btn px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 font-bold text-xs hover:bg-emerald-50 cursor-pointer"
+              >
+                Xem Bằng
+              </button>
+            ) : (
+              <Link
+                to={certCode ? `/certificate-verify?cert=${encodeURIComponent(certCode)}` : '/certificate-verify'}
+                className="tactile-btn px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 font-bold text-xs hover:bg-emerald-50 cursor-pointer"
+              >
+                Xem Bằng
+              </Link>
+            )}
             <button
               type="button"
               onClick={handlePdfClick}
