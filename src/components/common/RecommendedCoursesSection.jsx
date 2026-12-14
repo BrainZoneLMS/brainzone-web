@@ -132,13 +132,19 @@ export default function RecommendedCoursesSection({
   const [modelVersion, setModelVersion] = useState('hybrid-v1.0');
   const [isLiveApi, setIsLiveApi] = useState(false);
 
+  // Chuẩn hóa danh sách ID khóa đã học thành chuỗi ổn định để tránh gọi lặp API khi parent re-render với mảng [] mới
+  const enrolledKey = Array.isArray(enrolledCourseIds)
+    ? enrolledCourseIds.map(String).join(',')
+    : '';
+
   useEffect(() => {
     let active = true;
+    const excludeIds = enrolledKey ? enrolledKey.split(',').filter(Boolean) : [];
     recommendationService
       .getMyRecommendations({
         limit: Math.max(maxItems + 2, 6),
         placement,
-        excludeIds: enrolledCourseIds,
+        excludeIds,
       })
       .then((data) => {
         if (!active || !data?.items?.length) return;
@@ -154,16 +160,16 @@ export default function RecommendedCoursesSection({
     return () => {
       active = false;
     };
-  }, [placement, maxItems, enrolledCourseIds]);
+  }, [placement, maxItems, enrolledKey]);
 
   const visibleCourses = useMemo(() => {
-    const enrolledSet = new Set(enrolledCourseIds.map(String));
+    const enrolledSet = new Set(enrolledKey ? enrolledKey.split(',').filter(Boolean) : []);
     const dismissedSet = new Set(dismissedIds);
     const source = apiItems && apiItems.length > 0 ? apiItems : FALLBACK_RECOMMENDATIONS;
     return source
       .filter((c) => !enrolledSet.has(String(c.courseId)) && !dismissedSet.has(c.courseId))
       .slice(0, maxItems);
-  }, [apiItems, enrolledCourseIds, dismissedIds, maxItems]);
+  }, [apiItems, enrolledKey, dismissedIds, maxItems]);
 
   const handleCourseClick = (course, rankIndex) => {
     recommendationService
