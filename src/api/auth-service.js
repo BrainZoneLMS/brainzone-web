@@ -54,6 +54,8 @@ export const authController = {
    * @returns {Promise<any>} LoginResponse: { accessToken, refreshToken, expiresIn, createdAt, tokenType, userId, status, roles, lastLoginAt, message }
    */
   login: async (data) => {
+    // Dọn sạch session cũ (nếu có) trước khi gửi request đăng nhập mới
+    tokenStorage.clearSession();
     const payload = {
       authType: 'EMAIL_PASSWORD',
       ...data

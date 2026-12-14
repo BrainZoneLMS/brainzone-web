@@ -657,8 +657,11 @@ export default function CourseDetailPage() {
                         <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
                           <span className="text-[#6E6E7A]">{les.durationSeconds ? `${Math.floor(les.durationSeconds / 60)}:${String(les.durationSeconds % 60).padStart(2, '0')}` : (les.duration || '15:00')}</span>
                           {isFree && (
-                            <Link to={`/learn-player?courseId=${courseId}&lessonId=${les.id}`} className="text-[#E5382E] font-bold hover:underline">
-                              Học thử
+                            <Link
+                              to={`/learn-player?courseId=${courseId}&lessonId=${les.id}${isEnrolled ? '' : '&preview=1'}`}
+                              className="text-[#E5382E] font-bold hover:underline"
+                            >
+                              {isEnrolled ? 'Học ngay' : 'Học thử'}
                             </Link>
                           )}
                         </div>

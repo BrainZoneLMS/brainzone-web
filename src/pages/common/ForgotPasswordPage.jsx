@@ -80,7 +80,11 @@ export default function ForgotPasswordPage() {
       // POST /api/v1/auth/forgot-password (Backend gửi OTP qua RabbitMQ -> Notification Service, không trả về resetToken)
       const res = await forgotPassword({ email: cleanEmail });
       setIsError(false);
-      const msg = res?.message || res?.data?.message || 'Mã xác thực OTP đã được gửi đến hộp thư email của bạn.';
+      const rawMsg = res?.message || res?.data?.message;
+      const msg =
+        !rawMsg || rawMsg === 'RESET_REQUEST_ACCEPTED'
+          ? 'Yêu cầu đặt lại mật khẩu đã được tiếp nhận. Mã OTP đang được gửi tới email của bạn, vui lòng chờ vài giây và kiểm tra hộp thư (hoặc thư mục Spam).'
+          : rawMsg;
       setStatusMessage(msg);
       // Xóa resetToken cũ nếu có, đợi verify-token thành công mới nhận resetToken
       setResetToken('');
@@ -157,7 +161,7 @@ export default function ForgotPasswordPage() {
       // Gọi API mới: POST /api/v1/auth/resend-otp với otpType = 'PASSWORD_RESET'
       await resendOtp({ email: email.trim(), otpType: 'PASSWORD_RESET' });
       setCooldown(60);
-      const msg = 'Mã OTP mới đã được gửi đến email của bạn.';
+      const msg = 'Mã OTP mới đang được gửi tới email của bạn. Vui lòng chờ vài giây và kiểm tra hộp thư (hoặc thư mục Spam).';
       setStatusMessage(msg);
       if (window.showToast) window.showToast('Đã gửi lại OTP', msg, 'success');
     } catch (err) {

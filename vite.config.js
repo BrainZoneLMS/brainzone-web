@@ -21,6 +21,12 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       open: false,
       proxy: {
+        // Chuyển trực tiếp API gợi ý khóa học sang Recommendation Service (Port 8087) khi chạy dev
+        '/api/v1/recommendations': {
+          target: env.VITE_RECOMMENDATION_SERVICE_URL || 'http://localhost:8087',
+          changeOrigin: true,
+          secure: false
+        },
         // Chuyển toàn bộ các yêu cầu /api sang LMS API Gateway (Port 8080)
         // API Gateway chịu trách nhiệm duy nhất trong việc điều phối (routing) tới từng microservice
         '/api': {

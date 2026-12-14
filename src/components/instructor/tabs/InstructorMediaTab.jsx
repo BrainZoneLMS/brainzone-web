@@ -36,6 +36,8 @@ export default function InstructorMediaTab({
   const [isVideoDetailModalOpen, setIsVideoDetailModalOpen] = useState(false);
   const [isReadingEditorOpen, setIsReadingEditorOpen] = useState(false);
 
+  const isPendingReviewLocked = currentCourseStatus === 'pending_review' || currentCourseStatus === 'review';
+
   const fileInputRef = useRef(null);
   const videoFileInputRef = useRef(null);
 
@@ -390,14 +392,16 @@ export default function InstructorMediaTab({
                     <div className="flex gap-2">
                       <input
                         type="url"
+                        disabled={isPendingReviewLocked}
                         value={youtubeInputUrl}
                         onChange={(e) => setYoutubeInputUrl(e.target.value)}
                         placeholder="Dán link YouTube (https://www.youtube.com/watch?v=...)"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs disabled:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
                       />
                       <button
                         type="submit"
-                        className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer shrink-0"
+                        disabled={isPendingReviewLocked}
+                        className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         Lưu link
                       </button>
@@ -408,8 +412,8 @@ export default function InstructorMediaTab({
                 {/* Tab: MinIO / S3 - Nếu chưa có video thì hiện khung upload */}
                 {(activeVideoTab === 'minio' || activeVideoTab === 's3') && !hasVideo && (
                   <div
-                    onClick={() => videoFileInputRef.current?.click()}
-                    className="border-2 border-dashed border-[#EAECF0] hover:border-[#D92D20] bg-slate-50/50 hover:bg-red-50/10 rounded-2xl p-8 text-center transition-all cursor-pointer space-y-2"
+                    onClick={() => !isPendingReviewLocked && videoFileInputRef.current?.click()}
+                    className={`border-2 border-dashed border-[#EAECF0] bg-slate-50/50 rounded-2xl p-8 text-center transition-all space-y-2 ${isPendingReviewLocked ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#D92D20] hover:bg-red-50/10 cursor-pointer'}`}
                   >
                     <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center mx-auto">
                       <span className="material-symbols-outlined text-2xl">cloud_upload</span>
@@ -423,12 +427,13 @@ export default function InstructorMediaTab({
                     <div className="pt-2">
                       <button
                         type="button"
-                        disabled={isUploadingVideo}
+                        disabled={isUploadingVideo || isPendingReviewLocked}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (isPendingReviewLocked) return;
                           videoFileInputRef.current?.click();
                         }}
-                        className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50 inline-flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                       >
                         <span className="material-symbols-outlined text-base">upload_file</span>
                         <span>{isUploadingVideo ? 'Đang tải lên...' : 'Chọn file từ máy'}</span>
@@ -485,8 +490,9 @@ export default function InstructorMediaTab({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => videoFileInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-100 text-[#344054] text-xs font-semibold cursor-pointer transition-colors"
+                          disabled={isPendingReviewLocked}
+                          onClick={() => !isPendingReviewLocked && videoFileInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg border border-[#EAECF0] bg-white hover:bg-slate-100 text-[#344054] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         >
                           Tải video khác
                         </button>
@@ -519,14 +525,15 @@ export default function InstructorMediaTab({
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    disabled={!activeLesson}
+                    disabled={!activeLesson || isPendingReviewLocked}
                     onClick={() => {
+                      if (isPendingReviewLocked) return;
                       if (currentCourseStatus === 'published' && currentVersionMode === 'live' && handleSetVersionMode) {
                         handleSetVersionMode('draft');
                       }
                       fileInputRef.current?.click();
                     }}
-                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-[#344054] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[#344054] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <span className="material-symbols-outlined text-base">add</span>
                     <span>Thêm tài liệu</span>
@@ -534,8 +541,9 @@ export default function InstructorMediaTab({
                   {activeLesson && (
                     <button
                       type="button"
-                      onClick={() => setIsUrlModalOpen(true)}
-                      className="px-3 py-2 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
+                      disabled={isPendingReviewLocked}
+                      onClick={() => !isPendingReviewLocked && setIsUrlModalOpen(true)}
+                      className="px-3 py-2 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
                       title="Đính kèm từ URL"
                     >
                       <span className="material-symbols-outlined text-sm">link</span>
@@ -582,8 +590,9 @@ export default function InstructorMediaTab({
                           </button>
                           <button
                             type="button"
+                            disabled={isPendingReviewLocked}
                             onClick={() => handleDeleteAttachment(attId, attName)}
-                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 cursor-pointer"
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                             title="Xóa"
                           >
                             <span className="material-symbols-outlined text-sm">delete</span>
@@ -630,16 +639,18 @@ export default function InstructorMediaTab({
                 <div className="pt-3 border-t border-[#F2F4F7] space-y-2">
                   <textarea
                     rows={6}
+                    readOnly={isPendingReviewLocked}
                     value={readingContentDraft}
                     onChange={(e) => setReadingContentDraft(e.target.value)}
                     placeholder="Soạn nội dung giáo trình bài đọc tại đây..."
-                    className="w-full p-3 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                    className="w-full p-3 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs read-only:opacity-70 read-only:cursor-not-allowed"
                   />
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      disabled={isPendingReviewLocked}
                       onClick={handleSaveReadingContent}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Lưu nội dung
                     </button>

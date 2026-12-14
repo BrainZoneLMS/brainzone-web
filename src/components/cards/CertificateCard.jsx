@@ -28,15 +28,23 @@ export default function CertificateCard({
   onViewRequirements,
   className = '',
 }) {
-  const certCode = certificate.certCode || certificate.code || certificate.id || 'LMS-CERT-2026-8821';
-  const courseTitle = certificate.courseTitle || certificate.title || 'Distributed Tracing & Observability Specialist';
-  const issuedDate = certificate.issuedDate || certificate.createdAt || '18/09/2026';
+  const certCode = certificate.certificateUuid || certificate.certCode || certificate.code || certificate.id || '';
+  const courseTitle = certificate.courseTitle || certificate.title || 'Khóa học hoàn thành';
+  const issuedDate = certificate.issuedDate || (certificate.issuedAt ? new Date(certificate.issuedAt).toLocaleDateString('vi-VN') : '');
   const status = certificate.status || 'verified';
   const isVerified = status === 'verified';
-  const signature = certificate.signature || '4f8a92bc71e3...d82a10c9e';
-  const score = certificate.score ?? 92;
+  const signature = certificate.signature || certificate.verificationHash || '';
+  const score = certificate.score ?? null;
   const progress = certificate.progress ?? 65;
-  const verifyUrl = `/certificate-verify?cert=${encodeURIComponent(certCode)}`;
+  const verifyUrl = certCode ? `/certificate-verify?cert=${encodeURIComponent(certCode)}` : '/certificate-verify';
+
+  const handleCopyCode = () => {
+    if (!certCode) return;
+    navigator.clipboard?.writeText(certCode);
+    if (typeof window.showToast === 'function') {
+      window.showToast('Đã sao chép', `Đã sao chép mã chứng chỉ: ${certCode}`, 'success');
+    }
+  };
 
   if (!isVerified) {
     // Thẻ chứng chỉ đang hoàn thiện điều kiện (Pending / In-progress)
@@ -97,14 +105,26 @@ export default function CertificateCard({
         </div>
         <div>
           <div className="text-[11px] text-[#6E6E7A] uppercase font-mono">MÃ CHỨNG CHỈ SỐ</div>
-          <div className="text-sm font-bold font-mono text-[#0E1424]">{certCode}</div>
+          <div className="flex items-center gap-2">
+            <div className="text-sm font-bold font-mono text-[#0E1424] break-all">{certCode || 'Đang cấp phát'}</div>
+            {certCode && (
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                title="Sao chép mã chứng chỉ"
+                className="p-1 rounded-md hover:bg-slate-100 text-[#6E6E7A] hover:text-[#0E1424] cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-sm">content_copy</span>
+              </button>
+            )}
+          </div>
         </div>
         <h3 className="font-bold text-base text-[#0E1424]">{courseTitle}</h3>
         <p className="text-xs text-emerald-800 bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-100">
-          Hoàn thành 100% chương trình đào tạo • Điểm trắc nghiệm: <strong>{score}% (Xuất sắc)</strong> • Độc quyền BrainZone StudioLMS.
+          Hoàn thành 100% chương trình đào tạo{score !== null && score !== undefined ? <> • Điểm trắc nghiệm: <strong>{score}%</strong></> : null} • Độc quyền BrainZone StudioLMS.
         </p>
         <div className="p-2.5 bg-[#F8FAFC] rounded-xl border border-[#ECECF1] text-xs font-mono text-[#6E6E7A] truncate">
-          Chữ ký Ed25519: {signature}
+          {signature ? `Chữ ký Ed25519: ${signature}` : `Mã xác thực UUID: ${certCode || 'Đang xử lý'}`}
         </div>
       </div>
 
