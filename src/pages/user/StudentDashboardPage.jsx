@@ -10,6 +10,7 @@ import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import CertificateTemplate from '../../components/common/CertificateTemplate';
+import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import { StatCard, EnrolledCourseCard, CertificateCard } from '../../components/cards';
 import {
   extractRolesFromToken,
@@ -904,6 +905,14 @@ export default function StudentDashboardPage() {
                   </div>
                 </div>
               )}
+              {/* Khối Gợi ý Khóa học Cá nhân hóa (UC-REC-01) */}
+              <div className="pt-2">
+                <RecommendedCoursesSection
+                  placement="DASHBOARD"
+                  enrolledCourseIds={enrolledCourses.map((c) => c.courseId)}
+                  maxItems={4}
+                />
+              </div>
             </section>
           )}
 

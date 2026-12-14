@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
 import VideoPlayerEmbed from '../../components/common/VideoPlayerEmbed';
+import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import '../../styles/home.css';
 import courseService from '../../api/course-service';
 
@@ -1357,6 +1358,9 @@ export default function HomePage({ defaultView }) {
                 </div>
               </div>
             </section>
+
+            {/* Khối Gợi ý Khóa học Cá nhân hóa (Hybrid Recommender) */}
+            <RecommendedCoursesSection placement="HOME" maxItems={4} />
 
             {/* 1. Search Hero & Filter Controls - Đặt TRÊN các card khóa học - Gọi GET /api/v1/courses */}
             <section id="danh-sach" className="pt-14 pb-12 bg-[#F6F8FB] border-t border-b border-[#ECECF1]">
