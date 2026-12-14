@@ -473,7 +473,7 @@ export default function CourseDetailPage() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <Link to="/" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</Link>
             <span>/</span>
-            <Link to="/#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">Kiến Trúc Microservices</Link>
+            <Link to="/khoa-hoc#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">Kiến Trúc Microservices</Link>
             <span>/</span>
             <span className="text-[#0E1424] font-bold">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</span>
           </div>
@@ -1187,7 +1187,7 @@ export default function CourseDetailPage() {
           <div className="space-y-2 text-xs">
             <div className="font-bold text-white mb-2">Khám phá</div>
             <Link to="/" className="block hover:text-white">Trang chủ</Link>
-            <Link to="/#khoa-hoc" className="block hover:text-white">Khóa học</Link>
+            <Link to="/khoa-hoc" className="block hover:text-white">Khóa học</Link>
             <Link to="/student-dashboard" className="block hover:text-white">Góc học tập</Link>
           </div>
           <div className="space-y-2 text-xs">

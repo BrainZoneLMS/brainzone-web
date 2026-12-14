@@ -534,8 +534,8 @@ export default function StudentDashboardPage() {
 
           {/* Main Navigation Links */}
           <nav className="hidden md:flex items-center gap-8" id="mainNav">
-            <Link to="/#trang-chu" className="navlink text-base">Trang chủ</Link>
-            <Link to="/#khoa-hoc" className="navlink text-base">Khóa học</Link>
+            <Link to="/" className="navlink text-base">Trang chủ</Link>
+            <Link to="/khoa-hoc" className="navlink text-base">Khóa học</Link>
             <Link to="/student-dashboard" className="navlink text-base active text-[#E5382E] font-bold">Góc học tập</Link>
             <Link to="/certificate-verify" className="navlink text-base">Thẩm định chứng chỉ</Link>
             <Link to="/#lien-he" className="navlink text-base">Liên hệ</Link>
@@ -856,7 +856,7 @@ export default function StudentDashboardPage() {
                     </p>
                   </div>
                   <Link
-                    to="/#khoa-hoc"
+                    to="/khoa-hoc"
                     className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">explore</span>

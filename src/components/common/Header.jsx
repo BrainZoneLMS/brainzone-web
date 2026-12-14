@@ -13,12 +13,17 @@ export default function Header({ activeNav }) {
   const { user, isAuthenticated, logout, getRoleRedirectPath } = useAuth();
 
   const isHomePage = location.pathname === '/' || location.pathname === '/index.html';
+  const isCoursesPage =
+    location.pathname === '/khoa-hoc' ||
+    location.pathname === '/khoa-hoc.html' ||
+    location.pathname === '/courses' ||
+    location.pathname === '/courses.html';
 
   const getComputedActive = () => {
     if (activeNav) return activeNav;
     if (location.pathname.startsWith('/certificate-verify')) return 'certificate';
     if (location.pathname.startsWith('/student-dashboard')) return 'student';
-    if (location.pathname.startsWith('/course-detail')) return 'courses';
+    if (location.pathname.startsWith('/course-detail') || isCoursesPage) return 'courses';
     if (isHomePage) {
       const h = window.location.hash || location.hash;
       if (h === '#khoa-hoc' || h === '#danh-sach') return 'courses';
@@ -53,20 +58,19 @@ export default function Header({ activeNav }) {
     e?.preventDefault();
     if (target === 'home') {
       setCurrentActive('home');
-      navigate('/#trang-chu');
-      window.location.hash = '#trang-chu';
+      navigate('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'courses') {
       setCurrentActive('courses');
-      navigate('/#khoa-hoc');
-      window.location.hash = '#khoa-hoc';
+      navigate('/khoa-hoc');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'contact') {
       setCurrentActive('contact');
-      navigate('/#lien-he');
-      window.location.hash = '#lien-he';
-      if (isHomePage) {
-        document.getElementById('lien-he')?.scrollIntoView({ behavior: 'smooth' });
+      const footerEl = document.getElementById('lien-he');
+      if (footerEl && (isHomePage || isCoursesPage)) {
+        footerEl.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        navigate('/#lien-he');
       }
     }
   };
@@ -87,7 +91,7 @@ export default function Header({ activeNav }) {
       <div className="wrap h-20 flex items-center justify-between gap-6">
         {/* Brand Logo */}
         <a
-          href="/#trang-chu"
+          href="/"
           onClick={(e) => handleNavClick('home', e)}
           className="flex items-center shrink-0 cursor-pointer"
           title="BrainZone"
@@ -111,7 +115,7 @@ export default function Header({ activeNav }) {
         {/* Desktop Navigation Links */}
         <nav className="hidden md:flex items-center gap-8" id="mainNav">
           <a
-            href="/#trang-chu"
+            href="/"
             data-nav="home"
             onClick={(e) => handleNavClick('home', e)}
             className={`navlink cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
@@ -119,7 +123,7 @@ export default function Header({ activeNav }) {
             Trang chủ
           </a>
           <a
-            href="/#khoa-hoc"
+            href="/khoa-hoc"
             data-nav="courses"
             onClick={(e) => handleNavClick('courses', e)}
             className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
@@ -211,7 +215,7 @@ export default function Header({ activeNav }) {
         onClick={(e) => e.currentTarget.classList.add('hidden')}
       >
         <a
-          href="/#trang-chu"
+          href="/"
           data-nav="home"
           onClick={(e) => handleNavClick('home', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
@@ -219,7 +223,7 @@ export default function Header({ activeNav }) {
           Trang chủ
         </a>
         <a
-          href="/#khoa-hoc"
+          href="/khoa-hoc"
           data-nav="courses"
           onClick={(e) => handleNavClick('courses', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
