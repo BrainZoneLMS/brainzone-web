@@ -1,19 +1,67 @@
-import React from 'react';
-import GrowthTimeChart, { GROWTH_DATASETS } from '../charts/GrowthTimeChart';
-import LatencyStreamChart from '../charts/LatencyStreamChart';
+import React, { useMemo } from 'react';
+import GrowthTimeChart from '../charts/GrowthTimeChart';
 
 export default function AdminDashboardTab({
   dashboardTimeRange,
   setDashboardTimeRange,
-  setCourseAnalyticsData
+  setCourseAnalyticsData,
+  metrics = null,
+  courseMetrics = null,
+  enrollmentMetrics = null
 }) {
+  const newUsersCount = Number(metrics?.newUsers ?? 0);
+  const totalUsersCount = Number(metrics?.total ?? 0);
+  const activeCoursesCount = Number(courseMetrics?.publishedCourses ?? 0);
+  const pendingReviewCount = Number(courseMetrics?.pendingReviewCourses ?? 0);
+  const newEnrollmentsPeriod = Number(enrollmentMetrics?.newEnrollmentsInPeriod ?? 0);
+  const totalEnrollmentsCount = Number(enrollmentMetrics?.totalEnrollments ?? 0);
+  const completionRate = Number(enrollmentMetrics?.platformCompletionRatePercent ?? 0);
+  const totalCompletions = Number(enrollmentMetrics?.totalCompletions ?? 0);
+  const activeLearnersPeriod = Number(enrollmentMetrics?.activeLearnersInPeriod ?? 0);
+
+  const topCourseRows = useMemo(() => {
+    const rawCourses = Array.isArray(courseMetrics?.topCourses) ? courseMetrics.topCourses : [];
+    const enrollmentStatsMap = new Map();
+    if (Array.isArray(enrollmentMetrics?.courseStats)) {
+      enrollmentMetrics.courseStats.forEach((stat) => {
+        if (stat?.courseId) {
+          enrollmentStatsMap.set(String(stat.courseId), stat);
+        }
+      });
+    }
+
+    return rawCourses.map((c) => {
+      const stat = enrollmentStatsMap.get(String(c.courseId));
+      const enrollNum = stat ? Number(stat.totalEnrollments ?? 0) : Number(c.enrolledCount ?? 0);
+      const compRate = stat ? Number(stat.completionRatePercent ?? 0) : null;
+      const revNum = Number(c.estimatedRevenue ?? 0);
+      const ratingVal = Number(c.ratingAvg ?? 0);
+      const revCount = Number(c.ratingCount ?? 0);
+
+      return {
+        courseId: c.courseId,
+        title: c.title || 'Khóa học',
+        category: c.categoryName || 'Chưa phân loại',
+        instructor: c.instructorId ? `GV #${String(c.instructorId).slice(0, 6).toUpperCase()}` : 'Giảng viên',
+        enrollments: enrollNum.toLocaleString('vi-VN'),
+        completionRate: compRate !== null ? `${compRate.toFixed(1)}%` : '--',
+        completion: compRate !== null ? `${compRate.toFixed(1)}%` : '--',
+        rating: ratingVal > 0 ? ratingVal.toFixed(1) : '0.0',
+        reviewsCount: revCount,
+        ratingText: ratingVal > 0 ? `${ratingVal.toFixed(1)} ★ (${revCount})` : 'Chưa có đánh giá',
+        estimatedRevenueFormatted: c.isFree ? 'Miễn phí' : `${revNum.toLocaleString('vi-VN')} đ`,
+        revenue: c.isFree ? 'Miễn phí' : `${revNum.toLocaleString('vi-VN')} đ`
+      };
+    });
+  }, [courseMetrics, enrollmentMetrics]);
+
   return (
       <section id="paneDashboard" className="space-y-6">
         {/* Heading */}
         <div>
           <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Báo cáo &amp; Tăng trưởng toàn sàn</h1>
           <p className="text-sm text-[#475467] mt-1">
-            Phân tích chuyên sâu về lượt ghi danh, hoạt động học tập thực tế và hiệu quả xuất bản khóa học.
+            Phân tích chuyên sâu về lượt ghi danh, hoạt động học tập thực tế và hiệu quả xuất bản khóa học từ dữ liệu hệ thống.
           </p>
         </div>
 
@@ -21,7 +69,7 @@ export default function AdminDashboardTab({
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-bold text-[#101828]">Chỉ Số Hoạt Động &amp; Tăng Trưởng:</span>
-            <span className="text-xs text-[#475467]">Tổng hợp dữ liệu theo chu kỳ phân tích</span>
+            <span className="text-xs text-[#475467]">Tổng hợp dữ liệu trực tiếp theo chu kỳ phân tích</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-[#101828]">Khoảng thời gian:</span>
@@ -41,33 +89,31 @@ export default function AdminDashboardTab({
         {/* 4 Core Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
           <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-            <div className="text-xs text-[#475467] font-sans font-medium">TỔNG HỌC VIÊN MỚI</div>
-            <div className="text-2xl font-bold text-[#101828] mt-2">+128</div>
-            <div className="text-xs text-emerald-600 font-sans mt-1 flex items-center gap-1">
-              <span className="material-symbols-outlined text-xs">trending_up</span>
-              ↑ 14.2% so với hôm qua
+            <div className="text-xs text-[#475467] font-sans font-medium">NGƯỜI DÙNG MỚI ({dashboardTimeRange.toUpperCase()})</div>
+            <div className="text-2xl font-bold text-[#101828] mt-2">+{newUsersCount.toLocaleString('vi-VN')}</div>
+            <div className="text-xs text-[#475467] font-sans mt-1">
+              Tổng hệ thống: {totalUsersCount.toLocaleString('vi-VN')} tài khoản
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
             <div className="text-xs text-[#475467] font-sans font-medium">KHÓA HỌC ĐANG HOẠT ĐỘNG</div>
-            <div className="text-2xl font-bold text-[#D92D20] mt-2">48</div>
-            <div className="text-xs text-[#475467] font-sans mt-1">4 khóa đang chờ duyệt</div>
+            <div className="text-2xl font-bold text-[#D92D20] mt-2">{activeCoursesCount.toLocaleString('vi-VN')}</div>
+            <div className="text-xs text-[#475467] font-sans mt-1">{pendingReviewCount} khóa đang chờ duyệt</div>
           </div>
 
           <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-            <div className="text-xs text-[#475467] font-sans font-medium">LƯỢT GHI DANH MỚI</div>
-            <div className="text-2xl font-bold text-[#101828] mt-2">342</div>
-            <div className="text-xs text-emerald-600 font-sans mt-1 flex items-center gap-1">
-              <span className="material-symbols-outlined text-xs">trending_up</span>
-              ↑ 8.6% so với tuần trước
+            <div className="text-xs text-[#475467] font-sans font-medium">LƯỢT GHI DANH MỚI ({dashboardTimeRange.toUpperCase()})</div>
+            <div className="text-2xl font-bold text-[#101828] mt-2">{newEnrollmentsPeriod.toLocaleString('vi-VN')}</div>
+            <div className="text-xs text-[#475467] font-sans mt-1">
+              Tổng tích lũy: {totalEnrollmentsCount.toLocaleString('vi-VN')} lượt
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
             <div className="text-xs text-[#475467] font-sans font-medium">TỶ LỆ HOÀN THÀNH KHÓA</div>
-            <div className="text-2xl font-bold text-emerald-600 mt-2">68.4%</div>
-            <div className="text-xs text-[#475467] font-sans mt-1">Mục tiêu quý: &gt; 65%</div>
+            <div className="text-2xl font-bold text-emerald-600 mt-2">{completionRate.toFixed(1)}%</div>
+            <div className="text-xs text-[#475467] font-sans mt-1">{totalCompletions.toLocaleString('vi-VN')} lượt đã hoàn thành</div>
           </div>
         </div>
 
@@ -79,7 +125,7 @@ export default function AdminDashboardTab({
                 <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
                 <h3 className="font-bold text-base text-[#101828]">Sơ Đồ Xu Hướng Tăng Trưởng Toàn Sàn Theo Thời Gian</h3>
               </div>
-              <p className="text-xs text-[#475467] mt-0.5">Biểu đồ so sánh số lượng học viên ghi danh mới và người dùng học tập tích cực theo từng mốc thời gian.</p>
+              <p className="text-xs text-[#475467] mt-0.5">Biểu đồ so sánh số lượng học viên ghi danh mới và người học hoạt động theo từng mốc thời gian.</p>
             </div>
 
             {/* Time Range Selector Buttons */}
@@ -114,7 +160,7 @@ export default function AdminDashboardTab({
               <div>
                 <div className="text-xs text-[#475467] font-sans">Ghi Danh Mới (Chu kỳ):</div>
                 <div className="text-sm font-bold text-[#101828]">
-                  {GROWTH_DATASETS[dashboardTimeRange]?.enrollmentsTotal || '1,420'} lượt
+                  {newEnrollmentsPeriod.toLocaleString('vi-VN')} lượt
                 </div>
               </div>
             </div>
@@ -126,19 +172,19 @@ export default function AdminDashboardTab({
               <div>
                 <div className="text-xs text-[#475467] font-sans">Người Học Tích Cực:</div>
                 <div className="text-sm font-bold text-[#101828]">
-                  {GROWTH_DATASETS[dashboardTimeRange]?.activeUsersTotal || '840'} người
+                  {activeLearnersPeriod.toLocaleString('vi-VN')} người
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
               <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <span className="material-symbols-outlined text-base">trending_up</span>
+                <span className="material-symbols-outlined text-base">check_circle</span>
               </span>
               <div>
-                <div className="text-xs text-[#475467] font-sans">Tốc Độ Tăng Trưởng:</div>
+                <div className="text-xs text-[#475467] font-sans">Hoàn Thành Toàn Sàn:</div>
                 <div className="text-sm font-bold text-emerald-600">
-                  {GROWTH_DATASETS[dashboardTimeRange]?.growthText || '+14.2%'}
+                  {totalCompletions.toLocaleString('vi-VN')} lượt ({completionRate.toFixed(1)}%)
                 </div>
               </div>
             </div>
@@ -146,7 +192,7 @@ export default function AdminDashboardTab({
 
           {/* Pure React Growth Chart */}
           <div className="h-72 sm:h-80 relative w-full">
-            <GrowthTimeChart timeRange={dashboardTimeRange} />
+            <GrowthTimeChart timeSeries={enrollmentMetrics?.timeSeries || []} />
           </div>
 
           {/* Chart Legend */}
@@ -173,73 +219,41 @@ export default function AdminDashboardTab({
               <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0]">
                 <tr>
                   <th className="py-3 px-4">TÊN KHÓA HỌC</th>
-                  <th className="py-3 px-4">GIẢNG VIÊN</th>
+                  <th className="py-3 px-4">DANH MỤC</th>
                   <th className="py-3 px-4">LƯỢT GHI DANH</th>
                   <th className="py-3 px-4">TỶ LỆ HOÀN THÀNH</th>
                   <th className="py-3 px-4">ĐÁNH GIÁ</th>
-                  <th className="py-3 px-4 text-right">DOANH THU</th>
+                  <th className="py-3 px-4 text-right">DOANH THU ƯỚC TÍNH</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {[
-                  {
-                    title: 'Thiết Kế Kiến Trúc Microservices',
-                    instructor: 'TS. Nguyễn Hoàng Nam',
-                    enrollments: '1,420',
-                    completionRate: '68.2%',
-                    rating: '4.9',
-                    reviewsCount: 328,
-                    quizPassRate: '84.2%',
-                    revenue: '1.240.000.000 đ'
-                  },
-                  {
-                    title: 'Distributed Tracing với OpenTelemetry',
-                    instructor: 'ThS. Phạm Tuấn Anh',
-                    enrollments: '840',
-                    completionRate: '72.4%',
-                    rating: '4.8',
-                    reviewsCount: 196,
-                    quizPassRate: '88.5%',
-                    revenue: '680.000.000 đ'
-                  },
-                  {
-                    title: 'Fullstack Web React & Node.js',
-                    instructor: 'Nguyễn Văn A',
-                    enrollments: '824',
-                    completionRate: '64.1%',
-                    rating: '4.7',
-                    reviewsCount: 215,
-                    quizPassRate: '79.0%',
-                    revenue: '620.000.000 đ'
-                  },
-                  {
-                    title: 'Lập Trình Flutter & Dart Toàn Diện',
-                    instructor: 'Vũ Đức Thịnh',
-                    enrollments: '650',
-                    completionRate: '59.8%',
-                    rating: '4.6',
-                    reviewsCount: 142,
-                    quizPassRate: '74.5%',
-                    revenue: '480.000.000 đ'
-                  }
-                ].map((item, idx) => (
-                  <tr
-                    key={idx}
-                    onClick={() => setCourseAnalyticsData(item)}
-                    className="hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3.5 px-4 font-semibold text-[#101828] hover:text-[#D92D20]">
-                      {item.title}
+                {topCourseRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-[#667085]">
+                      <span className="material-symbols-outlined text-2xl text-[#98A2B3] block mb-1">table_rows</span>
+                      <span>Chưa có dữ liệu hiệu suất khóa học từ Course Service.</span>
                     </td>
-                    <td className="py-3.5 px-4 text-[#475467]">{item.instructor}</td>
-                    <td className="py-3.5 px-4 font-mono font-medium text-[#101828]">{item.enrollments}</td>
-                    <td className="py-3.5 px-4 font-mono text-emerald-600 font-medium">{item.completionRate}</td>
-                    <td className="py-3.5 px-4">
-                      <span className="badge badge-navy">⭐ {item.rating}</span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-[#101828]">{item.revenue}</td>
                   </tr>
-                ))}
+                ) : (
+                  topCourseRows.map((item) => (
+                    <tr
+                      key={item.courseId || item.title}
+                      onClick={() => setCourseAnalyticsData(item)}
+                      className="hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3.5 px-4 font-semibold text-[#101828] hover:text-[#D92D20]">
+                        {item.title}
+                      </td>
+                      <td className="py-3.5 px-4 text-[#475467]">{item.category}</td>
+                      <td className="py-3.5 px-4 font-mono font-medium text-[#101828]">{item.enrollments}</td>
+                      <td className="py-3.5 px-4 font-mono text-emerald-600 font-medium">{item.completionRate}</td>
+                      <td className="py-3.5 px-4">
+                        <span className="badge badge-navy">⭐ {item.rating}</span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold text-[#101828]">{item.revenue}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

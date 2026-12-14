@@ -11,20 +11,20 @@ import enrollmentService from '../../api/enrollment-service';
 
 const FAQ_ITEMS = [
   {
-    q: 'Khóa học này có phù hợp với lập trình viên mới bắt đầu không?',
-    a: 'Khóa học này thuộc cấp độ Chuyên Sâu (Senior / Architect). Bạn cần nắm vững lập trình hướng đối tượng cơ bản (Java, Go, C# hoặc Node.js) và hiểu về cơ sở dữ liệu quan hệ SQL trước khi tham gia.'
+    q: 'Khóa học có yêu cầu kiến thức nền tảng trước khi học không?',
+    a: 'Mỗi khóa học đều hiển thị rõ cấp độ và đối tượng phù hợp ở phần thông tin tổng quan. Bạn có thể xem trước giáo trình và video học thử miễn phí để đánh giá độ phù hợp trước khi ghi danh.'
   },
   {
-    q: 'Tôi có cần trả phí để chạy các bài thực hành Lab không?',
-    a: 'Toàn bộ 14 bài Lab thực hành đều được thiết kế chạy trực tiếp trên máy tính cá nhân thông qua Docker Compose và minikube, không phát sinh chi phí cloud thuê ngoài.'
+    q: 'Tôi có thể truy cập video và tài liệu trong bao lâu sau khi ghi danh?',
+    a: 'Khi đã ghi danh thành công, bạn được quyền truy cập đầy đủ vào video bài giảng, tài liệu đính kèm và các bài kiểm tra đánh giá của khóa học mọi lúc.'
   },
   {
     q: 'Chứng chỉ số Ed25519 có thời hạn bao lâu và xác minh ở đâu?',
-    a: 'Chứng chỉ số tại BrainZone LMS có giá trị trọn đời, được bảo vệ bằng chữ ký mật mã Ed25519 trên sổ cái bất biến và có thể xác minh trực tuyến 24/7 tại Cổng Thẩm Định Chứng Chỉ.'
+    a: 'Chứng chỉ số tại BrainZone LMS có giá trị lâu dài, được bảo vệ bằng chữ ký mật mã Ed25519 và có thể xác minh trực tuyến tại Cổng Thẩm Định Chứng Chỉ.'
   },
   {
-    q: 'Tôi có thể xem lại video bài giảng sau khi hoàn thành khóa học không?',
-    a: 'Có. Khi đã ghi danh, bạn được quyền truy cập không giới hạn thời gian vào toàn bộ video VOD, mã nguồn bài giảng và các bản cập nhật bổ sung trong tương lai.'
+    q: 'Điều kiện để được cấp chứng chỉ hoàn thành khóa học là gì?',
+    a: 'Bạn cần hoàn thành tiến độ tối thiểu 90% bài giảng và vượt qua các bài kiểm tra đánh giá (nếu khóa học yêu cầu) theo quy định trên hệ thống.'
   }
 ];
 
@@ -75,25 +75,25 @@ export default function CourseDetailPage() {
         code: courseDetail.code || `#CRS-${String(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`,
         category: normalizedCategory,
         level: courseDetail.level || 'TẤT CẢ TRÌNH ĐỘ',
-        rating: courseDetail.rating || courseDetail.ratingAvg || 5.0,
-        reviews: courseDetail.reviewsCount || courseDetail.reviews || courseDetail.ratingCount || 0,
-        enrolled: courseDetail.enrolledCount || courseDetail.enrolled || 0,
-        hours: courseDetail.durationHours || courseDetail.hours || 0,
-        labs: courseDetail.labs || 0,
+        rating: courseDetail.rating ?? courseDetail.ratingAvg ?? 0,
+        reviews: courseDetail.reviewsCount ?? courseDetail.reviews ?? courseDetail.ratingCount ?? 0,
+        enrolled: courseDetail.enrolledCount ?? courseDetail.enrolled ?? 0,
+        hours: courseDetail.durationHours ?? courseDetail.hours ?? 0,
+        labs: courseDetail.labs ?? 0,
         price: courseDetail.price ?? 0,
-        originalPrice: courseDetail.originalPrice || courseDetail.price || 0,
+        originalPrice: courseDetail.originalPrice ?? 0,
         certificate: courseDetail.certificate || 'Ed25519',
         instructor: normalizedInstructor
       };
     }
     return {
       id: courseId,
-      title: courseLoading ? 'Đang tải thông tin khóa học...' : 'Khóa học',
+      title: courseLoading ? 'Đang tải thông tin khóa học...' : 'Không tìm thấy khóa học',
       desc: '',
-      code: `#CRS-${String(courseId || '8821').slice(0, 4).toUpperCase()}`,
-      category: 'CHUYÊN SÂU',
+      code: courseId ? `#CRS-${String(courseId).slice(0, 6).toUpperCase()}` : '#CRS',
+      category: 'CHUYÊN ĐỀ',
       level: 'TẤT CẢ TRÌNH ĐỘ',
-      rating: 5.0,
+      rating: 0,
       reviews: 0,
       enrolled: 0,
       hours: 0,
@@ -104,6 +104,27 @@ export default function CourseDetailPage() {
       instructor: 'Giảng viên phụ trách'
     };
   }, [courseDetail, courseId, courseLoading]);
+
+  const whatYouWillLearnItems = useMemo(() => {
+    const raw = courseDetail?.whatYouWillLearn;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.filter(Boolean);
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter(Boolean);
+      } catch {
+        return raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      }
+    }
+    return [];
+  }, [courseDetail]);
+
+  const totalChaptersCount = Array.isArray(curriculum) ? curriculum.length : 0;
+  const totalLessonsCount = useMemo(() => {
+    if (!Array.isArray(curriculum)) return 0;
+    return curriculum.reduce((sum, ch) => sum + (Array.isArray(ch?.lessons) ? ch.lessons.length : 0), 0);
+  }, [curriculum]);
 
   const { isAuthenticated, user } = useAuth();
   const { enrollCourse } = useEnrollment();
@@ -473,53 +494,76 @@ export default function CourseDetailPage() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <Link to="/" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</Link>
             <span>/</span>
-            <Link to="/khoa-hoc#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">Kiến Trúc Microservices</Link>
+            <Link to="/khoa-hoc#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">{course.category}</Link>
             <span>/</span>
-            <span className="text-[#0E1424] font-bold">Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</span>
+            <span className="text-[#0E1424] font-bold">{course.title}</span>
           </div>
-          <div className="hidden sm:flex items-center gap-2 text-xs sm:text-sm font-mono text-emerald-700 bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-            <span>Tuyển sinh Khóa K26 • Khai giảng tuần này</span>
-          </div>
+          {courseDetail && (
+            <div className="hidden sm:flex items-center gap-2 text-xs sm:text-sm font-mono text-emerald-700 bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span>Đang mở ghi danh trực tuyến</span>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Main Container */}
       <main className="wrap py-8 sm:py-12 space-y-10 flex-1">
+        {!courseLoading && !courseDetail ? (
+          <section className="bg-white rounded-3xl border border-dashed border-[#CBD5E1] p-12 text-center space-y-4">
+            <span className="material-symbols-outlined text-5xl text-[#98A2B3]">school</span>
+            <h1 className="text-2xl font-extrabold text-[#0E1424]">Không tìm thấy thông tin khóa học</h1>
+            <p className="text-sm sm:text-base text-[#6E6E7A] max-w-md mx-auto">
+              Khóa học này chưa được công bố hoặc đường dẫn không hợp lệ. Vui lòng chọn khóa học khác từ danh mục.
+            </p>
+            <div>
+              <Link
+                to="/khoa-hoc#danh-sach"
+                className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#E5382E] text-white font-bold text-sm"
+              >
+                <span className="material-symbols-outlined text-lg">arrow_back</span>
+                <span>Về danh sách khóa học</span>
+              </Link>
+            </div>
+          </section>
+        ) : (
+        <>
         {/* Course Header Banner */}
         <section className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-xs">
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-8 lg:gap-10 xl:gap-12 items-start">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="badge badge-red font-mono text-xs font-bold px-3 py-1">MICROSERVICES</span>
-                <span className="badge badge-amber font-mono text-xs font-bold px-3 py-1">CHUYÊN SÂU (ADVANCED)</span>
-                <span className="text-xs text-[#6E6E7A] font-mono">MÃ KHÓA HỌC: #CRS-8821</span>
+                <span className="badge badge-red font-mono text-xs font-bold px-3 py-1 uppercase">{course.category}</span>
+                <span className="badge badge-amber font-mono text-xs font-bold px-3 py-1 uppercase">{course.level}</span>
+                <span className="text-xs text-[#6E6E7A] font-mono">MÃ KHÓA HỌC: {course.code}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0E1424] tracking-tight leading-tight">
                 {course.title}
               </h1>
               <p className="text-sm sm:text-base text-[#555562] leading-relaxed max-w-2xl">
-                {course.desc}
+                {course.desc || 'Nội dung mô tả chi tiết đang được giảng viên cập nhật.'}
               </p>
 
               {/* Meta stats */}
               <div className="flex flex-wrap items-center gap-y-2.5 gap-x-6 text-xs sm:text-sm font-medium text-[#6E6E7A] pt-2">
                 <span className="flex items-center gap-1.5 text-amber-500 font-bold">
                   <span className="material-symbols-outlined text-base">star</span>
-                  <span className="text-[#0E1424]">{course.rating}</span>
-                  <span className="text-[#6E6E7A] font-normal">({course.reviews?.toLocaleString('en-US') || '1,420'} đánh giá)</span>
+                  <span className="text-[#0E1424]">{Number(course.rating || 0).toFixed(1)}</span>
+                  <span className="text-[#6E6E7A] font-normal">({Number(course.reviews || 0).toLocaleString('vi-VN')} đánh giá)</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-[#E5382E]">groups</span>
-                  <span>{course.enrolled?.toLocaleString('en-US') || '14,820'} kỹ sư theo học</span>
+                  <span>{Number(course.enrolled || 0).toLocaleString('vi-VN')} học viên theo học</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-[#E5382E]">schedule</span>
-                  <span>{course.hours || 48} giờ video VOD • 14 bài Lab</span>
+                  <span>
+                    {course.hours > 0 ? `${course.hours} giờ bài giảng` : `${totalLessonsCount} bài học`}
+                  </span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base text-emerald-600">verified</span>
-                  <span>Chứng chỉ số Ed25519</span>
+                  <span>Chứng chỉ số {course.certificate}</span>
                 </span>
               </div>
             </div>
@@ -530,11 +574,11 @@ export default function CourseDetailPage() {
                 <span className="text-xs font-semibold text-[#6E6E7A] tracking-wide">Học phí trọn gói khóa học</span>
                 <div className="flex flex-wrap items-baseline gap-3">
                   <span className="text-2xl sm:text-3xl font-extrabold text-[#E5382E] tracking-tight whitespace-nowrap">
-                    {course.price > 0 ? `${course.price.toLocaleString('vi-VN')} đ` : 'Miễn phí'}
+                    {course.price > 0 ? `${Number(course.price).toLocaleString('vi-VN')} đ` : 'Miễn phí'}
                   </span>
-                  {course.price > 0 && (
+                  {course.price > 0 && course.originalPrice > course.price && (
                     <span className="text-sm sm:text-base text-slate-400 line-through whitespace-nowrap">
-                      4,500,000 đ
+                      {Number(course.originalPrice).toLocaleString('vi-VN')} đ
                     </span>
                   )}
                 </div>
@@ -564,11 +608,11 @@ export default function CourseDetailPage() {
               <div className="pt-3 border-t border-[#ECECF1] text-xs sm:text-sm text-[#555562] space-y-2.5">
                 <div className="flex items-center gap-2.5">
                   <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
-                  <span>Quyền truy cập video VOD trọn đời</span>
+                  <span>Quyền truy cập bài giảng trực tuyến</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
-                  <span>Tài liệu &amp; 14 bài Lab Docker/K8s</span>
+                  <span>Tài liệu đính kèm &amp; bài kiểm tra đánh giá</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <span className="material-symbols-outlined text-base text-emerald-600 shrink-0">check</span>
@@ -585,21 +629,20 @@ export default function CourseDetailPage() {
             <span className="material-symbols-outlined text-emerald-600 text-2xl">task_alt</span>
             <span>Bạn Sẽ Học Được Gì Trong Khóa Học Này</span>
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm sm:text-base text-[#3F3F49]">
-            {[
-              'Làm chủ phân rã hệ thống Monolith phức tạp sang Microservices theo Domain-Driven Design (DDD).',
-              'Xử lý Transaction phân tán bằng Saga Orchestration, ngăn chặn tình trạng dữ liệu mồ côi (Ghost Records).',
-              'Ứng dụng Transactional Outbox Pattern và Debezium CDC đảm bảo giao tiếp tin cậy qua Kafka.',
-              'Tối ưu hóa bộ nhớ đệm đa tầng Redis, chống bão Cache Stampede và đảm bảo độ trễ p99 dưới 15ms.',
-              'Giám sát phân tán toàn diện với OpenTelemetry, Grafana, Jaeger và Prometheus.',
-              'Thực hành hoàn chỉnh 14 bài Lab trên Docker Compose và môi trường Kubernetes cục bộ.'
-            ].map((item, idx) => (
-              <div key={idx} className="flex items-start gap-3.5 p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-slate-100">
-                <span className="material-symbols-outlined text-emerald-600 text-xl mt-0.5 shrink-0">check_circle</span>
-                <span>{item}</span>
-              </div>
-            ))}
-          </div>
+          {whatYouWillLearnItems.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-sm text-[#6E6E7A] text-center">
+              Mục tiêu và kết quả đạt được của khóa học đang được giảng viên cập nhật.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm sm:text-base text-[#3F3F49]">
+              {whatYouWillLearnItems.map((item, idx) => (
+                <div key={idx} className="flex items-start gap-3.5 p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-slate-100">
+                  <span className="material-symbols-outlined text-emerald-600 text-xl mt-0.5 shrink-0">check_circle</span>
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Syllabus / Curriculum Tree */}
@@ -608,7 +651,7 @@ export default function CourseDetailPage() {
             <div>
               <h3 className="font-extrabold text-xl sm:text-2xl text-[#0E1424]">Đề Cương &amp; Giáo Trình Chi Tiết</h3>
               <p className="text-sm sm:text-base text-[#6E6E7A] mt-1">
-                5 Chương Mục • 24 Bài Học (Video &amp; Reading) • 14 Bài Thực Hành Lab • 1 Bài Thi Đánh Giá
+                {totalChaptersCount} Chương Mục • {totalLessonsCount} Bài Học
               </p>
             </div>
             <span className="badge badge-green text-xs font-mono font-bold px-3.5 py-1.5 whitespace-nowrap self-start sm:self-auto">
@@ -672,91 +715,11 @@ export default function CourseDetailPage() {
                 </div>
               ))
             ) : (
-              <>
-                {/* Chapter 1 */}
-                <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
-                  <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
-                      <span>Chương 1: Nền Tảng &amp; Phân Rã Domain-Driven Design (DDD)</span>
-                    </div>
-                    <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">3 bài học • 4h 15m</span>
-                  </div>
-                  <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
-                    <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-emerald-600 text-xl">play_circle</span>
-                        <span className="font-medium text-[#17171C]">1.1. Strategic Design: Bounded Contexts &amp; Subdomains</span>
-                        <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">VIDEO • HỌC THỬ</span>
-                      </div>
-                      <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
-                        <span className="text-[#6E6E7A]">18:20</span>
-                        <Link to={`/learn-player?courseId=${courseId}&preview=1`} className="text-[#E5382E] font-bold hover:underline">Học thử</Link>
-                      </div>
-                    </div>
-                    <div className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors">
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-blue-600 text-xl">article</span>
-                        <span className="font-medium text-[#17171C]">1.2. Hướng dẫn thiết lập Aggregate Roots &amp; Boundaries</span>
-                        <span className="badge badge-blue text-xs font-mono font-bold px-2 py-0.5">BÀI ĐỌC • HỌC THỬ</span>
-                      </div>
-                      <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
-                        <span className="text-[#6E6E7A]">15 phút đọc</span>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenFreeReading('1.2. Hướng dẫn thiết lập Aggregate Roots & Consistency Boundaries')}
-                          className="text-blue-600 font-bold hover:underline cursor-pointer"
-                        >
-                          Đọc thử
-                        </button>
-                      </div>
-                    </div>
-                    <div
-                      onClick={() => handleOpenLockedLesson('1.3. Triển khai Domain Events với Spring Boot 3', 'video')}
-                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                        <span>1.3. Triển khai Domain Events với Spring Boot 3</span>
-                      </div>
-                      <span className="font-mono text-xs sm:text-sm shrink-0">28:10</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Chapter 2 */}
-                <div className="rounded-2xl border border-[#ECECF1] overflow-hidden">
-                  <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
-                      <span>Chương 2: Giao Tiếp Bất Đồng Bộ &amp; Apache Kafka</span>
-                    </div>
-                    <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">4 bài học • 6h 30m</span>
-                  </div>
-                  <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
-                    <div
-                      onClick={() => handleOpenLockedLesson('2.1. Kafka Partitioning & Consumer Lag', 'video')}
-                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                        <span>2.1. Kafka Partitioning, Ordering Guarantees &amp; Consumer Lag</span>
-                      </div>
-                      <span className="font-mono text-xs sm:text-sm shrink-0">32:45</span>
-                    </div>
-                    <div
-                      onClick={() => handleOpenLockedLesson('2.2. Xử lý Consumer Rebalance Protocol', 'video')}
-                      className="p-4 flex items-center justify-between hover:bg-[#F8FAFC] text-[#6E6E7A] cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-slate-400 text-lg">lock</span>
-                        <span>2.2. Xử lý Consumer Rebalance Protocol &amp; Static Membership</span>
-                      </div>
-                      <span className="font-mono text-xs sm:text-sm shrink-0">26:15</span>
-                    </div>
-                  </div>
-                </div>
-              </>
+              <div className="p-8 rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-center space-y-2">
+                <span className="material-symbols-outlined text-3xl text-[#98A2B3]">menu_book</span>
+                <p className="text-sm font-bold text-[#0E1424]">Khóa học chưa có đề cương bài giảng</p>
+                <p className="text-xs text-[#6E6E7A]">Giảng viên đang hoàn thiện danh sách chương và bài học.</p>
+              </div>
             )}
           </div>
         </section>
@@ -883,14 +846,22 @@ export default function CourseDetailPage() {
 
           {/* Reviews List */}
           <div className="space-y-4">
-            {filteredReviews.map((rev) => (
-              <ReviewCard
-                key={rev.id}
-                review={rev}
-                onEdit={() => handleOpenWriteReview()}
-                onDelete={() => handleDeleteReview(rev.id)}
-              />
-            ))}
+            {filteredReviews.length === 0 ? (
+              <div className="p-8 rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-center space-y-2">
+                <span className="material-symbols-outlined text-3xl text-[#98A2B3]">rate_review</span>
+                <p className="text-sm font-bold text-[#0E1424]">Chưa có đánh giá nào cho khóa học này</p>
+                <p className="text-xs text-[#6E6E7A]">Hãy là người đầu tiên chia sẻ trải nghiệm sau khi tham gia học.</p>
+              </div>
+            ) : (
+              filteredReviews.map((rev) => (
+                <ReviewCard
+                  key={rev.id}
+                  review={rev}
+                  onEdit={() => handleOpenWriteReview()}
+                  onDelete={() => handleDeleteReview(rev.id)}
+                />
+              ))
+            )}
           </div>
         </section>
 
@@ -919,6 +890,8 @@ export default function CourseDetailPage() {
             ))}
           </div>
         </section>
+        </>
+        )}
       </main>
 
       {/* ================= MODAL: ENROLLMENT CONFIRM ================= */}

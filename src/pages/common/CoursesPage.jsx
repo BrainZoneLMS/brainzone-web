@@ -7,107 +7,12 @@ import RecommendedCoursesSection from '../../components/common/RecommendedCourse
 import '../../styles/home.css';
 import courseService from '../../api/course-service';
 
-const INSTRUCTORS_DATA = [
-  {
-    key: 'nam',
-    name: 'TS. Nguyễn Hoàng Nam',
-    title: 'Giảng viên Lập trình & Hệ thống',
-    bio: 'Phát triển Phần mềm • Thiết kế Hệ thống • CSDL SQL & NoSQL • 15 năm kinh nghiệm.',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-1.png'
-  },
-  {
-    key: 'duc',
-    name: 'ThS. Trần Minh Đức',
-    title: 'Giảng viên Cloud & DevOps',
-    bio: 'Điện toán Đám mây • Container • Tự động hóa vận hành CI/CD.',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-2.png'
-  },
-  {
-    key: 'thanh',
-    name: 'KS. Đinh Thị Nguyệt Thanh',
-    title: 'Giảng viên Dữ liệu & AI',
-    bio: 'Khoa học Dữ liệu • Học máy Ứng dụng • Phân tích & Trực quan hóa dữ liệu.',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Women-2.png'
-  },
-  {
-    key: 'bao',
-    name: 'KS. Lê Quốc Bảo',
-    title: 'Giảng viên Web & Bảo mật',
-    bio: 'Lập trình Web Fullstack • An toàn Thông tin • Thiết kế API chuẩn mực.',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Man-3.png'
-  }
-];
-
-const INSTRUCTORS_MAP = {
-  nam: INSTRUCTORS_DATA[0],
-  duc: INSTRUCTORS_DATA[1],
-  thanh: INSTRUCTORS_DATA[2],
-  bao: INSTRUCTORS_DATA[3]
-};
-
 const DIFF_LABELS = {
   ADV: 'Chuyên sâu',
   INT: 'Trung cấp',
   BEG: 'Nền tảng',
   ALL: 'Mọi cấp độ'
 };
-
-const DEFAULT_CATEGORIES = [
-  {
-    id: 'cat-software',
-    categoryId: 'cat-software',
-    name: 'Lập trình & Phát triển Phần mềm',
-    code: 'software',
-    description: 'Từ nền tảng tư duy thuật toán đến xây dựng ứng dụng Web, Mobile hoàn chỉnh.',
-    iconUrl: null,
-    courseCount: 4
-  },
-  {
-    id: 'cat-cloud',
-    categoryId: 'cat-cloud',
-    name: 'Điện toán Đám mây & DevOps',
-    code: 'cloud',
-    description: 'Triển khai ứng dụng với Container, Linux, CI/CD và quản trị hạ tầng đám mây.',
-    iconUrl: null,
-    courseCount: 3
-  },
-  {
-    id: 'cat-ai-data',
-    categoryId: 'cat-ai-data',
-    name: 'Khoa học Dữ liệu & Trí tuệ Nhân tạo',
-    code: 'ai-data',
-    description: 'Phân tích dữ liệu với Python, Machine Learning và ứng dụng AI vào thực tiễn.',
-    iconUrl: null,
-    courseCount: 3
-  },
-  {
-    id: 'cat-database',
-    categoryId: 'cat-database',
-    name: 'Cơ sở dữ liệu & Quản trị Hệ thống',
-    code: 'database',
-    description: 'Thiết kế CSDL quan hệ, tối ưu truy vấn SQL, lưu trữ và sao lưu an toàn.',
-    iconUrl: null,
-    courseCount: 2
-  },
-  {
-    id: 'cat-security',
-    categoryId: 'cat-security',
-    name: 'An toàn Thông tin & Bảo mật Ứng dụng',
-    code: 'security',
-    description: 'Xác thực người dùng, phân quyền, bảo vệ dữ liệu và kiểm thử an toàn web.',
-    iconUrl: null,
-    courseCount: 2
-  },
-  {
-    id: 'cat-design',
-    categoryId: 'cat-design',
-    name: 'Thiết kế Sản phẩm & Trải nghiệm Người dùng',
-    code: 'design',
-    description: 'Tư duy thiết kế giao diện UI/UX, nguyên lý trực quan hóa và trải nghiệm học tập số.',
-    iconUrl: null,
-    courseCount: 2
-  }
-];
 
 export const resolveCategoryImageUrl = (cat) => {
   if (!cat) return null;
@@ -389,7 +294,7 @@ export default function CoursesPage() {
   };
 
   const displayCategories = useMemo(() => {
-    const source = categoriesList.length > 0 ? categoriesList : DEFAULT_CATEGORIES;
+    const source = Array.isArray(categoriesList) ? categoriesList : [];
     return source.map((cat, idx) => {
       const id = cat.categoryId || cat.id || cat.category_id || `cat-${idx + 1}`;
       const code = cat.code || cat.slug || id;
@@ -433,6 +338,26 @@ export default function CoursesPage() {
       name: 'Chuyên đề đang chọn'
     };
   }, [displayCategories, selectedCat]);
+
+  const availableInstructors = useMemo(() => {
+    const seen = new Map();
+    (serverCourses || []).forEach((c) => {
+      const name = String(c?.instructor || '').trim();
+      if (!name || name === 'Giảng viên') return;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, {
+          key,
+          name,
+          avatar: c.instructorAvatar || null,
+          courseCount: 1
+        });
+      } else {
+        seen.get(key).courseCount += 1;
+      }
+    });
+    return Array.from(seen.values());
+  }, [serverCourses]);
 
   const categoryTotalPages = Math.ceil(displayCategories.length / PAGE_SIZE) || 1;
   const paginatedCategories = useMemo(() => {
@@ -621,43 +546,50 @@ export default function CoursesPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {INSTRUCTORS_DATA.map(t => (
-                  <div
-                    key={t.key}
-                    onClick={() => {
-                      setSelectedInst(t.key);
-                      document.getElementById('danh-sach')?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                    className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all cursor-pointer"
-                    title={`Xem các khóa học của ${t.name}`}
-                  >
-                    <div className="ph aspect-[4/5] overflow-hidden bg-slate-100 relative">
-                      <img
-                        src={t.avatar}
-                        alt={t.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      <div className="absolute inset-0 bg-brand-500/0 group-hover:bg-brand-500/10 transition-colors pointer-events-none flex items-end justify-center pb-3">
-                        <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-navy-900/80 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-md backdrop-blur">
-                          Xem khóa học →
-                        </span>
+              {availableInstructors.length === 0 ? (
+                <div className="bg-[#F8FAFC] rounded-2xl border border-dashed border-[#CBD5E1] p-10 text-center space-y-2">
+                  <span className="material-symbols-outlined text-4xl text-[#98A2B3]">school</span>
+                  <p className="text-sm sm:text-base font-bold text-[#0E1424]">
+                    Chưa có giảng viên công bố khóa học
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#6E6E7A]">
+                    Danh sách giảng viên sẽ tự động cập nhật khi hệ thống có khóa học được xuất bản.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {availableInstructors.slice(0, 4).map((t) => (
+                    <div
+                      key={t.key}
+                      onClick={() => {
+                        setSelectedInst(t.key);
+                        document.getElementById('danh-sach')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all cursor-pointer p-5 space-y-3"
+                      title={`Xem các khóa học của ${t.name}`}
+                    >
+                      <div className="w-16 h-16 rounded-2xl bg-[#FDECEB] text-[#E5382E] flex items-center justify-center font-extrabold text-xl overflow-hidden mx-auto">
+                        {t.avatar ? (
+                          <img src={t.avatar} alt={t.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span>{t.name.slice(0, 2).toUpperCase()}</span>
+                        )}
+                      </div>
+                      <div className="text-center space-y-1">
+                        <div className="text-sm sm:text-base font-bold text-[#0E1424] group-hover:text-brand-500 transition-colors">
+                          {t.name}
+                        </div>
+                        <div className="text-xs font-semibold text-[#E5382E]">
+                          Giảng viên BrainZone
+                        </div>
+                        <div className="text-xs text-[#6E6E7A]">
+                          {t.courseCount} khóa học đang giảng dạy
+                        </div>
                       </div>
                     </div>
-                    <div className="p-4 space-y-1">
-                      <div className="text-sm sm:text-base font-bold text-[#0E1424] group-hover:text-brand-500 transition-colors">
-                        {t.name}
-                      </div>
-                      <div className="text-xs sm:text-sm font-semibold text-[#E5382E]">
-                        {t.title}
-                      </div>
-                      <div className="text-xs text-[#6E6E7A] leading-relaxed">
-                        {t.bio}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
 
@@ -799,10 +731,11 @@ export default function CoursesPage() {
                         className="fsel block w-full bg-white border border-[#ECECF1] rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold appearance-none"
                       >
                         <option value="all">Tất cả giảng viên</option>
-                        <option value="nam">TS. Nguyễn Hoàng Nam</option>
-                        <option value="duc">ThS. Trần Minh Đức</option>
-                        <option value="thanh">KS. Đinh Thị Nguyệt Thanh</option>
-                        <option value="bao">KS. Lê Quốc Bảo</option>
+                        {availableInstructors.map((inst) => (
+                          <option key={inst.key} value={inst.key}>
+                            {inst.name}
+                          </option>
+                        ))}
                       </select>
                       <span className="material-symbols-outlined pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-2xl text-[#6E6E7A] group-focus-within:text-brand-500 transition-colors">
                         expand_more
@@ -910,6 +843,14 @@ export default function CoursesPage() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                ) : paginatedCategories.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-[#CBD5E1] p-12 text-center space-y-3">
+                    <span className="material-symbols-outlined text-4xl text-[#98A2B3]">category</span>
+                    <h4 className="text-lg font-bold text-[#0E1424]">Chưa có chuyên đề nào được công bố</h4>
+                    <p className="text-sm text-[#6E6E7A] max-w-md mx-auto">
+                      Hệ thống chưa có danh mục chuyên đề từ Course Service. Quản trị viên có thể tạo danh mục mới trong Admin Console.
+                    </p>
                   </div>
                 ) : !isCategoryListView ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1268,12 +1209,16 @@ export default function CoursesPage() {
                           </p>
 
                           <div className="flex items-center gap-2.5 text-sm sm:text-base text-[#17171C]">
-                            <span className="inst-avatar ph w-7 h-7 sm:w-8 sm:h-8 rounded-full shrink-0 overflow-hidden">
-                              <img
-                                src={c.instructorAvatar || INSTRUCTORS_MAP[c.i]?.avatar || INSTRUCTORS_DATA[0].avatar}
-                                alt=""
-                                className="w-full h-full object-cover"
-                              />
+                            <span className="inst-avatar w-7 h-7 sm:w-8 sm:h-8 rounded-full shrink-0 overflow-hidden bg-[#FDECEB] text-[#E5382E] flex items-center justify-center font-bold text-xs">
+                              {c.instructorAvatar ? (
+                                <img
+                                  src={c.instructorAvatar}
+                                  alt={c.instructor || 'Giảng viên'}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span>{(c.instructor || 'GV').slice(0, 2).toUpperCase()}</span>
+                              )}
                             </span>
                             <span className="font-semibold">{c.instructor}</span>
                           </div>

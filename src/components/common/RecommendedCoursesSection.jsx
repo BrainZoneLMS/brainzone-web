@@ -2,123 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import recommendationService from '../../api/recommendation-service';
 
-const FALLBACK_RECOMMENDATIONS = [
-  {
-    courseId: 'rec-spring-boot-microservices',
-    title: 'Spring Boot 4 & Kiến trúc Microservices Thực chiến',
-    category: 'Backend Engineering',
-    level: 'INTERMEDIATE',
-    levelLabel: 'Trung cấp',
-    instructor: 'TS. Nguyễn Minh Quân',
-    ratingAvg: 4.9,
-    ratingCount: 312,
-    enrolledCount: 1420,
-    estimatedHours: 24,
-    isFree: false,
-    priceLabel: '690.000đ',
-    reason: 'Phù hợp sau khóa Java Core & OOP',
-    reasonType: 'CONTENT',
-    matchScore: 96,
-    accentBg: 'from-[#0B4B52] to-[#136F78]',
-    skills: ['Java 21', 'Spring Boot 4', 'RabbitMQ'],
-  },
-  {
-    courseId: 'rec-postgresql-tuning',
-    title: 'PostgreSQL 16: Thiết kế CSDL & Tối ưu Truy vấn',
-    category: 'Cơ sở dữ liệu',
-    level: 'INTERMEDIATE',
-    levelLabel: 'Trung cấp',
-    instructor: 'ThS. Trần Quốc Bảo',
-    ratingAvg: 4.8,
-    ratingCount: 218,
-    enrolledCount: 980,
-    estimatedHours: 16,
-    isFree: true,
-    priceLabel: 'Miễn phí',
-    reason: 'Kỹ năng bổ trợ lộ trình Backend',
-    reasonType: 'HYBRID',
-    matchScore: 93,
-    accentBg: 'from-[#1D4E89] to-[#2B6CB0]',
-    skills: ['PostgreSQL', 'Indexing', 'Flyway'],
-  },
-  {
-    courseId: 'rec-docker-devops',
-    title: 'Docker Compose & Triển khai Hệ thống Phân tán',
-    category: 'DevOps & Hạ tầng',
-    level: 'BEGINNER',
-    levelLabel: 'Cơ bản',
-    instructor: 'KS. Lê Hoàng Nam',
-    ratingAvg: 4.8,
-    ratingCount: 274,
-    enrolledCount: 1650,
-    estimatedHours: 14,
-    isFree: true,
-    priceLabel: 'Miễn phí',
-    reason: 'Học viên có lộ trình tương tự đã chọn',
-    reasonType: 'COLLABORATIVE',
-    matchScore: 91,
-    accentBg: 'from-[#0F766E] to-[#14B8A6]',
-    skills: ['Docker', 'Redis', 'Nginx'],
-  },
-  {
-    courseId: 'rec-react-typescript',
-    title: 'React 19 & Kiến trúc Frontend Đa nền tảng',
-    category: 'Frontend Development',
-    level: 'INTERMEDIATE',
-    levelLabel: 'Trung cấp',
-    instructor: 'ThS. Phạm Thảo Vy',
-    ratingAvg: 4.7,
-    ratingCount: 185,
-    enrolledCount: 890,
-    estimatedHours: 20,
-    isFree: false,
-    priceLabel: '540.000đ',
-    reason: 'Mở rộng sang Fullstack Web & Mobile',
-    reasonType: 'HYBRID',
-    matchScore: 88,
-    accentBg: 'from-[#9A3412] to-[#C2410C]',
-    skills: ['React 19', 'REST API', 'Tailwind'],
-  },
-  {
-    courseId: 'rec-python-scikit',
-    title: 'Học máy Ứng dụng với Python và Scikit-learn',
-    category: 'Trí tuệ nhân tạo',
-    level: 'BEGINNER',
-    levelLabel: 'Cơ bản',
-    instructor: 'TS. Vũ Đức Anh',
-    ratingAvg: 4.9,
-    ratingCount: 405,
-    enrolledCount: 2110,
-    estimatedHours: 22,
-    isFree: true,
-    priceLabel: 'Miễn phí',
-    reason: 'Chủ đề khám phá được đánh giá cao',
-    reasonType: 'EXPLORE',
-    matchScore: 85,
-    accentBg: 'from-[#312E81] to-[#4338CA]',
-    skills: ['Python', 'Scikit-learn', 'TF-IDF'],
-  },
-  {
-    courseId: 'rec-system-design',
-    title: 'Thiết kế Hệ thống Chịu tải Cao & Resilience Patterns',
-    category: 'Kiến trúc Phần mềm',
-    level: 'ADVANCED',
-    levelLabel: 'Nâng cao',
-    instructor: 'TS. Nguyễn Minh Quân',
-    ratingAvg: 4.9,
-    ratingCount: 164,
-    enrolledCount: 740,
-    estimatedHours: 18,
-    isFree: false,
-    priceLabel: '790.000đ',
-    reason: 'Tiến cấp trình độ từ Microservices',
-    reasonType: 'CONTENT',
-    matchScore: 84,
-    accentBg: 'from-[#1E293B] to-[#334155]',
-    skills: ['Circuit Breaker', 'Caching', 'Outbox'],
-  },
-];
-
 export default function RecommendedCoursesSection({
   placement = 'HOME',
   enrolledCourseIds = [],
@@ -127,10 +10,11 @@ export default function RecommendedCoursesSection({
   const [dismissedIds, setDismissedIds] = useState([]);
   const [lastDismissed, setLastDismissed] = useState(null);
   const [telemetryCount, setTelemetryCount] = useState(0);
-  const [apiItems, setApiItems] = useState(null);
+  const [apiItems, setApiItems] = useState([]);
   const [impressionId, setImpressionId] = useState(null);
   const [modelVersion, setModelVersion] = useState('hybrid-v1.0');
   const [isLiveApi, setIsLiveApi] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Chuẩn hóa danh sách ID khóa đã học thành chuỗi ổn định để tránh gọi lặp API khi parent re-render với mảng [] mới
   const enrolledKey = Array.isArray(enrolledCourseIds)
@@ -139,6 +23,7 @@ export default function RecommendedCoursesSection({
 
   useEffect(() => {
     let active = true;
+    setIsLoading(true);
     const excludeIds = enrolledKey ? enrolledKey.split(',').filter(Boolean) : [];
     recommendationService
       .getMyRecommendations({
@@ -147,15 +32,21 @@ export default function RecommendedCoursesSection({
         excludeIds,
       })
       .then((data) => {
-        if (!active || !data?.items?.length) return;
-        setApiItems(data.items);
-        setImpressionId(data.impressionId || null);
-        setModelVersion(data.modelVersion || 'hybrid-v1.0');
+        if (!active) return;
+        const items = Array.isArray(data?.items) ? data.items : [];
+        setApiItems(items);
+        setImpressionId(data?.impressionId || null);
+        if (data?.modelVersion) setModelVersion(data.modelVersion);
         setIsLiveApi(true);
       })
       .catch(() => {
-        // Fail-open graceful degradation: keep local fallback recommendations
-        if (active) setIsLiveApi(false);
+        if (active) {
+          setApiItems([]);
+          setIsLiveApi(false);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
       });
     return () => {
       active = false;
@@ -165,7 +56,7 @@ export default function RecommendedCoursesSection({
   const visibleCourses = useMemo(() => {
     const enrolledSet = new Set(enrolledKey ? enrolledKey.split(',').filter(Boolean) : []);
     const dismissedSet = new Set(dismissedIds);
-    const source = apiItems && apiItems.length > 0 ? apiItems : FALLBACK_RECOMMENDATIONS;
+    const source = Array.isArray(apiItems) ? apiItems : [];
     return source
       .filter((c) => !enrolledSet.has(String(c.courseId)) && !dismissedSet.has(c.courseId))
       .slice(0, maxItems);
@@ -256,14 +147,54 @@ export default function RecommendedCoursesSection({
               </button>
             )}
             <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#ECECF1] text-[11px] font-mono text-[#6E6E7A]">
-              <span className={`w-2 h-2 rounded-full ${isLiveApi ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
-              model: {modelVersion} {isLiveApi ? '• live' : '• fallback'}{telemetryCount > 0 ? ` • feedback: ${telemetryCount}` : ''}
+              <span className={`w-2 h-2 rounded-full ${isLiveApi ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
+              model: {modelVersion} {isLiveApi ? '• live' : '• offline'}{telemetryCount > 0 ? ` • feedback: ${telemetryCount}` : ''}
             </span>
           </div>
         </div>
 
         {/* Cards Grid */}
-        {visibleCourses.length === 0 ? (
+        {isLoading ? (
+          <div
+            className={
+              isDashboard
+                ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
+                : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5'
+            }
+          >
+            {Array.from({ length: Math.min(4, maxItems) }).map((_, idx) => (
+              <div key={idx} className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden animate-pulse">
+                <div className="h-28 bg-slate-200" />
+                <div className="p-4 space-y-3">
+                  <div className="h-4 bg-slate-200 rounded w-3/4" />
+                  <div className="h-3 bg-slate-200 rounded w-1/2" />
+                  <div className="h-8 bg-slate-200 rounded-xl w-full mt-2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (!apiItems || apiItems.length === 0) ? (
+          <div className="p-8 sm:p-10 text-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white space-y-2.5">
+            <span className="material-symbols-outlined text-4xl text-[#98A2B3]">auto_awesome</span>
+            <p className="text-sm sm:text-base font-bold text-[#0E1424]">
+              Chưa có khóa học đề xuất phù hợp lúc này
+            </p>
+            <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-md mx-auto">
+              Hệ thống gợi ý đang chờ dữ liệu khóa học công bố từ hệ thống hoặc học viên chưa phát sinh lịch sử học tập.
+            </p>
+            {!isDashboard && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('danh-sach')?.scrollIntoView({ behavior: 'smooth' })}
+                  className="px-4 py-2 rounded-xl bg-[#0B4B52] text-white text-xs font-bold hover:opacity-90 cursor-pointer"
+                >
+                  Khám phá danh sách khóa học
+                </button>
+              </div>
+            )}
+          </div>
+        ) : visibleCourses.length === 0 ? (
           <div className="p-8 text-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white space-y-2">
             <p className="text-sm font-semibold text-[#0E1424]">
               Bạn đã ẩn toàn bộ các gợi ý hiện tại.

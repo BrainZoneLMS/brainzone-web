@@ -1,50 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 
-const GROWTH_DATASETS = {
-  '24h': {
-    labels: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', 'Hiện tại'],
-    enrollments: [45, 20, 85, 140, 210, 342, 128],
-    activeUsers: [320, 180, 540, 890, 1420, 1842, 1100],
-    peak: '342 lượt (18:00)',
-    avg: '138 lượt / giờ',
-    total: '967 lượt (+14.2%)'
-  },
-  '7d': {
-    labels: ['T2 (16/09)', 'T3 (17/09)', 'T4 (18/09)', 'T5 (19/09)', 'T6 (20/09)', 'T7 (21/09)', 'CN (22/09)'],
-    enrollments: [185, 240, 210, 310, 290, 452, 380],
-    activeUsers: [1240, 1450, 1380, 1620, 1750, 2100, 1842],
-    peak: '452 lượt / ngày',
-    avg: '295 lượt / ngày',
-    total: '2,067 lượt (+18.4%)'
-  },
-  '30d': {
-    labels: ['Tuần 1 (01-07)', 'Tuần 2 (08-14)', 'Tuần 3 (15-21)', 'Tuần 4 (22-28)'],
-    enrollments: [1420, 1650, 1890, 2067],
-    activeUsers: [5200, 6100, 6800, 7420],
-    peak: '2,067 lượt / tuần',
-    avg: '1,756 lượt / tuần',
-    total: '7,027 lượt (+22.8%)'
-  },
-  '12m': {
-    labels: ['T10', 'T11', 'T12', 'T01', 'T02', 'T03', 'T04', 'T05', 'T06', 'T07', 'T08', 'T09'],
-    enrollments: [4200, 4800, 5600, 6100, 6700, 7500, 8200, 9100, 10400, 11800, 13200, 14850],
-    activeUsers: [18500, 21000, 24500, 26800, 29400, 32100, 35600, 39200, 43500, 48200, 54100, 61200],
-    peak: '14,850 lượt / tháng',
-    avg: '8,537 lượt / tháng',
-    total: '102,450 lượt (+45.2%)'
-  }
-};
-
-export default function GrowthTimeChart({ timeRange = '7d' }) {
+export default function GrowthTimeChart({ timeSeries = [] }) {
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
-
-  const dataConfig = GROWTH_DATASETS[timeRange] || GROWTH_DATASETS['7d'];
+  const hasData = Array.isArray(timeSeries) && timeSeries.length > 0;
 
   useEffect(() => {
     let cancelled = false;
     let timer = null;
     let attempts = 0;
+
+    if (!hasData) {
+      if (chartInstanceRef.current) {
+        chartInstanceRef.current.destroy();
+        chartInstanceRef.current = null;
+      }
+      return undefined;
+    }
 
     const initChart = () => {
       if (cancelled) return;
@@ -72,14 +44,18 @@ export default function GrowthTimeChart({ timeRange = '7d' }) {
       blueGrad.addColorStop(0, 'rgba(37, 99, 235, 0.12)');
       blueGrad.addColorStop(1, 'rgba(37, 99, 235, 0.0)');
 
+      const labels = timeSeries.map((pt) => pt?.label || '--');
+      const enrollments = timeSeries.map((pt) => Number(pt?.enrollments || 0));
+      const activeUsers = timeSeries.map((pt) => Number(pt?.activeUsers || 0));
+
       chartInstanceRef.current = new window.Chart(canvas, {
         type: 'line',
         data: {
-          labels: dataConfig.labels,
+          labels,
           datasets: [
             {
               label: 'Lượt Ghi Danh Mới',
-              data: dataConfig.enrollments,
+              data: enrollments,
               borderColor: '#D92D20',
               backgroundColor: redGrad,
               fill: true,
@@ -93,8 +69,8 @@ export default function GrowthTimeChart({ timeRange = '7d' }) {
               yAxisID: 'y'
             },
             {
-              label: 'Người Dùng Hoạt Động (Active Users)',
-              data: dataConfig.activeUsers,
+              label: 'Người Học Tích Cực (Active Learners)',
+              data: activeUsers,
               borderColor: '#2563EB',
               backgroundColor: blueGrad,
               fill: true,
@@ -141,16 +117,18 @@ export default function GrowthTimeChart({ timeRange = '7d' }) {
             y: {
               type: 'linear',
               display: true,
+              beginAtZero: true,
               position: 'left',
               grid: { color: '#F2F4F7' },
-              ticks: { font: { family: 'monospace', size: 11 }, color: '#667085' }
+              ticks: { font: { family: 'monospace', size: 11 }, color: '#667085', precision: 0 }
             },
             y1: {
               type: 'linear',
               display: true,
+              beginAtZero: true,
               position: 'right',
               grid: { drawOnChartArea: false },
-              ticks: { font: { family: 'monospace', size: 11 }, color: '#667085' }
+              ticks: { font: { family: 'monospace', size: 11 }, color: '#667085', precision: 0 }
             }
           }
         }
@@ -167,9 +145,17 @@ export default function GrowthTimeChart({ timeRange = '7d' }) {
         chartInstanceRef.current = null;
       }
     };
-  }, [timeRange, dataConfig]);
+  }, [hasData, timeSeries]);
+
+  if (!hasData) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center text-center bg-slate-50/70 rounded-xl border border-dashed border-[#EAECF0] p-6">
+        <span className="material-symbols-outlined text-3xl text-[#98A2B3] mb-2">timeline</span>
+        <p className="text-xs font-semibold text-[#344054]">Chưa có dữ liệu tăng trưởng trong chu kỳ này</p>
+        <p className="text-[11px] text-[#667085] mt-1">Dữ liệu được tổng hợp trực tiếp từ bảng ghi danh trong Enrollment Service.</p>
+      </div>
+    );
+  }
 
   return <canvas ref={canvasRef} className="w-full h-full block" />;
 }
-
-export { GROWTH_DATASETS };

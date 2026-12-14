@@ -11,12 +11,6 @@ import RoleSwitcher from '../../components/common/RoleSwitcher';
 import AuditDetailModal from '../../components/admin/AuditDetailModal';
 import DateRangePicker from '../../components/admin/DateRangePicker';
 
-// Charts (Pure React with Virtual DOM Lifecycle)
-import HomeOverviewChart from '../../components/admin/charts/HomeOverviewChart';
-import HomeDistributionChart from '../../components/admin/charts/HomeDistributionChart';
-import GrowthTimeChart, { GROWTH_DATASETS } from '../../components/admin/charts/GrowthTimeChart';
-import LatencyStreamChart from '../../components/admin/charts/LatencyStreamChart';
-
 // Modals (Pure React with Virtual DOM Lifecycle)
 import DiffModal from '../../components/admin/modals/DiffModal';
 import RejectCourseModal from '../../components/admin/modals/RejectCourseModal';
@@ -174,8 +168,19 @@ export default function AdminConsolePage() {
     fetchAuditLogById
   } = useAuditLogs();
 
-  // Hook Giao tiếp Nội bộ & Số liệu Thống kê Hệ thống (UserMetricsController & NotificationMetricsController)
-  const { metrics, notificationMetrics, fetchMetrics, fetchNotificationMetrics } = useInternalMetrics();
+  // Hook Số liệu Thống kê Quản trị & Sức khỏe Microservices (Option 2B)
+  const {
+    metrics,
+    courseMetrics,
+    enrollmentMetrics,
+    servicesSummary,
+    notificationMetrics,
+    fetchMetrics,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchServicesSummary,
+    fetchNotificationMetrics
+  } = useInternalMetrics();
 
   // State quản lý bảng Người dùng & Phân quyền (Tải từ GET /api/v1/admin/users)
   const [demoUsers, setDemoUsers] = useState([]);
@@ -320,15 +325,27 @@ export default function AdminConsolePage() {
     fetchUsers(buildUserQueryParams()).catch(() => {});
   }, [isDemo, fetchUsers, buildUserQueryParams]);
 
-  // Tải thông tin Admin & danh sách số liệu khi vào trang
+  // Tải thông tin Admin & danh sách số liệu khi vào trang hoặc đổi khung thời gian
   useEffect(() => {
     if (!tokenStorage.getAccessToken()) return;
     fetchMe();
     if (!isDemo) {
-      fetchMetrics().catch(() => {});
+      fetchMetrics(dashboardTimeRange).catch(() => {});
+      fetchCourseMetrics().catch(() => {});
+      fetchEnrollmentMetrics(dashboardTimeRange).catch(() => {});
+      fetchServicesSummary().catch(() => {});
       fetchNotificationMetrics().catch(() => {});
     }
-  }, [isDemo, fetchMe, fetchMetrics, fetchNotificationMetrics]);
+  }, [
+    isDemo,
+    dashboardTimeRange,
+    fetchMe,
+    fetchMetrics,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchServicesSummary,
+    fetchNotificationMetrics
+  ]);
 
   // Đồng bộ Nhật ký Kiểm toán qua GET /api/v1/admin/audit-logs khi vào tab audit hoặc bộ lọc / phân trang thay đổi
   useEffect(() => {
@@ -1007,7 +1024,7 @@ export default function AdminConsolePage() {
     if (typeof c === 'object' && c !== null) {
       setDiffModalCourse(c);
     } else if (c) {
-      setDiffModalCourse({ id: 'diff', title: 'Thiết Kế Kiến Trúc Microservices v1.3' });
+      setDiffModalCourse({ id: String(c), title: 'Chi tiết cập nhật khóa học' });
     } else {
       setDiffModalCourse(null);
     }
@@ -1471,37 +1488,103 @@ export default function AdminConsolePage() {
   }, [addToast]);
 
   const [actuatorHealth, setActuatorHealth] = useState({ status: 'UNKNOWN', latencyMs: null, checkedAt: null });
+  const [servicesHistory, setServicesHistory] = useState([]);
 
-  const handleRefreshServices = useCallback(async () => {
+  const recordServicesSnapshot = useCallback((summary, fallbackLatencyMs) => {
+    if (!summary || !Array.isArray(summary.services)) return;
+    const latencies = summary.services
+      .map((s) => Number(s.latencyMs))
+      .filter((v) => Number.isFinite(v) && v >= 0);
+    const avgMs = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0;
+    const maxMs = latencies.length > 0 ? Math.max(...latencies) : 0;
+    const gwService = summary.services.find((s) => s.serviceKey === 'lms-api-gateway');
+    const gwLatency = gwService?.latencyMs ?? fallbackLatencyMs ?? avgMs;
+    const timeLabel = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+
+    setServicesHistory((prev) => [
+      ...prev.slice(-15),
+      {
+        time: timeLabel,
+        gatewayMs: gwLatency,
+        avgMs,
+        maxMs,
+        healthyCount: summary.healthyCoreCount ?? 0,
+        totalCount: summary.totalCoreServices ?? summary.services.length
+      }
+    ]);
+  }, []);
+
+  const handleRefreshServices = useCallback(async (silent = false) => {
     const started = performance.now();
     try {
-      const [healthRes] = await Promise.all([
-        fetch('/actuator/health').then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => null) })),
-        fetchMetrics().catch(() => null),
+      const [summaryRes] = await Promise.all([
+        fetchServicesSummary(),
+        fetchMetrics(dashboardTimeRange).catch(() => null),
+        fetchCourseMetrics().catch(() => null),
+        fetchEnrollmentMetrics(dashboardTimeRange).catch(() => null),
         fetchNotificationMetrics().catch(() => null)
       ]);
       const latencyMs = Math.round(performance.now() - started);
+      if (summaryRes) {
+        recordServicesSnapshot(summaryRes, latencyMs);
+        const statusText = summaryRes.gatewayStatus || 'UP';
+        setActuatorHealth({
+          status: statusText,
+          latencyMs,
+          checkedAt: new Date().toLocaleTimeString('vi-VN')
+        });
+        if (!silent) {
+          addToast(
+            'Làm mới viễn trắc',
+            `Đã kiểm tra ${summaryRes.healthyCoreCount}/${summaryRes.totalCoreServices} core services (${latencyMs}ms).`,
+            summaryRes.healthyCoreCount === summaryRes.totalCoreServices ? 'success' : 'warning'
+          );
+        }
+        return;
+      }
+
+      const healthRes = await fetch('/actuator/health').then(async (r) => ({
+        ok: r.ok,
+        status: r.status,
+        body: await r.json().catch(() => null)
+      }));
       const statusText = healthRes?.body?.status || (healthRes?.ok ? 'UP' : `HTTP_${healthRes?.status}`);
       setActuatorHealth({
         status: statusText,
         latencyMs,
         checkedAt: new Date().toLocaleTimeString('vi-VN')
       });
-      addToast(
-        'Làm mới viễn trắc',
-        `Gateway Actuator phản hồi ${statusText} (${latencyMs}ms).`,
-        healthRes?.ok ? 'success' : 'warning'
-      );
+      if (!silent) {
+        addToast(
+          'Làm mới viễn trắc',
+          `Gateway Actuator phản hồi ${statusText} (${latencyMs}ms).`,
+          healthRes?.ok ? 'success' : 'warning'
+        );
+      }
     } catch (err) {
       setActuatorHealth({ status: 'DOWN', latencyMs: null, checkedAt: new Date().toLocaleTimeString('vi-VN') });
-      addToast('Lỗi kết nối Actuator', err?.message || 'Không thể truy vấn /actuator/health từ API Gateway.', 'error');
+      if (!silent) {
+        addToast('Lỗi kết nối Actuator', err?.message || 'Không thể truy vấn /actuator/services-summary từ API Gateway.', 'error');
+      }
     }
-  }, [addToast, fetchMetrics, fetchNotificationMetrics]);
+  }, [
+    addToast,
+    dashboardTimeRange,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchMetrics,
+    fetchNotificationMetrics,
+    fetchServicesSummary,
+    recordServicesSnapshot
+  ]);
 
   useEffect(() => {
-    if (activeTab === 'services') {
-      handleRefreshServices();
-    }
+    if (activeTab !== 'services') return undefined;
+    handleRefreshServices(true);
+    const intervalId = setInterval(() => {
+      handleRefreshServices(true);
+    }, 5000);
+    return () => clearInterval(intervalId);
   }, [activeTab, handleRefreshServices]);
 
   const handleAdminLogout = useCallback(async () => {
@@ -2066,6 +2149,9 @@ export default function AdminConsolePage() {
                 approvalUpdateCourses={approvalUpdateCourses}
                 violationsList={violationsList}
                 metrics={metrics}
+                courseMetrics={courseMetrics}
+                enrollmentMetrics={enrollmentMetrics}
+                servicesSummary={servicesSummary}
               />
             )}
 
@@ -2194,14 +2280,19 @@ export default function AdminConsolePage() {
                 dashboardTimeRange={dashboardTimeRange}
                 setDashboardTimeRange={setDashboardTimeRange}
                 setCourseAnalyticsData={setCourseAnalyticsData}
+                metrics={metrics}
+                courseMetrics={courseMetrics}
+                enrollmentMetrics={enrollmentMetrics}
               />
             )}
 
             {activeTab === 'services' && (
               <AdminServicesTab
                 setServiceDetailData={setServiceDetailData}
-                handleRefreshServices={handleRefreshServices}
+                handleRefreshServices={() => handleRefreshServices(false)}
                 actuatorHealth={actuatorHealth}
+                servicesSummary={servicesSummary}
+                servicesHistory={servicesHistory}
               />
             )}
 
