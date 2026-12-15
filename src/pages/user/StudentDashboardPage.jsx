@@ -450,14 +450,10 @@ export default function StudentDashboardPage() {
 
   // Khóa học đang học chờ điều kiện cấp chứng chỉ
   const pendingCertCourses = useMemo(() => {
-    const inProgress = (enrollments || []).filter(
-      (e) => e.status !== 'COMPLETED' && (e.progress || 0) < 100
-    );
-    if (inProgress.length > 0) {
-      return inProgress.slice(0, 2);
-    }
-    return [];
-  }, [enrollments]);
+    return (enrolledCourses || [])
+      .filter((e) => e.normalizedStatus !== 'completed' && (e.progress ?? 0) < 100)
+      .slice(0, 2);
+  }, [enrolledCourses]);
 
   // Tổng hợp ghi chú từ localStorage hoặc dữ liệu mẫu
   const studentNotes = useMemo(() => {
@@ -973,10 +969,10 @@ export default function StudentDashboardPage() {
                       certificate={{
                         courseTitle: pc.title || pc.courseTitle || 'Khóa học đang học',
                         status: 'pending',
-                        progress: pc.progress || 65,
+                        progress: pc.progress ?? 0,
                         remainingItems:
                           pc.remainingItems ||
-                          `Bạn đã hoàn thành ${pc.progress || 0}%. Hãy hoàn thành 100% bài học và thi đạt để được cấp chứng chỉ.`
+                          `Bạn đã hoàn thành ${pc.progress ?? 0}%. Hãy hoàn thành 100% bài học và thi đạt để được cấp chứng chỉ.`
                       }}
                       onViewRequirements={() => {
                         setCertIncompleteCourseId(pc.courseId || pc.id || null);
@@ -1161,31 +1157,34 @@ export default function StudentDashboardPage() {
               Theo quy tắc khảo thí <strong>BR-PROGRESS-02</strong>, hệ thống chỉ tự động sinh mã số và tệp PDF chứng chỉ số sau khi học viên đáp ứng đầy đủ 100% các tiêu chí sau:
             </p>
 
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-900">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">check_circle</span>
-                  <span>Xem ≥ 90% thời lượng các bài giảng Video</span>
-                </div>
-                <span className="font-mono font-bold text-xs">18/23 Bài (78%)</span>
-              </div>
+            {(() => {
+              const currentCourse =
+                pendingCertCourses.find((c) => (c.courseId || c.id) === certIncompleteCourseId) ||
+                pendingCertCourses[0];
+              const pct = Math.round(currentCourse?.progress ?? 0);
+              const isLessonsDone = pct >= 100;
+              return (
+                <div className="space-y-2.5 text-xs">
+                  <div className={`p-3 rounded-xl border flex items-center justify-between ${isLessonsDone ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                    <div className="flex items-center gap-2">
+                      <span className={`material-symbols-outlined text-sm ${isLessonsDone ? 'text-emerald-600' : 'text-amber-600'}`}>
+                        {isLessonsDone ? 'check_circle' : 'pending'}
+                      </span>
+                      <span>Hoàn thành 100% bài giảng (Video &amp; Bài đọc)</span>
+                    </div>
+                    <span className="font-mono font-bold text-xs">{pct}%</span>
+                  </div>
 
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-900">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">check_circle</span>
-                  <span>Đọc hết toàn bộ bài viết tài liệu (Reading)</span>
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between text-rose-900">
+                    <div className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-sm text-[#E5382E]">cancel</span>
+                      <span>Vượt qua bài kiểm tra trắc nghiệm (Quiz)</span>
+                    </div>
+                    <span className="badge badge-red font-mono text-[11px]">CHƯA ĐẠT</span>
+                  </div>
                 </div>
-                <span className="font-mono font-bold text-xs">5/5 Bài (100%)</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between text-rose-900">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm text-[#E5382E]">cancel</span>
-                  <span>Đạt ≥ 80% bài kiểm tra trắc nghiệm cuối khóa</span>
-                </div>
-                <span className="badge badge-red font-mono text-[11px]">CHƯA LÀM</span>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="pt-3 border-t border-[#ECECF1] flex items-center justify-end gap-2">
               <button
