@@ -12,12 +12,8 @@ export default function Header({ activeNav }) {
   const location = useLocation();
   const { user, isAuthenticated, logout, getRoleRedirectPath } = useAuth();
 
-  const isHomePage = location.pathname === '/' || location.pathname === '/index.html';
-  const isCoursesPage =
-    location.pathname === '/khoa-hoc' ||
-    location.pathname === '/khoa-hoc.html' ||
-    location.pathname === '/courses' ||
-    location.pathname === '/courses.html';
+  const isHomePage = location.pathname === '/';
+  const isCoursesPage = location.pathname === '/courses';
 
   const getComputedActive = () => {
     if (activeNav) return activeNav;
@@ -62,7 +58,7 @@ export default function Header({ activeNav }) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'courses') {
       setCurrentActive('courses');
-      navigate('/khoa-hoc');
+      navigate('/courses');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'contact') {
       setCurrentActive('contact');
@@ -123,7 +119,7 @@ export default function Header({ activeNav }) {
             Trang chủ
           </a>
           <a
-            href="/khoa-hoc"
+            href="/courses"
             data-nav="courses"
             onClick={(e) => handleNavClick('courses', e)}
             className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
@@ -223,7 +219,7 @@ export default function Header({ activeNav }) {
           Trang chủ
         </a>
         <a
-          href="/khoa-hoc"
+          href="/courses"
           data-nav="courses"
           onClick={(e) => handleNavClick('courses', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}

@@ -37,6 +37,7 @@ export default function CourseDetailPage() {
   // Lấy thông tin khóa học từ Backend Microservice (GET /api/v1/courses/:id)
   const [courseDetail, setCourseDetail] = useState(null);
   const [courseLoading, setCourseLoading] = useState(Boolean(paramCourseId));
+  const [curriculum, setCurriculum] = useState(null);
 
   // Tự động điều hướng đến khóa học đầu tiên nếu truy cập /course-detail không kèm ID
   useEffect(() => {
@@ -140,7 +141,6 @@ export default function CourseDetailPage() {
   const [myReview, setMyReview] = useState(null);
   const [starFilter, setStarFilter] = useState('all');
   const [sortOption, setSortOption] = useState('recent');
-  const [curriculum, setCurriculum] = useState(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [isEditingReview, setIsEditingReview] = useState(false);
   const [reviewFormData, setReviewFormData] = useState({ rating: 5, comment: '', reviewId: null });
@@ -494,7 +494,7 @@ export default function CourseDetailPage() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <Link to="/" className="hover:text-[#E5382E] font-medium transition-colors">Trang chủ</Link>
             <span>/</span>
-            <Link to="/khoa-hoc#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">{course.category}</Link>
+            <Link to="/courses#danh-sach" className="hover:text-[#E5382E] font-medium transition-colors">{course.category}</Link>
             <span>/</span>
             <span className="text-[#0E1424] font-bold">{course.title}</span>
           </div>
@@ -518,7 +518,7 @@ export default function CourseDetailPage() {
             </p>
             <div>
               <Link
-                to="/khoa-hoc#danh-sach"
+                to="/courses#danh-sach"
                 className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#E5382E] text-white font-bold text-sm"
               >
                 <span className="material-symbols-outlined text-lg">arrow_back</span>
@@ -1160,7 +1160,7 @@ export default function CourseDetailPage() {
           <div className="space-y-2 text-xs">
             <div className="font-bold text-white mb-2">Khám phá</div>
             <Link to="/" className="block hover:text-white">Trang chủ</Link>
-            <Link to="/khoa-hoc" className="block hover:text-white">Khóa học</Link>
+            <Link to="/courses" className="block hover:text-white">Khóa học</Link>
             <Link to="/student-dashboard" className="block hover:text-white">Góc học tập</Link>
           </div>
           <div className="space-y-2 text-xs">

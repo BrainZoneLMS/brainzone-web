@@ -208,7 +208,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [currentSlide, setCurrentSlide] = useState(0);
 
-  // Tương thích ngược các hash URL cũ /#khoa-hoc và /#danh-sach sang route /khoa-hoc
+  // Tương thích ngược các hash URL cũ /#khoa-hoc và /#danh-sach sang route /courses
   const hash = location.hash || (typeof window !== 'undefined' ? window.location.hash : '');
 
   useEffect(() => {
@@ -220,10 +220,10 @@ export default function HomePage() {
   }, [hash]);
 
   if (hash === '#khoa-hoc') {
-    return <Navigate to="/khoa-hoc" replace />;
+    return <Navigate to="/courses" replace />;
   }
   if (hash === '#danh-sach') {
-    return <Navigate to="/khoa-hoc#danh-sach" replace />;
+    return <Navigate to="/courses#danh-sach" replace />;
   }
 
   const handlePrevSlide = () => {
@@ -260,14 +260,14 @@ export default function HomePage() {
 
                 <div className="flex flex-wrap gap-3.5">
                   <Link
-                    to="/khoa-hoc#danh-sach"
+                    to="/courses#danh-sach"
                     className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm transition-all cursor-pointer"
                   >
                     <span>Khám phá kho khóa học</span>
                     <span className="material-symbols-outlined text-lg">arrow_forward</span>
                   </Link>
                   <Link
-                    to="/khoa-hoc"
+                    to="/courses"
                     className="tactile-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-[#ECECF1] bg-white text-[#17171C] font-semibold text-sm sm:text-base hover:bg-slate-50 transition-all cursor-pointer"
                   >
                     Xem danh mục &amp; gợi ý học tập
@@ -309,7 +309,7 @@ export default function HomePage() {
 
                 {/* Badge nổi 2: Nền tảng học tập đa thiết bị (Góc dưới trái) */}
                 <Link
-                  to="/khoa-hoc"
+                  to="/courses"
                   className="absolute -bottom-2 left-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-lg p-3.5 flex items-center gap-3.5 max-w-[310px] border border-[#ECECF1] group hover:border-[#E5382E]/40 transition-all cursor-pointer"
                   title="Khám phá kho khóa học trên BrainZone LMS"
                 >
@@ -532,7 +532,7 @@ export default function HomePage() {
       {/* Floating Search Button -> chuyển sang trang Khóa học */}
       <button
         type="button"
-        onClick={() => navigate('/khoa-hoc#danh-sach')}
+        onClick={() => navigate('/courses#danh-sach')}
         id="btnFloatSearch"
         className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-[#E5382E] hover:bg-[#CC2E25] active:scale-95 text-white flex items-center justify-center shadow-xl hover:shadow-2xl transition-all transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-red-100 group cursor-pointer"
         title="Tìm kiếm khóa học"

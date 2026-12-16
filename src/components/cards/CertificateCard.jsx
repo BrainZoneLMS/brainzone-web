@@ -83,7 +83,7 @@ export default function CertificateCard({
             <span>Xem danh sách còn thiếu</span>
           </button>
           <Link
-            to="/learn-player"
+            to={certificate?.courseId ? `/learn-player?courseId=${certificate.courseId}` : '/student-dashboard'}
             className="tactile-btn px-4 py-1.5 rounded-lg bg-[#0E1424] hover:bg-slate-800 text-white font-bold text-xs shadow-xs"
           >
             Học Tiếp Ngay

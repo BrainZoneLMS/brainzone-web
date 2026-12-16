@@ -513,7 +513,7 @@ export default function StudentDashboardPage() {
           {/* Main Navigation Links */}
           <nav className="hidden md:flex items-center gap-8" id="mainNav">
             <Link to="/" className="navlink text-base">Trang chủ</Link>
-            <Link to="/khoa-hoc" className="navlink text-base">Khóa học</Link>
+            <Link to="/courses" className="navlink text-base">Khóa học</Link>
             <Link to="/student-dashboard" className="navlink text-base active text-[#E5382E] font-bold">Góc học tập</Link>
             <Link to="/certificate-verify" className="navlink text-base">Thẩm định chứng chỉ</Link>
             <Link to="/#lien-he" className="navlink text-base">Liên hệ</Link>
@@ -689,7 +689,7 @@ export default function StudentDashboardPage() {
                 </p>
               </div>
               <Link
-                to={enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/khoa-hoc'}
+                to={enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/courses'}
                 className="tactile-btn relative shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/95 text-[#A8241D] font-bold text-sm shadow-md hover:bg-white"
               >
                 <span className="material-symbols-outlined text-lg">play_arrow</span>
@@ -834,7 +834,7 @@ export default function StudentDashboardPage() {
                     </p>
                   </div>
                   <Link
-                    to="/khoa-hoc"
+                    to="/courses"
                     className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">explore</span>
@@ -943,7 +943,7 @@ export default function StudentDashboardPage() {
                   </p>
                   <div className="pt-1">
                     <Link
-                      to="/khoa-hoc#danh-sach"
+                      to="/courses#danh-sach"
                       className="tactile-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs"
                     >
                       <span className="material-symbols-outlined text-sm">explore</span>
@@ -1203,7 +1203,7 @@ export default function StudentDashboardPage() {
                 Đã Hiểu
               </button>
               <Link
-                to={certIncompleteCourseId ? `/learn-player?courseId=${certIncompleteCourseId}` : (enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/khoa-hoc')}
+                to={certIncompleteCourseId ? `/learn-player?courseId=${certIncompleteCourseId}` : (enrolledCourses[0]?.courseId || enrolledCourses[0]?.id ? `/learn-player?courseId=${enrolledCourses[0].courseId || enrolledCourses[0].id}` : '/courses')}
                 className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs hover:bg-[#CC2E25] cursor-pointer"
               >
                 Vào Học Tiếp Để Hoàn Thành
