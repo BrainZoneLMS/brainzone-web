@@ -445,7 +445,7 @@ export default function StudentDashboardPage() {
       }
     }
 
-    return Math.max(1, streak);
+    return streak;
   }, [user, enrollments]);
 
   // Khóa học đang học chờ điều kiện cấp chứng chỉ
@@ -459,7 +459,7 @@ export default function StudentDashboardPage() {
     return [];
   }, [enrollments]);
 
-  // Tổng hợp ghi chú từ localStorage hoặc dữ liệu mẫu
+  // Tổng hợp ghi chú thực tế từ localStorage
   const studentNotes = useMemo(() => {
     const aggregated = [];
     try {
@@ -474,31 +474,9 @@ export default function StudentDashboardPage() {
         }
       }
     } catch {
-      // Fallback nếu storage không khả dụng
+      // Bỏ qua nếu storage không khả dụng
     }
-    if (aggregated.length > 0) {
-      return aggregated;
-    }
-    return [
-      {
-        id: 'n-default-1',
-        title: 'Compensating Transaction trong Saga Orchestration',
-        courseTitle: 'Thiết Kế Kiến Trúc Microservices Chịu Tải Cao',
-        lessonTitle: 'Bài 3.2',
-        time: '04:15',
-        seconds: 255,
-        text: 'Lưu ý: Không thể rollback trực tiếp DB của service khác, bắt buộc dispatch semantic compensation qua message broker.'
-      },
-      {
-        id: 'n-default-2',
-        title: 'Context Propagation qua OpenTelemetry Header (traceparent)',
-        courseTitle: 'Distributed Tracing & Observability',
-        lessonTitle: 'Bài 4.1',
-        time: '12:40',
-        seconds: 760,
-        text: 'Header W3C Trace Context chuẩn gồm 4 trường: version, trace-id, parent-id/span-id, trace-flags.'
-      }
-    ];
+    return aggregated;
   }, []);
 
   return (
@@ -534,8 +512,8 @@ export default function StudentDashboardPage() {
 
           {/* Main Navigation Links */}
           <nav className="hidden md:flex items-center gap-8" id="mainNav">
-            <Link to="/#trang-chu" className="navlink text-base">Trang chủ</Link>
-            <Link to="/#khoa-hoc" className="navlink text-base">Khóa học</Link>
+            <Link to="/" className="navlink text-base">Trang chủ</Link>
+            <Link to="/khoa-hoc" className="navlink text-base">Khóa học</Link>
             <Link to="/student-dashboard" className="navlink text-base active text-[#E5382E] font-bold">Góc học tập</Link>
             <Link to="/certificate-verify" className="navlink text-base">Thẩm định chứng chỉ</Link>
             <Link to="/#lien-he" className="navlink text-base">Liên hệ</Link>
@@ -856,7 +834,7 @@ export default function StudentDashboardPage() {
                     </p>
                   </div>
                   <Link
-                    to="/#khoa-hoc"
+                    to="/khoa-hoc"
                     className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs shadow-xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">explore</span>
@@ -922,7 +900,7 @@ export default function StudentDashboardPage() {
               <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-bold text-sm text-[#0E1424]">Kho Chứng Chỉ Số Mật Mã (Ed25519)</h2>
-                  <p className="text-xs text-[#6E6E7A]">Tự động phát hành qua Assessment Service và gắn mã xác thực vĩnh viễn khi đạt đủ 100% điều kiện khóa học</p>
+                  <p className="text-xs text-[#6E6E7A]">Chứng chỉ điện tử kèm mã xác thực vĩnh viễn sẽ được cấp tự động ngay khi bạn hoàn thành 100% khóa học</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -930,7 +908,7 @@ export default function StudentDashboardPage() {
                     onClick={fetchCertificates}
                     disabled={certificatesLoading}
                     className="tactile-btn px-3 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                    title="Đồng bộ lại từ Assessment Service"
+                    title="Cập nhật danh sách chứng chỉ"
                   >
                     <span className={`material-symbols-outlined text-sm text-[#E5382E] ${certificatesLoading ? 'animate-spin' : ''}`}>
                       sync
@@ -952,7 +930,26 @@ export default function StudentDashboardPage() {
                   <div className="inline-block animate-spin material-symbols-outlined text-2xl text-[#E5382E]">
                     progress_activity
                   </div>
-                  <div>Đang tra cứu chứng chỉ số từ hệ thống Assessment Service...</div>
+                  <div>Đang tải danh sách chứng chỉ của bạn...</div>
+                </div>
+              ) : displayCertificates.length === 0 && pendingCertCourses.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-[#D0D5DD] p-10 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-50 text-[#667085] flex items-center justify-center mx-auto border border-[#EAECF0]">
+                    <span className="material-symbols-outlined text-2xl">workspace_premium</span>
+                  </div>
+                  <h3 className="text-sm font-bold text-[#0E1424]">Bạn chưa có chứng chỉ số nào</h3>
+                  <p className="text-xs text-[#6E6E7A] max-w-md mx-auto">
+                    Hãy ghi danh khóa học, hoàn thành tối thiểu 90% thời lượng bài giảng và vượt qua bài đánh giá cuối khóa để nhận chứng chỉ xác thực Ed25519.
+                  </p>
+                  <div className="pt-1">
+                    <Link
+                      to="/khoa-hoc#danh-sach"
+                      className="tactile-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs"
+                    >
+                      <span className="material-symbols-outlined text-sm">explore</span>
+                      <span>Khám phá khóa học</span>
+                    </Link>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1003,31 +1000,41 @@ export default function StudentDashboardPage() {
               </div>
 
               <div className="space-y-3">
-                {studentNotes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#D0D5DD] transition-all"
-                  >
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="font-bold text-[#0E1424] text-sm">
-                        {note.title || (note.text ? note.text.slice(0, 50) + '...' : 'Ghi chú bài học')}
-                      </div>
-                      <div className="text-[#6E6E7A] text-[11px]">
-                        Khóa học: {note.courseTitle || 'Khóa học của bạn'} • {note.lessonTitle || 'Bài học'} • Mốc {note.time || '00:00'}
-                      </div>
-                      <p className="text-[#3F3F49] text-xs leading-relaxed mt-1">
-                        {note.text}
-                      </p>
-                    </div>
-                    <Link
-                      to={`/learn-player${note.courseId ? `?courseId=${note.courseId}` : ''}`}
-                      className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1 hover:bg-[#FCD8D5] transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-sm">play_circle</span>
-                      <span>Mở tại mốc {note.time || '00:00'}</span>
-                    </Link>
+                {studentNotes.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-[#D0D5DD] p-10 text-center space-y-2.5">
+                    <span className="material-symbols-outlined text-3xl text-[#98A2B3]">edit_note</span>
+                    <h3 className="text-sm font-bold text-[#0E1424]">Chưa có ghi chú bài học nào</h3>
+                    <p className="text-xs text-[#6E6E7A] max-w-md mx-auto">
+                      Trong lúc xem video bài giảng ở trình phát khóa học, bạn có thể nhấn lưu ghi chú theo mốc thời gian để xem lại nhanh tại đây.
+                    </p>
                   </div>
-                ))}
+                ) : (
+                  studentNotes.map((note) => (
+                    <div
+                      key={note.id}
+                      className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#D0D5DD] transition-all"
+                    >
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="font-bold text-[#0E1424] text-sm">
+                          {note.title || (note.text ? note.text.slice(0, 50) + '...' : 'Ghi chú bài học')}
+                        </div>
+                        <div className="text-[#6E6E7A] text-[11px]">
+                          Khóa học: {note.courseTitle || 'Khóa học của bạn'} • {note.lessonTitle || 'Bài học'} • Mốc {note.time || '00:00'}
+                        </div>
+                        <p className="text-[#3F3F49] text-xs leading-relaxed mt-1">
+                          {note.text}
+                        </p>
+                      </div>
+                      <Link
+                        to={`/learn-player${note.courseId ? `?courseId=${note.courseId}` : ''}`}
+                        className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1 hover:bg-[#FCD8D5] transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-sm">play_circle</span>
+                        <span>Mở tại mốc {note.time || '00:00'}</span>
+                      </Link>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
           )}
@@ -1093,7 +1100,7 @@ export default function StudentDashboardPage() {
                     <h3 className="font-bold text-xs uppercase tracking-wider text-[#6E6E7A]">Chi Tiết Tiến Độ Bài Giảng</h3>
                     {lessonsList.length === 0 ? (
                       <div className="p-4 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-[#6E6E7A] text-center">
-                        Chưa có dữ liệu chi tiết từng bài học từ máy chủ (Tổng tiến độ hiện tại: <strong>{pctVal}%</strong>).
+                        Chi tiết từng bài học đang được cập nhật (Tiến độ hiện tại của bạn: <strong>{pctVal}%</strong>).
                       </div>
                     ) : (
                       lessonsList.map((les, idx) => {
@@ -1158,7 +1165,7 @@ export default function StudentDashboardPage() {
             </div>
 
             <p className="text-xs text-[#6E6E7A] leading-relaxed">
-              Theo quy tắc khảo thí <strong>BR-PROGRESS-02</strong>, hệ thống chỉ tự động sinh mã số và tệp PDF chứng chỉ số sau khi học viên đáp ứng đầy đủ 100% các tiêu chí sau:
+              Chứng chỉ điện tử (PDF) kèm mã xác thực sẽ được cấp tự động ngay khi bạn hoàn thành đầy đủ các tiêu chí sau:
             </p>
 
             <div className="space-y-2.5 text-xs">

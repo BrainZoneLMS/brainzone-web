@@ -7,6 +7,7 @@ import { SYSTEM_ROLES } from './utils/roleRouting';
 
 // 1. Common Pages
 const HomePage = lazy(() => import('./pages/common/HomePage'));
+const CoursesPage = lazy(() => import('./pages/common/CoursesPage'));
 const CertificateVerifyPage = lazy(() => import('./pages/common/CertificateVerifyPage'));
 const CourseDetailPage = lazy(() => import('./pages/common/CourseDetailPage'));
 const LoginPage = lazy(() => import('./pages/common/LoginPage'));
@@ -43,10 +44,10 @@ export default function App() {
           {/* Common Routes */}
           <Route path="/" element={<HomePage />} />
           <Route path="/index.html" element={<HomePage />} />
-          <Route path="/khoa-hoc" element={<HomePage defaultView="courses" />} />
-          <Route path="/khoa-hoc.html" element={<HomePage defaultView="courses" />} />
-          <Route path="/courses" element={<HomePage defaultView="courses" />} />
-          <Route path="/courses.html" element={<HomePage defaultView="courses" />} />
+          <Route path="/khoa-hoc" element={<CoursesPage />} />
+          <Route path="/khoa-hoc.html" element={<CoursesPage />} />
+          <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/courses.html" element={<CoursesPage />} />
           <Route path="/course-detail" element={<CourseDetailPage />} />
           <Route path="/course-detail.html" element={<CourseDetailPage />} />
           <Route path="/certificate-verify" element={<CertificateVerifyPage />} />

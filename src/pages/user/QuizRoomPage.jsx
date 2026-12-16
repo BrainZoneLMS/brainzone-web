@@ -1146,7 +1146,7 @@ export default function QuizRoomPage() {
         </div>
         <h2 className="text-xl font-extrabold text-[#0E1424]">Đang Tải Thông Tin Bài Thi</h2>
         <p className="text-xs sm:text-sm text-[#6E6E7A] mt-1.5 max-w-md">
-          Đang kết nối hệ thống Assessment Service để nạp dữ liệu khảo thí...
+          Đang tải bài kiểm tra của bạn, vui lòng chờ trong giây lát...
         </p>
       </div>
     );

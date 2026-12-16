@@ -149,8 +149,16 @@ const courseService = {
    * GET /api/v1/courses (Public)
    * @param {{ page?: number, size?: number, categoryId?: string, category?: string, level?: string, difficulty?: string, isFree?: boolean, search?: string, sort?: string }} params
    */
-  getCourses: (params = {}) => {
-    return courseClient.get('/api/v1/courses', { params });
+  getCourses: (params = {}, config = {}) => {
+    return courseClient.get('/api/v1/courses', { params, ...config });
+  },
+
+  /**
+   * 7b. Lấy danh sách từ khóa gợi ý tìm kiếm từ các khóa học PUBLISHED
+   * @param {number} limit
+   */
+  getSuggestedKeywords: (limit = 5) => {
+    return courseClient.get('/api/v1/courses/suggested-keywords', { params: { limit } });
   },
 
   /**

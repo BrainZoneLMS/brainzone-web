@@ -6,27 +6,13 @@ import '../../styles/certificate-verify.css';
 import { useAssessment } from '../../hooks';
 import enrollmentService from '../../api/enrollment-service';
 
-const SAMPLE_VALID_CERT = {
-  certCode: 'LMS-CERT-2026-8821',
-  studentName: 'Lê Quốc Bảo',
-  studentId: '#STU-8821',
-  courseName: 'Distributed Tracing & Observability với OpenTelemetry & Grafana',
-  duration: '32 giờ video VOD • 10 bài Lab thực hành',
-  score: 92,
-  issueDate: '18/09/2026',
-  issuer: 'BrainZone Root CA Certificate Authority',
-  sha256Hash: '8c19a4e27f09312b6f481c5d9921045b8a7c2e3f19a0d4c8e7b1a2f3c4d5e6f7',
-  publicKey: 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
-  blockNumber: '184,209',
-};
-
 export default function CertificateVerifyPage() {
   const [searchParams] = useSearchParams();
   const { verifyCertificate } = useAssessment();
 
   const initialCertParam = searchParams.get('cert');
   const [searchCode, setSearchCode] = useState(initialCertParam || '');
-  const [verifyStatus, setVerifyStatus] = useState(initialCertParam ? 'loading' : 'idle'); // 'idle' | 'loading' | 'valid' | 'incomplete' | 'notfound'
+  const [verifyStatus, setVerifyStatus] = useState(initialCertParam ? 'loading' : 'idle'); // 'idle' | 'loading' | 'valid' | 'notfound'
   const [certData, setCertData] = useState(null);
 
   const handleVerify = useCallback(async (codeToTest) => {
@@ -44,18 +30,13 @@ export default function CertificateVerifyPage() {
 
     setVerifyStatus('loading');
     try {
-      if (code === 'LMS-PENDING-MICROSERVICES-8821') {
-        setVerifyStatus('incomplete');
-        return;
-      }
-
       // 1. Thẩm định qua Enrollment Service (mục 5.1 GET /api/v1/certificates/{certificateUuid} - UC-STU-10)
       let certRecord = null;
       try {
         const res = await enrollmentService.getCertificateByUuid(code);
         certRecord = res?.data || res;
       } catch (err) {
-        console.warn('[CertificateVerify] getCertificateByUuid fallback:', err.message);
+        console.warn('[CertificateVerify] getCertificateByUuid notice:', err.message);
       }
 
       if (certRecord && (certRecord.certificateUuid || certRecord.studentName)) {
@@ -69,7 +50,7 @@ export default function CertificateVerifyPage() {
           issueDate: certRecord.issuedAt ? new Date(certRecord.issuedAt).toLocaleDateString('vi-VN') : '',
           issuer: 'BrainZone Root CA Certificate Authority',
           sha256Hash: certRecord.verificationHash || '',
-          publicKey: 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
+          publicKey: certRecord.publicKey || '',
           blockNumber: '',
           pdfUrl: certRecord.downloadUrl || certRecord.pdfUrl || ''
         });
@@ -94,33 +75,15 @@ export default function CertificateVerifyPage() {
           blockNumber: res?.block || ''
         });
         setVerifyStatus('valid');
-      } else if (code === SAMPLE_VALID_CERT.certCode) {
-        // Fallback cho mã mẫu kiểm thử khi API Gateway chưa khởi động
-        setCertData(SAMPLE_VALID_CERT);
-        setVerifyStatus('valid');
       } else {
+        setCertData(null);
         setVerifyStatus('notfound');
       }
     } catch {
-      if (code === SAMPLE_VALID_CERT.certCode) {
-        setCertData(SAMPLE_VALID_CERT);
-        setVerifyStatus('valid');
-      } else {
-        setVerifyStatus('notfound');
-      }
+      setCertData(null);
+      setVerifyStatus('notfound');
     }
   }, [searchCode, verifyCertificate]);
-
-  const handleSetSample = (type) => {
-    let sample = 'LMS-CERT-2026-8821';
-    if (type === 'incomplete') {
-      sample = 'LMS-PENDING-MICROSERVICES-8821';
-    } else if (type === 'notfound') {
-      sample = 'FAKE-CERT-99999-INVALID';
-    }
-    setSearchCode(sample);
-    handleVerify(sample);
-  };
 
   const handleDownloadPdf = async () => {
     const code = certData?.certCode || searchCode;
@@ -170,35 +133,9 @@ export default function CertificateVerifyPage() {
             <span>/</span>
             <span className="text-[#0E1424] font-bold">Cổng Thẩm Định Chứng Chỉ Số</span>
           </div>
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm flex-wrap">
-            <span className="font-semibold text-[#0E1424] flex items-center gap-1">
-              <span className="material-symbols-outlined text-base text-[#E5382E]">science</span>
-              <span>Dữ liệu mẫu kiểm thử:</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => handleSetSample('valid')}
-              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-emerald-200"
-            >
-              <span className="material-symbols-outlined text-sm">check_circle</span>
-              <span>Hợp lệ</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetSample('incomplete')}
-              className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-amber-200"
-            >
-              <span className="material-symbols-outlined text-sm">pending_actions</span>
-              <span>Chưa đủ điều kiện</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetSample('notfound')}
-              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold transition-colors flex items-center gap-1 cursor-pointer border border-rose-200"
-            >
-              <span className="material-symbols-outlined text-sm">error_outline</span>
-              <span>Không tồn tại</span>
-            </button>
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A]">
+            <span className="material-symbols-outlined text-base text-emerald-600">verified_user</span>
+            <span>Xác thực trực tuyến chính thức từ hệ thống BrainZone LMS</span>
           </div>
         </div>
       </div>
@@ -361,44 +298,6 @@ export default function CertificateVerifyPage() {
             </div>
           )}
 
-          {/* CASE 2: INCOMPLETE CERTIFICATE VIEW */}
-          {verifyStatus === 'incomplete' && (
-            <div className="bg-white rounded-3xl border-2 border-amber-300 p-8 sm:p-12 shadow-lg space-y-8 animate-pop-in">
-              <div className="flex items-center gap-4 border-b border-[#ECECF1] pb-6 sm:pb-8">
-                <div className="w-14 sm:w-16 h-14 sm:h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200 shrink-0">
-                  <span className="material-symbols-outlined text-3xl sm:text-4xl">pending_actions</span>
-                </div>
-                <div>
-                  <span className="badge badge-amber font-mono text-xs font-bold px-3 py-1 rounded-md">CHƯA ĐỦ ĐIỀU KIỆN HOÀN THÀNH</span>
-                  <div className="text-xl sm:text-2xl font-extrabold text-[#0E1424] mt-1">Khóa Học Đang Trong Quá Trình Đào Tạo</div>
-                </div>
-              </div>
-
-              <div className="space-y-4 text-sm sm:text-base text-[#3F3F49] leading-relaxed">
-                <p>Học viên <strong>Lê Quốc Bảo</strong> đang tham gia khóa học <strong>Thiết Kế Kiến Trúc Microservices Chịu Tải Cao</strong> nhưng chưa đạt đủ điều kiện hoàn thành để phát hành chứng chỉ số:</p>
-                <div className="space-y-3 pt-2">
-                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="font-medium text-[#17171C]">Tiến độ xem bài giảng video (≥ 90%):</span>
-                    <span className="font-bold text-[#E5382E] font-mono text-base">18 / 23 Bài (Còn thiếu 5 bài)</span>
-                  </div>
-                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="font-medium text-[#17171C]">Bài thi trắc nghiệm cuối khóa (≥ 80%):</span>
-                    <span className="badge badge-red font-mono text-xs font-bold px-3 py-1 rounded-md">CHƯA THỰC HIỆN</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 flex justify-end">
-                <Link
-                  to={certData?.courseId ? `/learn-player?courseId=${certData.courseId}` : '/student-dashboard'}
-                  className="tactile-btn w-full sm:w-auto px-8 py-3.5 sm:py-4 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer text-center"
-                >
-                  Vào Học Tiếp Khóa Học
-                </Link>
-              </div>
-            </div>
-          )}
-
           {/* CASE 3: NOT FOUND VIEW */}
           {verifyStatus === 'notfound' && (
             <div className="bg-white rounded-3xl border border-rose-200 p-8 sm:p-12 shadow-lg text-center space-y-6 animate-pop-in">
@@ -408,16 +307,20 @@ export default function CertificateVerifyPage() {
               <div className="space-y-2">
                 <h3 className="text-xl sm:text-2xl font-extrabold text-[#0E1424]">Không Tìm Thấy Mã Chứng Chỉ Trên Sổ Cái</h3>
                 <p className="text-sm sm:text-base text-[#555562] max-w-lg mx-auto leading-relaxed">
-                  Mã xác thực bạn vừa nhập không tồn tại hoặc đã bị chỉnh sửa sai lệch so với bản ghi gốc tại BrainZone Root CA.
+                  Mã xác thực bạn vừa nhập không tồn tại hoặc chưa được phát hành trên hệ thống BrainZone LMS.
                 </p>
               </div>
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => handleSetSample('valid')}
+                  onClick={() => {
+                    setSearchCode('');
+                    setCertData(null);
+                    setVerifyStatus('idle');
+                  }}
                   className="tactile-btn px-8 py-3.5 sm:py-4 rounded-2xl bg-[#0E1424] text-white font-extrabold text-sm sm:text-base shadow-sm hover:bg-slate-800 cursor-pointer"
                 >
-                  Thử Lại Với Mã Mẫu Hợp Lệ
+                  Nhập Mã Chứng Chỉ Khác
                 </button>
               </div>
             </div>
@@ -442,8 +345,8 @@ export default function CertificateVerifyPage() {
           </div>
           <div className="space-y-2.5">
             <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
-            <Link to="/#trang-chu" className="block hover:text-white text-sm">Trang chủ</Link>
-            <Link to="/#danh-sach" className="block hover:text-white text-sm">Khóa học</Link>
+            <Link to="/" className="block hover:text-white text-sm">Trang chủ</Link>
+            <Link to="/khoa-hoc#danh-sach" className="block hover:text-white text-sm">Khóa học</Link>
             <Link to="/student-dashboard" className="block hover:text-white text-sm">Góc học tập</Link>
             <Link to="/#lien-he" className="block hover:text-white text-sm">Liên hệ</Link>
           </div>

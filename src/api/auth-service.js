@@ -527,6 +527,18 @@ export const adminController = {
       }
       throw err;
     }
+  },
+
+  /**
+   * Thống kê tổng hợp người dùng dành cho Quản trị viên (ROLE_ADMIN)
+   * GET /api/v1/admin/users/metrics?range=24h|7d|30d|12m
+   * @param {string} [range='24h']
+   * @returns {Promise<any>} ApiResponse<UserMetricsResponse>
+   */
+  getUserMetrics: (range = '24h') => {
+    return axiosClientApi.get('/api/v1/admin/users/metrics', {
+      params: { range }
+    });
   }
 };
 

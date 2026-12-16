@@ -1,21 +1,26 @@
 import React from 'react';
 import LatencyStreamChart from '../charts/LatencyStreamChart';
-import { SERVICES_DATA } from '../adminMockData';
 
 export default function AdminServicesTab({
   setServiceDetailData,
   handleRefreshServices,
-  actuatorHealth = { status: 'UNKNOWN', latencyMs: null, checkedAt: null }
+  actuatorHealth = { status: 'UNKNOWN', latencyMs: null, checkedAt: null },
+  servicesSummary = null,
+  servicesHistory = []
 }) {
   const isHealthy = String(actuatorHealth?.status || '').toUpperCase() === 'UP';
   const isDown = String(actuatorHealth?.status || '').toUpperCase() === 'DOWN';
+  const servicesList = Array.isArray(servicesSummary?.services) ? servicesSummary.services : [];
+  const healthyCore = servicesSummary?.healthyCoreCount ?? 0;
+  const totalCore = servicesSummary?.totalCoreServices ?? 0;
+
   return (
       <section id="paneServices" className="space-y-6">
         {/* Heading */}
         <div>
           <h1 className="text-2xl font-bold text-[#101828] tracking-tight">Giám sát Microservices</h1>
           <p className="text-sm text-[#475467] mt-1">
-            Giám sát độ trễ thời gian thực, tài nguyên máy chủ và tình trạng sẵn sàng của 6 dịch vụ cốt lõi.
+            Kiểm tra sức khỏe và độ trễ phản hồi trực tiếp của các dịch vụ thông qua API Gateway /actuator/services-summary.
           </p>
         </div>
 
@@ -27,14 +32,14 @@ export default function AdminServicesTab({
               {isHealthy
                 ? 'API Gateway Actuator Đang Hoạt Động'
                 : isDown
-                ? 'Không Thể Kết Nối API Gateway (/actuator/health)'
-                : 'Trạng Thái Cụm Microservices'}
+                ? 'Không Thể Kết Nối API Gateway (/actuator/services-summary)'
+                : 'Đang Kiểm Tra Cụm Microservices'}
             </span>
             <span className={`badge font-mono text-xs font-bold px-2 py-0.5 ${isHealthy ? 'badge-green' : isDown ? 'badge-red' : 'badge-amber'}`}>
-              {actuatorHealth?.status || 'UNKNOWN'}
+              {servicesSummary ? `${healthyCore}/${totalCore} CORE UP` : (actuatorHealth?.status || 'UNKNOWN')}
             </span>
             <span className="text-xs text-[#475467] hidden sm:inline">
-              • Giám sát độ trễ viễn trắc qua Spring Boot Actuator{actuatorHealth?.latencyMs !== null ? ` (${actuatorHealth.latencyMs}ms${actuatorHealth?.checkedAt ? ` lúc ${actuatorHealth.checkedAt}` : ''})` : ''}
+              • Probe trực tiếp qua Gateway{actuatorHealth?.latencyMs !== null ? ` (${actuatorHealth.latencyMs}ms${actuatorHealth?.checkedAt ? ` lúc ${actuatorHealth.checkedAt}` : ''})` : ''}
             </span>
           </div>
           <button
@@ -54,78 +59,82 @@ export default function AdminServicesTab({
                 <span className={`w-2.5 h-2.5 rounded-full ${isHealthy ? 'bg-emerald-500' : isDown ? 'bg-rose-500' : 'bg-amber-500'}`}></span>
                 <h3 className="font-bold text-base text-[#101828]">Dòng Dữ Liệu Độ Trễ Thời Gian Thực (Latency Stream - ms)</h3>
               </div>
-              <p className="text-xs text-[#475467] mt-0.5">Giám sát độ trễ phản hồi P99 theo thời gian thực (cập nhật chu kỳ 2 giây) của 4 dịch vụ trọng yếu.</p>
+              <p className="text-xs text-[#475467] mt-0.5">Đo độ trễ phản hồi trực tiếp của toàn cụm microservices mỗi 5 giây khi mở tab giám sát.</p>
             </div>
-            <span className="font-mono text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold">
-              STREAM: CONNECTED
+            <span className={`font-mono text-xs border px-2.5 py-1 rounded-lg font-bold ${
+              isDown
+                ? 'text-rose-600 bg-rose-50 border-rose-200'
+                : 'text-emerald-600 bg-emerald-50 border-emerald-200'
+            }`}>
+              {isDown ? 'STREAM: DISCONNECTED' : `SAMPLES: ${servicesHistory.length}`}
             </span>
           </div>
 
           <div className="h-64 sm:h-72 relative w-full">
-            <LatencyStreamChart />
-          </div>
-
-          <div className="flex items-center justify-center gap-6 pt-2 text-xs text-[#475467] border-t border-[#F2F4F7] flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-[#D92D20]"></span>
-              <span>Auth Service</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-blue-500"></span>
-              <span>Course Service</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-500"></span>
-              <span>Enrollment Service</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-amber-500"></span>
-              <span>Notification Service</span>
-            </div>
+            <LatencyStreamChart history={servicesHistory} />
           </div>
         </div>
 
-        {/* 6 Microservices Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {SERVICES_DATA.map((srv, idx) => (
-            <div
-              key={idx}
-              onClick={() => setServiceDetailData(srv)}
-              className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#D0D5DD] hover:shadow-sm transition-all"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span className="font-bold text-sm text-[#101828]">{srv.name}</span>
+        {/* Microservices Grid */}
+        {servicesList.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-[#D0D5DD] p-10 text-center space-y-2">
+            <span className="material-symbols-outlined text-4xl text-[#98A2B3]">cloud_off</span>
+            <h3 className="font-bold text-sm text-[#101828]">Chưa có dữ liệu giám sát dịch vụ</h3>
+            <p className="text-xs text-[#667085] max-w-md mx-auto">
+              Nhấn nút <strong>Làm mới dữ liệu</strong> ở phía trên hoặc kiểm tra lại trạng thái hoạt động của <code>lms-api-gateway</code>.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {servicesList.map((srv) => {
+              const isUp = String(srv.status || '').toUpperCase() === 'UP';
+              return (
+                <div
+                  key={srv.serviceKey || srv.name}
+                  onClick={() => setServiceDetailData({
+                    ...srv,
+                    latency: `${srv.latencyMs ?? 0}ms`,
+                    port: srv.port ? `:${srv.port}` : '--'
+                  })}
+                  className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs space-y-3 cursor-pointer hover:border-[#D0D5DD] hover:shadow-sm transition-all"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isUp ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                      <span className="font-bold text-sm text-[#101828] truncate">{srv.name}</span>
+                    </div>
+                    <span className={`badge font-mono text-[10px] shrink-0 ${isUp ? 'badge-green' : 'badge-red'}`}>
+                      {srv.status || 'DOWN'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#475467] font-mono">
+                    {srv.serviceKey} • Cổng {srv.port || '--'}{srv.optional ? ' • Tùy chọn' : ''}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-2 border-t border-[#F2F4F7]">
+                    <div>
+                      <span className="text-[#98A2B3] text-[10px] font-sans block">ĐỘ TRỄ PROBE</span>
+                      <div className={`font-bold ${isUp ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {srv.latencyMs ?? 0}ms
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-[#98A2B3] text-[10px] font-sans block">PHÂN LOẠI</span>
+                      <div className="font-bold text-[#101828]">{srv.optional ? 'AI / Optional' : 'Core Service'}</div>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-[#98A2B3] text-[10px] font-sans block">CÔNG NGHỆ</span>
+                      <div className="font-sans text-[11px] font-medium text-[#344054] truncate">{srv.stack || '--'}</div>
+                    </div>
+                  </div>
+                  <div className="pt-2 text-xs text-[#D92D20] font-medium flex items-center gap-1 hover:underline">
+                    <span>Xem chi tiết cấu hình &amp; probe</span>
+                    <span className="material-symbols-outlined text-xs">arrow_forward</span>
+                  </div>
                 </div>
-                <span className="badge badge-green font-mono text-[10px]">{srv.status}</span>
-              </div>
-              <p className="text-xs text-[#475467] font-mono">{srv.serviceKey} {srv.port}</p>
-              <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-2 border-t border-[#F2F4F7]">
-                <div>
-                  <span className="text-[#98A2B3] text-[10px] font-sans">ĐỘ TRỄ P99</span>
-                  <div className="font-bold text-emerald-600">{srv.latency}</div>
-                </div>
-                <div>
-                  <span className="text-[#98A2B3] text-[10px] font-sans">TẦNG SUẤT</span>
-                  <div className="font-bold text-[#101828]">{srv.reqCount}</div>
-                </div>
-                <div>
-                  <span className="text-[#98A2B3] text-[10px] font-sans">CPU / RAM</span>
-                  <div className="font-bold text-[#101828]">{srv.resources}</div>
-                </div>
-                <div>
-                  <span className="text-[#98A2B3] text-[10px] font-sans">THREAD POOL</span>
-                  <div className="font-bold text-blue-600">{srv.threadPool}</div>
-                </div>
-              </div>
-              <div className="pt-2 text-xs text-[#D92D20] font-medium flex items-center gap-1 hover:underline">
-                <span>Xem chi tiết Actuator &amp; Logs</span>
-                <span className="material-symbols-outlined text-xs">arrow_forward</span>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
   );
 }
