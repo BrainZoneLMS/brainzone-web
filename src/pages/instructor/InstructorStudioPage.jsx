@@ -43,15 +43,16 @@ import ChangeLogModal from '../../components/instructor/modals/ChangeLogModal';
 import ConfirmModal from '../../components/instructor/modals/ConfirmModal';
 
 
-// Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories
+// Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories (V2__seed_categories.sql)
 export const DEFAULT_BACKEND_CATEGORIES = [
-  { id: '8ced8ac8-983e-4f01-a377-8b122a22afa2', name: 'Công nghệ thông tin', slug: 'cong-nghe-thong-tin' },
-  { id: '536e8215-495c-4c2c-8973-50384dc6986c', name: 'Khóa học lập trình Python', slug: 'khoa-hoc-lap-trinh-python' },
-  { id: '6b0f3e6d-a1ce-422e-a3c9-632e97994333', name: 'Khóa học Merching Learning', slug: 'khoa-hoc-merching-learning' },
-  { id: 'b7c89f95-5ee2-48dd-b15f-1535a8ccbda1', name: 'Khóa học Security', slug: 'khoa-hoc-security' },
-  { id: '4a82aef4-0d13-4d7f-aea4-96eb299a94e1', name: 'Khóa học DevOps', slug: 'khoa-hoc-devops' },
-  { id: '8693bc50-8c19-43d8-8557-78f28c300f5e', name: 'Khóa học lập trình Website', slug: 'khoa-hoc-lap-trinh-website' },
-  { id: '547fcb43-3013-428b-9b5d-2a0612042799', name: 'Khóa học Data Science', slug: 'khoa-hoc-data-science' }
+  { id: 'b0000000-0000-0000-0000-000000000001', name: 'Backend Engineering', slug: 'backend-engineering' },
+  { id: 'b0000000-0000-0000-0000-000000000002', name: 'Frontend Development', slug: 'frontend-development' },
+  { id: 'b0000000-0000-0000-0000-000000000003', name: 'Cơ sở dữ liệu', slug: 'co-so-du-lieu' },
+  { id: 'b0000000-0000-0000-0000-000000000004', name: 'Trí tuệ nhân tạo', slug: 'tri-tue-nhan-tao' },
+  { id: 'b0000000-0000-0000-0000-000000000005', name: 'DevOps & Hạ tầng', slug: 'devops-ha-tang' },
+  { id: 'b0000000-0000-0000-0000-000000000006', name: 'Kiến trúc Phần mềm', slug: 'kien-truc-phan-mem' },
+  { id: 'b0000000-0000-0000-0000-000000000007', name: 'Lập trình Di động', slug: 'lap-trinh-di-dong' },
+  { id: 'b0000000-0000-0000-0000-000000000008', name: 'An toàn thông tin & Kiểm thử', slug: 'an-toan-thong-tin-kiem-thu' }
 ];
 
 export const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;

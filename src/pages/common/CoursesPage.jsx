@@ -91,7 +91,6 @@ export default function CoursesPage() {
   // Categories State (GET /api/v1/categories)
   const [categoriesList, setCategoriesList] = useState([]);
   const [isCategoriesLoading, setIsCategoriesLoading] = useState(false);
-  const [categoryPage, setCategoryPage] = useState(1);
 
   // Courses State (GET /api/v1/courses)
   const [serverCourses, setServerCourses] = useState([]);
@@ -111,7 +110,6 @@ export default function CoursesPage() {
   const [selectedPrice, setSelectedPrice] = useState('all');
   const [selectedSort, setSelectedSort] = useState('rating');
   const [isListView, setIsListView] = useState(false);
-  const [isCategoryListView, setIsCategoryListView] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [isSimulatedError, setIsSimulatedError] = useState(false);
   const [favs, setFavs] = useState({});
@@ -335,38 +333,72 @@ export default function CoursesPage() {
     setIsSimulatedError(false);
   };
 
-  const displayCategories = useMemo(() => {
+  // Xây dựng cây danh mục đa cấp + danh sách phẳng có độ sâu (hỗ trợ cả tree children lẫn flat parentId)
+  const { categoryTree, flatCategoryOptions, categoryMap } = useMemo(() => {
     const source = Array.isArray(categoriesList) ? categoriesList : [];
-    return source.map((cat, idx) => {
-      const id = cat.categoryId || cat.id || cat.category_id || `cat-${idx + 1}`;
-      const code = cat.code || cat.slug || id;
-      const name = cat.name || cat.title || 'Chuyên đề chuyên sâu';
+    const byId = new Map();
+
+    const normalizeNode = (cat, idx, fallbackParentId = null) => {
+      const id = String(cat.categoryId || cat.id || cat.category_id || `cat-${idx + 1}`);
+      const parentRaw = cat.parentId ?? cat.parent_id ?? fallbackParentId;
+      const parentId = parentRaw ? String(parentRaw) : null;
+      const code = String(cat.code || cat.slug || id);
+      const name = cat.name || cat.title || 'Chuyên đề';
       const desc = cat.description || cat.desc || '';
       const count = cat.courseCount || cat.coursesCount || 0;
+      const rawChildren = Array.isArray(cat.children) ? cat.children : [];
+      const resolvedIcon = resolveCategoryImageUrl(cat);
+      const iconSymbol = resolvedIcon?.isIconName ? resolvedIcon.iconName : (cat.icon || 'category');
 
-      const resolved = resolveCategoryImageUrl(cat);
-      const fallbackImg = getCategoryFallbackImage(cat);
-      const iconUrl = resolved?.url || (!resolved?.isIconName ? fallbackImg : null);
-      const iconSymbol = resolved?.isIconName ? resolved.iconName : (cat.icon || 'category');
-
-      return {
-        id: String(id),
-        categoryId: String(id),
-        code: String(code),
+      const node = {
+        id,
+        categoryId: id,
+        parentId,
+        code,
         name,
         desc,
         courseCount: count,
-        iconUrl,
         iconSymbol,
-        raw: cat
+        children: rawChildren.map((child, cIdx) => normalizeNode(child, cIdx, id)),
+        raw: cat,
       };
-    });
+      byId.set(id, node);
+      return node;
+    };
+
+    const hasNestedChildren = source.some((cat) => Array.isArray(cat?.children) && cat.children.length > 0);
+    let roots = [];
+    if (hasNestedChildren) {
+      roots = source.map((cat, idx) => normalizeNode(cat, idx, null));
+    } else {
+      const flatNodes = source.map((cat, idx) => normalizeNode(cat, idx, null));
+      flatNodes.forEach((node) => {
+        if (node.parentId && byId.has(node.parentId) && node.parentId !== node.id) {
+          byId.get(node.parentId).children.push(node);
+        } else {
+          roots.push(node);
+        }
+      });
+    }
+
+    const flatOptions = [];
+    const flatten = (nodes, depth = 0) => {
+      nodes.forEach((node) => {
+        flatOptions.push({ ...node, depth });
+        if (node.children.length > 0) {
+          flatten(node.children, depth + 1);
+        }
+      });
+    };
+    flatten(roots, 0);
+
+    return { categoryTree: roots, flatCategoryOptions: flatOptions, categoryMap: byId };
   }, [categoriesList]);
 
   const activeCategory = useMemo(() => {
     if (!selectedCat || selectedCat === 'all') return null;
     const target = String(selectedCat).toLowerCase();
-    const found = displayCategories.find(
+    const found = flatCategoryOptions.find(
       (c) =>
         String(c.id).toLowerCase() === target ||
         String(c.categoryId).toLowerCase() === target ||
@@ -377,9 +409,34 @@ export default function CoursesPage() {
     return {
       id: selectedCat,
       categoryId: selectedCat,
-      name: 'Chuyên đề đang chọn'
+      parentId: null,
+      name: 'Chuyên đề đang chọn',
+      children: [],
     };
-  }, [displayCategories, selectedCat]);
+  }, [flatCategoryOptions, selectedCat]);
+
+  // Đường dẫn phân cấp từ gốc -> danh mục đang chọn (hỗ trợ lọc nhiều cấp & breadcrumb)
+  const categoryPath = useMemo(() => {
+    if (!activeCategory) return [];
+    const path = [];
+    const visited = new Set();
+    let curr = categoryMap.get(activeCategory.id) || activeCategory;
+    while (curr && !visited.has(curr.id)) {
+      visited.add(curr.id);
+      path.unshift(curr);
+      curr = curr.parentId ? categoryMap.get(curr.parentId) : null;
+    }
+    return path;
+  }, [activeCategory, categoryMap]);
+
+  const hasActiveFilters = Boolean(
+    activeCategory ||
+    appliedSearch.trim() ||
+    selectedDiff !== 'all' ||
+    selectedDur !== 'all' ||
+    selectedInst !== 'all' ||
+    selectedPrice !== 'all'
+  );
 
   const availableInstructors = useMemo(() => {
     const seen = new Map();
@@ -428,12 +485,6 @@ export default function CoursesPage() {
     }
     return keys;
   }, [activeCategory, selectedCat]);
-
-  const categoryTotalPages = Math.ceil(displayCategories.length / PAGE_SIZE) || 1;
-  const paginatedCategories = useMemo(() => {
-    const start = (categoryPage - 1) * PAGE_SIZE;
-    return displayCategories.slice(start, start + PAGE_SIZE);
-  }, [displayCategories, categoryPage, PAGE_SIZE]);
 
   const displayCourses = useMemo(() => {
     const normalized = serverCourses.map((c) => {
@@ -740,28 +791,7 @@ export default function CoursesPage() {
               )}
 
               <div className="w-full pt-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4 w-full text-left text-sm sm:text-base font-bold text-[#17171C]">
-                  <label className="block w-full">
-                    Chủ đề
-                    <div className="relative mt-2 group">
-                      <select
-                        value={selectedCat}
-                        onChange={(e) => handleCategoryFilterChange(e.target.value)}
-                        className="fsel block w-full bg-white border border-[#ECECF1] rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold appearance-none"
-                      >
-                        <option value="all">Tất cả chủ đề</option>
-                        {displayCategories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="material-symbols-outlined pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-2xl text-[#6E6E7A] group-focus-within:text-brand-500 transition-colors">
-                        expand_more
-                      </span>
-                    </div>
-                  </label>
-
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4 w-full text-left text-sm sm:text-base font-bold text-[#17171C]">
                   <label className="block w-full">
                     Cấp độ
                     <div className="relative mt-2 group">
@@ -869,286 +899,171 @@ export default function CoursesPage() {
             </div>
           </section>
 
-          {/* Danh sách khóa học & Chuyên đề */}
-          <section id="danh-sach-khoa-hoc" className="wrap py-10 space-y-8 bg-white">
-            {!activeCategory && !appliedSearch.trim() && (
-              <div className="space-y-8">
-                <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-b border-[#ECECF1] pb-6">
-                  <div>
-                    <span className="inline-block text-xs sm:text-sm font-extrabold text-[#E5382E] uppercase tracking-wider mb-1">
-                      DANH MỤC ĐÀO TẠO
-                    </span>
-                    <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0E1424] tracking-tight">
-                      Khám phá theo chuyên đề
-                    </h3>
-                    <p className="text-sm sm:text-base text-[#6E6E7A] mt-1.5 font-medium max-w-2xl">
-                      Chọn một chuyên đề bên dưới để khám phá các khóa học phù hợp với mục tiêu học tập của bạn.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4 flex-wrap shrink-0">
-                    <div className="text-xs sm:text-sm font-semibold text-[#6E6E7A]">
-                      Hiển thị {paginatedCategories.length} trên tổng số {displayCategories.length} chuyên đề
-                    </div>
-                    <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl">
+          {/* Danh sách khóa học & Bộ lọc danh mục đa cấp */}
+          <section id="danh-sach-khoa-hoc" className="wrap py-10 space-y-6 bg-white">
+            {/* Thanh lọc danh mục nhiều cấp (Cascading chips) */}
+            {!isCategoriesLoading && categoryTree.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleCategoryFilterChange('all')}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
+                      !activeCategory
+                        ? 'bg-brand-500 text-white border-brand-500 shadow-sm'
+                        : 'bg-white text-[#3F3F49] border-[#ECECF1] hover:border-brand-500 hover:text-brand-500'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[17px]">apps</span>
+                    <span>Tất cả khóa học</span>
+                  </button>
+                  {categoryTree.map((rootCat) => {
+                    const isRootActive = categoryPath[0]?.id === rootCat.id;
+                    return (
                       <button
+                        key={rootCat.id}
                         type="button"
-                        onClick={() => setIsCategoryListView(false)}
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                          !isCategoryListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
+                        onClick={() => handleCategoryFilterChange(rootCat.id)}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
+                          isRootActive
+                            ? 'bg-brand-500 text-white border-brand-500 shadow-sm'
+                            : 'bg-white text-[#3F3F49] border-[#ECECF1] hover:border-brand-500 hover:text-brand-500'
                         }`}
-                        title="Dạng lưới (Grid View)"
-                        aria-label="Xem dạng lưới"
                       >
-                        <span className="material-symbols-outlined text-lg">grid_view</span>
+                        <span className={`material-symbols-outlined text-[17px] ${isRootActive ? 'text-white' : 'text-[#6E6E7A]'}`}>
+                          {rootCat.iconSymbol || 'category'}
+                        </span>
+                        <span>{rootCat.name}</span>
+                        {rootCat.children.length > 0 && (
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                              isRootActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-[#6E6E7A]'
+                            }`}
+                          >
+                            {rootCat.children.length}
+                          </span>
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsCategoryListView(true)}
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                          isCategoryListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
-                        }`}
-                        title="Dạng danh sách (List View)"
-                        aria-label="Xem dạng danh sách"
-                      >
-                        <span className="material-symbols-outlined text-lg">view_list</span>
-                      </button>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
 
-                {isCategoriesLoading ? (
-                  <div className={isCategoryListView ? 'space-y-4' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'}>
-                    {Array.from({ length: 6 }).map((_, idx) => (
-                      <div key={idx} className="bg-white rounded-2xl border border-[#ECECF1] overflow-hidden p-0 space-y-4 animate-pulse">
-                        <div className={isCategoryListView ? 'h-36 bg-slate-200 w-full' : 'aspect-video bg-slate-200 w-full'} />
-                        <div className="p-5 space-y-3">
-                          <div className="h-6 bg-slate-200 rounded w-3/4" />
-                          <div className="h-4 bg-slate-200 rounded w-full" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : paginatedCategories.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-dashed border-[#CBD5E1] p-12 text-center space-y-3">
-                    <span className="material-symbols-outlined text-4xl text-[#98A2B3]">category</span>
-                    <h4 className="text-lg font-bold text-[#0E1424]">Chưa có chuyên đề nào được công bố</h4>
-                    <p className="text-sm text-[#6E6E7A] max-w-md mx-auto">
-                      Hệ thống chưa có danh mục chuyên đề từ Course Service. Quản trị viên có thể tạo danh mục mới trong Admin Console.
-                    </p>
-                  </div>
-                ) : !isCategoryListView ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {paginatedCategories.map((cat) => (
-                      <article
-                        key={cat.id}
-                        onClick={() => handleSelectCategoryCard(cat)}
-                        className="group relative bg-white border border-[#ECECF1] hover:border-brand-500 rounded-2xl overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col cursor-pointer"
-                        title={`Xem các khóa học thuộc chuyên đề ${cat.name}`}
-                      >
-                        <div className="aspect-video relative overflow-hidden bg-slate-100 flex items-center justify-center">
-                          {cat.iconUrl ? (
-                            <img
-                              src={cat.iconUrl}
-                              alt={cat.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                              loading="lazy"
-                              onError={(e) => {
-                                const fallback = getCategoryFallbackImage(cat);
-                                if (!e.target.dataset.fallbackTried && e.target.src !== fallback) {
-                                  e.target.dataset.fallbackTried = 'true';
-                                  e.target.src = fallback;
-                                } else {
-                                  e.target.style.display = 'none';
-                                  if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
-                                }
-                              }}
-                            />
-                          ) : null}
-                          <div
-                            className={`w-full h-full bg-gradient-to-br from-slate-800 to-navy-900 items-center justify-center p-6 text-center ${
-                              cat.iconUrl ? 'hidden' : 'flex'
-                            }`}
-                          >
-                            <div className="space-y-2">
-                              <span className="material-symbols-outlined text-4xl text-brand-400">
-                                {cat.iconSymbol || 'category'}
-                              </span>
-                              <div className="text-white font-bold text-sm line-clamp-1">{cat.name}</div>
-                            </div>
-                          </div>
-                          <div className="absolute inset-0 bg-gradient-to-t from-navy-900/60 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity pointer-events-none" />
-                          <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-navy-900/80 backdrop-blur text-white text-xs font-bold shadow-sm">
-                            {cat.courseCount ? `${cat.courseCount} khóa học` : 'Chuyên đề'}
-                          </span>
-                        </div>
-
-                        <div className="p-5 flex-1 flex flex-col gap-2">
-                          <h4 className="text-base sm:text-lg font-bold text-[#0E1424] group-hover:text-brand-500 transition-colors leading-snug line-clamp-2">
-                            {cat.name}
-                          </h4>
-                          <p className="text-xs sm:text-sm text-[#6E6E7A] line-clamp-2 leading-relaxed">
-                            {cat.desc || 'Chuyên đề đào tạo bài bản với video bài giảng, tài liệu và bài tập đánh giá.'}
-                          </p>
-
-                          <div className="mt-auto pt-3 border-t border-[#ECECF1] flex items-center justify-between text-xs sm:text-sm font-bold text-brand-500 group-hover:text-brand-600">
-                            <span>Xem các khóa học</span>
-                            <span className="material-symbols-outlined text-lg group-hover:translate-x-1 transition-transform">
-                              arrow_forward
-                            </span>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {paginatedCategories.map((cat) => (
-                      <article
-                        key={cat.id}
-                        onClick={() => handleSelectCategoryCard(cat)}
-                        className="group relative bg-white border border-[#ECECF1] hover:border-brand-500 rounded-2xl overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col sm:flex-row cursor-pointer"
-                        title={`Xem các khóa học thuộc chuyên đề ${cat.name}`}
-                      >
-                        <div className="sm:w-72 md:w-80 aspect-video sm:aspect-auto sm:min-h-[160px] shrink-0 relative overflow-hidden bg-slate-100 flex items-center justify-center">
-                          {cat.iconUrl ? (
-                            <img
-                              src={cat.iconUrl}
-                              alt={cat.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                              loading="lazy"
-                              onError={(e) => {
-                                const fallback = getCategoryFallbackImage(cat);
-                                if (!e.target.dataset.fallbackTried && e.target.src !== fallback) {
-                                  e.target.dataset.fallbackTried = 'true';
-                                  e.target.src = fallback;
-                                } else {
-                                  e.target.style.display = 'none';
-                                  if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
-                                }
-                              }}
-                            />
-                          ) : null}
-                          <div
-                            className={`w-full h-full bg-gradient-to-br from-slate-800 to-navy-900 items-center justify-center p-6 text-center ${
-                              cat.iconUrl ? 'hidden' : 'flex'
-                            }`}
-                          >
-                            <div className="space-y-2">
-                              <span className="material-symbols-outlined text-4xl text-brand-400">
-                                {cat.iconSymbol || 'category'}
-                              </span>
-                              <div className="text-white font-bold text-sm line-clamp-1">{cat.name}</div>
-                            </div>
-                          </div>
-                          <div className="absolute inset-0 bg-gradient-to-t from-navy-900/60 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity pointer-events-none" />
-                          <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-navy-900/80 backdrop-blur text-white text-xs font-bold shadow-sm">
-                            {cat.courseCount ? `${cat.courseCount} khóa học` : 'Chuyên đề'}
-                          </span>
-                        </div>
-
-                        <div className="p-6 flex-1 flex flex-col justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2 mb-1.5">
-                              <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-[#FDECEB] text-[#E5382E] uppercase">
-                                Chuyên đề
-                              </span>
-                              <span className="text-xs text-[#6E6E7A] font-medium">
-                                {cat.courseCount ? `${cat.courseCount} khóa học liên quan` : 'Chương trình đào tạo chuẩn'}
-                              </span>
-                            </div>
-                            <h4 className="text-lg sm:text-xl font-bold text-[#0E1424] group-hover:text-brand-500 transition-colors leading-snug">
-                              {cat.name}
-                            </h4>
-                            <p className="text-sm text-[#6E6E7A] mt-2 line-clamp-2 leading-relaxed">
-                              {cat.desc || 'Chuyên đề đào tạo bài bản từ nền tảng đến nâng cao cùng bài giảng video và tài liệu thực hành.'}
-                            </p>
-                          </div>
-
-                          <div className="pt-3 border-t border-[#ECECF1] flex items-center justify-between text-xs sm:text-sm font-bold text-brand-500 group-hover:text-brand-600">
-                            <span>Xem danh sách khóa học</span>
-                            <span className="material-symbols-outlined text-lg group-hover:translate-x-1 transition-transform">
-                              arrow_forward
-                            </span>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                )}
-
-                {categoryTotalPages > 1 && (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-[#ECECF1]">
-                    <div className="text-xs sm:text-sm text-[#6E6E7A]">
-                      Trang chuyên đề {categoryPage} trên {categoryTotalPages}
-                    </div>
-                    <div className="flex items-center gap-1.5">
+                {/* Các hàng lọc nhánh con theo từng cấp đang chọn (hỗ trợ đa cấp) */}
+                {categoryPath.map((pathNode, levelIdx) => {
+                  if (!pathNode.children || pathNode.children.length === 0) return null;
+                  const nextInPath = categoryPath[levelIdx + 1];
+                  const isExactParentSelected = selectedCat === pathNode.id;
+                  return (
+                    <div
+                      key={`sublevel-${pathNode.id}`}
+                      className="flex items-center gap-2 flex-wrap pl-3 sm:pl-4 py-2.5 pr-3 rounded-2xl bg-slate-50/90 border border-[#ECECF1]"
+                    >
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#6E6E7A] mr-1">
+                        <span className="material-symbols-outlined text-sm text-brand-500">subdirectory_arrow_right</span>
+                        <span>{pathNode.name}:</span>
+                      </span>
                       <button
                         type="button"
-                        disabled={categoryPage === 1}
-                        onClick={() => setCategoryPage((prev) => Math.max(1, prev - 1))}
-                        className="px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
+                        onClick={() => handleCategoryFilterChange(pathNode.id)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                          isExactParentSelected
+                            ? 'bg-[#0B4B52] text-white border-[#0B4B52] shadow-xs'
+                            : 'bg-white text-[#3F3F49] border-[#ECECF1] hover:border-[#0B4B52] hover:text-[#0B4B52]'
+                        }`}
                       >
-                        Trước
+                        Tất cả
                       </button>
-                      {Array.from({ length: categoryTotalPages }).map((_, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setCategoryPage(idx + 1)}
-                          className={`w-9 h-9 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
-                            categoryPage === idx + 1
-                              ? 'bg-[#E5382E] text-white shadow-xs'
-                              : 'border border-[#ECECF1] bg-white text-[#0E1424] hover:bg-slate-50'
-                          }`}
-                        >
-                          {idx + 1}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        disabled={categoryPage === categoryTotalPages}
-                        onClick={() => setCategoryPage((prev) => Math.min(categoryTotalPages, prev + 1))}
-                        className="px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
-                      >
-                        Sau
-                      </button>
+                      {pathNode.children.map((child) => {
+                        const isChildActive = nextInPath?.id === child.id;
+                        return (
+                          <button
+                            key={child.id}
+                            type="button"
+                            onClick={() => handleCategoryFilterChange(child.id)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer border ${
+                              isChildActive
+                                ? 'bg-[#0B4B52] text-white border-[#0B4B52] shadow-xs'
+                                : 'bg-white text-[#3F3F49] border-[#ECECF1] hover:border-[#0B4B52] hover:text-[#0B4B52]'
+                            }`}
+                          >
+                            {child.iconSymbol && (
+                              <span className={`material-symbols-outlined text-[15px] ${isChildActive ? 'text-white' : 'text-[#6E6E7A]'}`}>
+                                {child.iconSymbol}
+                              </span>
+                            )}
+                            <span>{child.name}</span>
+                            {child.children.length > 0 && (
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                                  isChildActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-[#6E6E7A]'
+                                }`}
+                              >
+                                {child.children.length}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                  </div>
-                )}
+                  );
+                })}
               </div>
             )}
 
-            {(activeCategory || appliedSearch.trim()) && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-50 border border-[#ECECF1]">
-                  <div className="flex items-center gap-4 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearPendingSearchDebounce();
-                        setSelectedCat('all');
-                        setSearchQuery('');
-                        setAppliedSearch('');
-                        setCurrentPage(1);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-[#ECECF1] hover:border-brand-500 hover:text-brand-500 text-xs sm:text-sm font-bold text-[#0E1424] shadow-xs transition-colors cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-base">arrow_back</span>
-                      <span>Tất cả danh mục</span>
-                    </button>
-                    <div>
-                      <div className="text-xs font-extrabold text-[#E5382E] uppercase tracking-wider">
-                        {activeCategory ? 'CHUYÊN ĐỀ ĐANG CHỌN' : 'KẾT QUẢ TÌM KIẾM'}
-                      </div>
-                      <h3 className="text-xl sm:text-2xl font-black text-[#0E1424]">
-                        {activeCategory ? activeCategory.name : `Từ khóa: "${appliedSearch}"`}
-                      </h3>
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-50 border border-[#ECECF1]">
+                <div className="space-y-1">
+                  {categoryPath.length > 0 ? (
+                    <nav className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-[#6E6E7A]" aria-label="Đường dẫn danh mục">
+                      <button
+                        type="button"
+                        onClick={() => handleCategoryFilterChange('all')}
+                        className="hover:text-brand-500 transition-colors cursor-pointer"
+                      >
+                        Tất cả khóa học
+                      </button>
+                      {categoryPath.map((node, idx) => (
+                        <React.Fragment key={node.id}>
+                          <span className="material-symbols-outlined text-xs text-[#A6A6B0]">chevron_right</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCategoryFilterChange(node.id)}
+                            className={`transition-colors cursor-pointer ${
+                              idx === categoryPath.length - 1
+                                ? 'text-[#E5382E] font-extrabold'
+                                : 'hover:text-brand-500'
+                            }`}
+                          >
+                            {node.name}
+                          </button>
+                        </React.Fragment>
+                      ))}
+                    </nav>
+                  ) : (
+                    <div className="text-xs font-extrabold text-[#E5382E] uppercase tracking-wider">
+                      {appliedSearch.trim() ? 'KẾT QUẢ TÌM KIẾM' : 'DANH SÁCH KHÓA HỌC'}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-4 flex-wrap">
-                    <span className="text-xs sm:text-sm font-semibold text-[#6E6E7A]">
-                      Hiển thị {paginatedCourses.length} trên tổng {displayCourses.length} khóa học
-                    </span>
+                  )}
+                  <h3 className="text-xl sm:text-2xl font-black text-[#0E1424]">
+                    {activeCategory && appliedSearch.trim()
+                      ? `${activeCategory.name} — "${appliedSearch.trim()}"`
+                      : activeCategory
+                        ? activeCategory.name
+                        : appliedSearch.trim()
+                          ? `Từ khóa: "${appliedSearch.trim()}"`
+                          : 'Tất cả khóa học'}
+                  </h3>
+                  {activeCategory?.desc && (
+                    <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-2xl">
+                      {activeCategory.desc}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-4 flex-wrap shrink-0">
+                  <span className="text-xs sm:text-sm font-semibold text-[#6E6E7A]">
+                    Hiển thị {paginatedCourses.length} trên tổng {totalCoursesCount || displayCourses.length} khóa học
+                  </span>
+                  {hasActiveFilters && (
                     <button
                       type="button"
                       onClick={handleResetFilters}
@@ -1157,30 +1072,31 @@ export default function CoursesPage() {
                       <span className="material-symbols-outlined text-base">restart_alt</span>
                       <span>Đặt lại</span>
                     </button>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setIsListView(false)}
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                          !isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
-                        }`}
-                        title="Dạng lưới"
-                      >
-                        <span className="material-symbols-outlined text-lg">grid_view</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsListView(true)}
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                          isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
-                        }`}
-                        title="Dạng danh sách"
-                      >
-                        <span className="material-symbols-outlined text-lg">view_list</span>
-                      </button>
-                    </div>
+                  )}
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsListView(false)}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                        !isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
+                      }`}
+                      title="Dạng lưới"
+                    >
+                      <span className="material-symbols-outlined text-lg">grid_view</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsListView(true)}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                        isListView ? 'bg-brand-500 text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-200'
+                      }`}
+                      title="Dạng danh sách"
+                    >
+                      <span className="material-symbols-outlined text-lg">view_list</span>
+                    </button>
                   </div>
                 </div>
+              </div>
 
                 {isSimulatedError && (
                   <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-sm sm:text-base text-rose-800 flex items-center justify-between gap-4">
@@ -1224,16 +1140,10 @@ export default function CoursesPage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        clearPendingSearchDebounce();
-                        setSelectedCat('all');
-                        setSearchQuery('');
-                        setAppliedSearch('');
-                        setCurrentPage(1);
-                      }}
+                      onClick={handleResetFilters}
                       className="tactile-btn btn-primary text-sm sm:text-base px-7 py-3 mt-2 cursor-pointer"
                     >
-                      Xem Tất Cả Danh Mục
+                      Xem Tất Cả Khóa Học
                     </button>
                   </div>
                 )}
@@ -1379,7 +1289,6 @@ export default function CoursesPage() {
                   </div>
                 )}
               </div>
-            )}
           </section>
         </div>
       </main>

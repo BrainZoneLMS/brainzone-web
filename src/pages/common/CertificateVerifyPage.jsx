@@ -346,7 +346,7 @@ export default function CertificateVerifyPage() {
           <div className="space-y-2.5">
             <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
             <Link to="/" className="block hover:text-white text-sm">Trang chủ</Link>
-            <Link to="/khoa-hoc#danh-sach" className="block hover:text-white text-sm">Khóa học</Link>
+            <Link to="/courses#danh-sach" className="block hover:text-white text-sm">Khóa học</Link>
             <Link to="/student-dashboard" className="block hover:text-white text-sm">Góc học tập</Link>
             <Link to="/#lien-he" className="block hover:text-white text-sm">Liên hệ</Link>
           </div>
