@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import recommendationService from '../../api/recommendation-service';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 export default function RecommendedCoursesSection({
   placement = 'HOME',
@@ -282,6 +283,10 @@ export default function RecommendedCoursesSection({
                     <div className="flex items-center gap-1.5">
                       <Link
                         to={`/course-detail?id=${course.courseId}`}
+                        viewTransition
+                        state={{ vt: true }}
+                        onMouseEnter={() => prefetchRoute('/course-detail')}
+                        onFocus={() => prefetchRoute('/course-detail')}
                         onClick={() => handleCourseClick(course, idx)}
                         className="px-3 py-1.5 rounded-xl bg-[#0B4B52] hover:bg-[#093A40] text-white text-xs font-bold transition-colors"
                       >

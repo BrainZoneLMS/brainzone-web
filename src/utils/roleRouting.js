@@ -10,7 +10,7 @@ export const PORTAL_ROUTE_CONFIG = [
   {
     role: SYSTEM_ROLES.STUDENT,
     path: '/student-dashboard',
-    label: 'Dashboard Sinh viên',
+    label: 'Góc học tập',
     shortLabel: 'Học viên',
     icon: 'school',
     iconColor: 'text-blue-600',
@@ -18,7 +18,7 @@ export const PORTAL_ROUTE_CONFIG = [
   {
     role: SYSTEM_ROLES.INSTRUCTOR,
     path: '/instructor-studio',
-    label: 'Studio Giảng viên',
+    label: 'Khu vực Giảng dạy',
     shortLabel: 'Giảng viên',
     icon: 'draw',
     iconColor: 'text-indigo-600',
@@ -26,7 +26,7 @@ export const PORTAL_ROUTE_CONFIG = [
   {
     role: SYSTEM_ROLES.ADMIN,
     path: '/admin-console',
-    label: 'Trung tâm Quản trị viên',
+    label: 'Quản trị hệ thống',
     shortLabel: 'Quản trị viên',
     icon: 'admin_panel_settings',
     iconColor: 'text-amber-600',

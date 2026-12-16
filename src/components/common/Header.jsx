@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 /**
  * Global Header Component (BrainZone / StudioLMS)
@@ -113,6 +114,7 @@ export default function Header({ activeNav }) {
           <a
             href="/"
             data-nav="home"
+            onMouseEnter={() => prefetchRoute('/')}
             onClick={(e) => handleNavClick('home', e)}
             className={`navlink cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
           >
@@ -121,6 +123,7 @@ export default function Header({ activeNav }) {
           <a
             href="/courses"
             data-nav="courses"
+            onMouseEnter={() => prefetchRoute('/courses')}
             onClick={(e) => handleNavClick('courses', e)}
             className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
           >
@@ -129,6 +132,7 @@ export default function Header({ activeNav }) {
           <Link
             to={dashboardPath}
             data-nav="student"
+            onMouseEnter={() => prefetchRoute(dashboardPath)}
             className={`navlink ${currentActive === 'student' ? 'active' : ''}`}
           >
             Góc học tập
@@ -136,6 +140,7 @@ export default function Header({ activeNav }) {
           <Link
             to="/certificate-verify"
             data-nav="certificate"
+            onMouseEnter={() => prefetchRoute('/certificate-verify')}
             className={`navlink ${currentActive === 'certificate' ? 'active' : ''}`}
           >
             Thẩm định chứng chỉ

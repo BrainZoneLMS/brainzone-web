@@ -7,6 +7,7 @@ import { useAuth, useEnrollment } from '../../hooks';
 import courseService from '../../api/course-service';
 import communityService, { extractProblemMessage } from '../../api/community-service';
 import enrollmentService from '../../api/enrollment-service';
+import { formatChapterTitle, formatLessonTitle } from '../../utils/curriculumFormatters';
 
 
 const FAQ_ITEMS = [
@@ -33,6 +34,7 @@ export default function CourseDetailPage() {
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
   const paramCourseId = queryParams.get('id') || queryParams.get('courseId') || '';
+  const previewCourse = location.state?.previewCourse || null;
 
   // Lấy thông tin khóa học từ Backend Microservice (GET /api/v1/courses/:id)
   const [courseDetail, setCourseDetail] = useState(null);
@@ -68,11 +70,16 @@ export default function CourseDetailPage() {
       const normalizedInstructor = typeof courseDetail.instructor === 'object'
         ? (courseDetail.instructor?.fullName || courseDetail.instructor?.name || 'Giảng viên phụ trách')
         : (courseDetail.instructorName || courseDetail.instructor || 'Giảng viên phụ trách');
+      const rawThumb = courseDetail.thumbnailUrl || courseDetail.coverUrl || courseDetail.thumbnail_url || '';
+      const normalizedThumb = typeof rawThumb === 'string'
+        ? rawThumb.replace('http://minio:9000', 'http://localhost:9000')
+        : '';
       return {
         ...courseDetail,
         id: courseDetail.id || courseId,
         title: courseDetail.title || 'Khóa học',
         desc: courseDetail.description || courseDetail.shortDescription || courseDetail.desc || '',
+        thumbnailUrl: normalizedThumb,
         code: courseDetail.code || `#CRS-${String(courseDetail.id || '8821').slice(0, 4).toUpperCase()}`,
         category: normalizedCategory,
         level: courseDetail.level || 'TẤT CẢ TRÌNH ĐỘ',
@@ -87,10 +94,31 @@ export default function CourseDetailPage() {
         instructor: normalizedInstructor
       };
     }
+    if (previewCourse && (!paramCourseId || String(previewCourse.id) === String(paramCourseId))) {
+      return {
+        id: courseId,
+        title: previewCourse.title || 'Khóa học',
+        desc: previewCourse.desc || '',
+        thumbnailUrl: previewCourse.thumbnailUrl || '',
+        code: `#CRS-${String(courseId || '8821').slice(0, 4).toUpperCase()}`,
+        category: previewCourse.category || 'CHUYÊN ĐỀ',
+        level: previewCourse.level || 'TẤT CẢ TRÌNH ĐỘ',
+        rating: previewCourse.rating ?? 0,
+        reviews: previewCourse.reviews ?? 0,
+        enrolled: previewCourse.enrolled ?? 0,
+        hours: previewCourse.hours ?? 0,
+        labs: 0,
+        price: previewCourse.price ?? 0,
+        originalPrice: 0,
+        certificate: 'Ed25519',
+        instructor: previewCourse.instructor || 'Giảng viên phụ trách'
+      };
+    }
     return {
       id: courseId,
       title: courseLoading ? 'Đang tải thông tin khóa học...' : 'Không tìm thấy khóa học',
       desc: '',
+      thumbnailUrl: '',
       code: courseId ? `#CRS-${String(courseId).slice(0, 6).toUpperCase()}` : '#CRS',
       category: 'CHUYÊN ĐỀ',
       level: 'TẤT CẢ TRÌNH ĐỘ',
@@ -104,7 +132,7 @@ export default function CourseDetailPage() {
       certificate: 'Ed25519',
       instructor: 'Giảng viên phụ trách'
     };
-  }, [courseDetail, courseId, courseLoading]);
+  }, [courseDetail, courseId, courseLoading, previewCourse, paramCourseId]);
 
   const whatYouWillLearnItems = useMemo(() => {
     const raw = courseDetail?.whatYouWillLearn;
@@ -509,7 +537,41 @@ export default function CourseDetailPage() {
 
       {/* Main Container */}
       <main className="wrap py-8 sm:py-12 space-y-10 flex-1">
-        {!courseLoading && !courseDetail ? (
+        {courseLoading && !courseDetail && !previewCourse ? (
+          <div className="space-y-8 animate-pulse" aria-label="Đang tải thông tin khóa học">
+            <section className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 shadow-xs">
+              <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-8 lg:gap-10 xl:gap-12 items-start">
+                <div className="space-y-4">
+                  <div className="flex gap-2.5">
+                    <div className="h-6 w-28 rounded-lg bg-slate-200" />
+                    <div className="h-6 w-24 rounded-lg bg-slate-200" />
+                  </div>
+                  <div className="h-10 w-5/6 rounded-xl bg-slate-200" />
+                  <div className="h-5 w-full rounded-lg bg-slate-200" />
+                  <div className="h-5 w-2/3 rounded-lg bg-slate-200" />
+                  <div className="flex gap-5 pt-3">
+                    <div className="h-4 w-28 rounded bg-slate-200" />
+                    <div className="h-4 w-32 rounded bg-slate-200" />
+                    <div className="h-4 w-28 rounded bg-slate-200" />
+                  </div>
+                </div>
+                <div className="w-full bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl overflow-hidden">
+                  <div className="aspect-video w-full bg-slate-200" />
+                  <div className="p-6 sm:p-7 space-y-4">
+                    <div className="h-8 w-36 rounded-lg bg-slate-200" />
+                    <div className="h-12 w-full rounded-xl bg-slate-200" />
+                    <div className="h-11 w-full rounded-xl bg-slate-200" />
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section className="bg-white rounded-3xl border border-[#ECECF1] p-7 sm:p-10 space-y-4">
+              <div className="h-7 w-56 rounded-lg bg-slate-200" />
+              <div className="h-14 w-full rounded-xl bg-slate-100" />
+              <div className="h-14 w-full rounded-xl bg-slate-100" />
+            </section>
+          </div>
+        ) : !courseLoading && !courseDetail ? (
           <section className="bg-white rounded-3xl border border-dashed border-[#CBD5E1] p-12 text-center space-y-4">
             <span className="material-symbols-outlined text-5xl text-[#98A2B3]">school</span>
             <h1 className="text-2xl font-extrabold text-[#0E1424]">Không tìm thấy thông tin khóa học</h1>
@@ -569,7 +631,30 @@ export default function CourseDetailPage() {
             </div>
 
             {/* Price & Action Box */}
-            <div className="w-full bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl p-7 sm:p-8 space-y-5 shadow-xs">
+            <div className="w-full bg-[#F8FAFC] border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs">
+              {course.thumbnailUrl && (
+                <Link
+                  to={`/learn-player?courseId=${courseId}&preview=1`}
+                  className="group relative block aspect-video w-full overflow-hidden bg-[#0F172A] border-b border-[#ECECF1]"
+                >
+                  <img
+                    src={course.thumbnailUrl}
+                    alt={course.title}
+                    style={{ viewTransitionName: courseId ? `course-thumb-${courseId}` : undefined }}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-black/20 group-hover:bg-black/35 transition-colors flex items-center justify-center">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 text-[#0E1424] text-xs font-bold shadow-md">
+                      <span className="material-symbols-outlined text-base text-[#E5382E]">play_arrow</span>
+                      <span>Xem học thử</span>
+                    </span>
+                  </div>
+                </Link>
+              )}
+              <div className="p-6 sm:p-7 space-y-5">
               <div className="space-y-1.5">
                 <span className="text-xs font-semibold text-[#6E6E7A] tracking-wide">Học phí trọn gói khóa học</span>
                 <div className="flex flex-wrap items-baseline gap-3">
@@ -619,6 +704,7 @@ export default function CourseDetailPage() {
                   <span>Cấp chứng chỉ Ed25519 khi đạt chuẩn</span>
                 </div>
               </div>
+              </div>
             </div>
           </div>
         </section>
@@ -666,7 +752,7 @@ export default function CourseDetailPage() {
                   <div className="bg-[#F8FAFC] p-4 sm:p-5 flex items-center justify-between font-bold text-[#0E1424] text-base sm:text-lg">
                     <div className="flex items-center gap-2.5">
                       <span className="material-symbols-outlined text-[#E5382E] text-xl">folder</span>
-                      <span>Chương {idx + 1}: {chap.title || chap.name || 'Nội dung giảng dạy'}</span>
+                      <span>{formatChapterTitle(chap.title || chap.name, idx)}</span>
                     </div>
                     <span className="text-[#6E6E7A] font-mono text-xs sm:text-sm">
                       {chap.lessons?.length || 0} bài học
@@ -691,7 +777,7 @@ export default function CourseDetailPage() {
                             {isFree ? (isReading ? 'article' : 'play_circle') : 'lock'}
                           </span>
                           <span className={`font-medium ${isFree ? 'text-[#17171C]' : ''}`}>
-                            {idx + 1}.{lIdx + 1}. {les.title || `Bài học ${lIdx + 1}`}
+                            {formatLessonTitle(les.title, idx, lIdx)}
                           </span>
                           {isFree && (
                             <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">HỌC THỬ</span>

@@ -1,9 +1,10 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Toast from './components/common/Toast';
 import RequireRoleRoute from './components/common/RequireRoleRoute';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { SYSTEM_ROLES } from './utils/roleRouting';
+import { routeLoaders } from './utils/routePrefetch';
 
 // Redirect tương thích ngược giữ nguyên query string (?id=...) và hash (#...)
 const RedirectPreserve = ({ to }) => {
@@ -12,41 +13,85 @@ const RedirectPreserve = ({ to }) => {
 };
 
 // 1. Common Pages
-const HomePage = lazy(() => import('./pages/common/HomePage'));
-const CoursesPage = lazy(() => import('./pages/common/CoursesPage'));
-const CertificateVerifyPage = lazy(() => import('./pages/common/CertificateVerifyPage'));
-const CourseDetailPage = lazy(() => import('./pages/common/CourseDetailPage'));
-const LoginPage = lazy(() => import('./pages/common/LoginPage'));
-const RegisterPage = lazy(() => import('./pages/common/RegisterPage'));
-const ForgotPasswordPage = lazy(() => import('./pages/common/ForgotPasswordPage'));
+const HomePage = lazy(routeLoaders.home);
+const CoursesPage = lazy(routeLoaders.courses);
+const CertificateVerifyPage = lazy(routeLoaders.certificateVerify);
+const CourseDetailPage = lazy(routeLoaders.courseDetail);
+const LoginPage = lazy(routeLoaders.login);
+const RegisterPage = lazy(routeLoaders.register);
+const ForgotPasswordPage = lazy(routeLoaders.forgotPassword);
 
 // 2. User Pages (Student)
-const StudentDashboardPage = lazy(() => import('./pages/user/StudentDashboardPage'));
-const LearnPlayerPage = lazy(() => import('./pages/user/LearnPlayerPage'));
-const QuizRoomPage = lazy(() => import('./pages/user/QuizRoomPage'));
+const StudentDashboardPage = lazy(routeLoaders.studentDashboard);
+const LearnPlayerPage = lazy(routeLoaders.learnPlayer);
+const QuizRoomPage = lazy(routeLoaders.quizRoom);
 
 // 3. Instructor Pages
-const InstructorStudioPage = lazy(() => import('./pages/instructor/InstructorStudioPage'));
+const InstructorStudioPage = lazy(routeLoaders.instructorStudio);
 
 // 4. Admin Pages
-const AdminConsolePage = lazy(() => import('./pages/admin/AdminConsolePage'));
+const AdminConsolePage = lazy(routeLoaders.adminConsole);
 
-// Page Loader
-const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center bg-white text-navy-900">
-    <div className="flex flex-col items-center gap-3">
-      <div className="w-10 h-10 border-4 border-[#ECECF1] border-t-brand-500 rounded-full animate-spin"></div>
-      <span className="text-sm font-semibold text-[#6E6E7A]">Đang tải dữ liệu...</span>
-    </div>
+// Top Progress Bar gọn nhẹ khi tải lazy chunk (PA1 — tránh giật spinner toàn màn hình)
+const TopRouteProgressBar = () => (
+  <div className="fixed top-0 inset-x-0 z-[200] h-[3px] bg-[#FDECEB] overflow-hidden pointer-events-none" role="progressbar" aria-label="Đang tải trang">
+    <div className="h-full w-1/2 bg-[#E5382E] bz-top-progress-bar" />
   </div>
 );
+
+// Tự cuộn lên đầu trang khi đổi route (giữ nguyên hành vi cuộn tới #hash nếu có)
+function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (hash) {
+      const id = hash.slice(1);
+      const timer = setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    return undefined;
+  }, [pathname, hash]);
+  return null;
+}
+
+const FADE_RISE_PATHS = new Set(['/', '/courses', '/course-detail', '/certificate-verify', '/student-dashboard']);
+const QUICK_FADE_PATHS = new Set(['/login', '/register', '/forgot-password']);
+
+// Hiệu ứng chuyển trang có chọn lọc theo nhóm route (PA1)
+function RouteTransitionWrapper({ children }) {
+  const { pathname, state } = useLocation();
+  const isViewTransition = Boolean(state?.vt);
+
+  if (isViewTransition) {
+    return <>{children}</>;
+  }
+  if (FADE_RISE_PATHS.has(pathname)) {
+    return (
+      <div key={pathname} className="bz-page-enter min-w-0">
+        {children}
+      </div>
+    );
+  }
+  if (QUICK_FADE_PATHS.has(pathname)) {
+    return (
+      <div key={pathname} className="bz-page-fade min-w-0">
+        {children}
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
 
 export default function App() {
   return (
     <ErrorBoundary>
       <Toast />
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
+      <ScrollToTop />
+      <Suspense fallback={<TopRouteProgressBar />}>
+        <RouteTransitionWrapper>
+          <Routes>
           {/* Common Routes (Canonical English URLs) */}
           <Route path="/" element={<HomePage />} />
           <Route path="/courses" element={<CoursesPage />} />
@@ -124,7 +169,8 @@ export default function App() {
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+          </Routes>
+        </RouteTransitionWrapper>
       </Suspense>
     </ErrorBoundary>
   );

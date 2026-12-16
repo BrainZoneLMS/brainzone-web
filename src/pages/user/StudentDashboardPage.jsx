@@ -530,28 +530,18 @@ export default function StudentDashboardPage() {
 
             <RoleSwitcher
               currentRole={SYSTEM_ROLES.STUDENT}
-              buttonLabel="Học viên"
-              buttonClassName="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
-            />
-
-            <button
-              type="button"
-              onClick={() => {
+              displayName={displayName}
+              subtitle="Học viên"
+              onOpenProfile={() => {
                 setProfileModalTab('info');
                 setIsProfileModalOpen(true);
               }}
-              className="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-2 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 cursor-pointer"
-              title="Mở hồ sơ cá nhân & cài đặt bảo mật"
-            >
-              <div className="w-8 h-8 rounded-full bg-[#E5382E] text-white flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
-                {user?.avatarUrl ? (
-                  <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-                ) : (
-                  initials
-                )}
-              </div>
-              <span className="hidden sm:inline text-base font-bold text-[#17171C]">{displayName}</span>
-            </button>
+              onOpenSecurity={() => {
+                setProfileModalTab('security');
+                setIsProfileModalOpen(true);
+              }}
+              buttonClassName="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 cursor-pointer transition-colors"
+            />
           </div>
         </div>
       </header>

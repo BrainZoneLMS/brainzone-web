@@ -17,6 +17,7 @@ import {
   hasRequiredRole,
   SYSTEM_ROLES,
 } from '../../utils/roleRouting';
+import { stripChapterPrefix } from '../../utils/curriculumFormatters';
 
 // Subcomponents & Tabs
 import InstructorHomeTab from '../../components/instructor/tabs/InstructorHomeTab';
@@ -937,7 +938,7 @@ export default function InstructorStudioPage() {
   const formatShadowDraftPayload = useCallback((modules, extraCourseData = {}) => {
     const formattedChapters = (modules || []).map((m, mIdx) => ({
       chapterId: (m.chapterId && isValidBackendId(m.chapterId)) ? m.chapterId : null,
-      title: m.title || `Chương ${mIdx + 1}`,
+      title: stripChapterPrefix(m.title) || m.title || `Nội dung phần ${mIdx + 1}`,
       description: m.description || '',
       sortOrder: mIdx + 1,
       lessons: (m.lessons || []).map((l, lIdx) => ({
@@ -1004,7 +1005,9 @@ export default function InstructorStudioPage() {
   const handleSaveModule = useCallback(async (e) => {
     e.preventDefault();
     if (guardPendingReviewLock()) return;
-    if (!moduleTitleInput.trim()) return;
+    const rawInput = moduleTitleInput.trim();
+    if (!rawInput) return;
+    const normalizedTitle = stripChapterPrefix(rawInput) || rawInput;
 
     if (!currentSelectedCourseId || !isValidBackendId(currentSelectedCourseId)) {
       addToast('Lỗi Khóa Học', 'Vui lòng chọn khóa học hợp lệ từ backend trước khi thêm module.', 'error');
@@ -1018,7 +1021,7 @@ export default function InstructorStudioPage() {
       if (editingModuleIndex !== null) {
         newModules[editingModuleIndex] = {
           ...newModules[editingModuleIndex],
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           hasDraftEdits: true
         };
       } else {
@@ -1026,7 +1029,7 @@ export default function InstructorStudioPage() {
         newModules.push({
           id: newChapterId,
           chapterId: newChapterId,
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           isLive: false,
           hasDraftEdits: true,
           lessons: [],
@@ -1042,7 +1045,7 @@ export default function InstructorStudioPage() {
       syncPublishedShadowDraft(newModules);
       addToast(
         'Bản nháp song song (Shadow Draft)',
-        `Đã lưu chương "${moduleTitleInput.trim()}" vào bản nháp song song trong CSDL.`,
+        `Đã lưu chương "${normalizedTitle}" vào bản nháp song song trong CSDL.`,
         'success'
       );
       return;
@@ -1056,7 +1059,7 @@ export default function InstructorStudioPage() {
         if (chapterId && isValidBackendId(chapterId)) {
           // PUT /api/v1/instructor/chapters/{id} (mục 5.1 course-service)
           const res = await courseService.updateChapter(chapterId, {
-            title: moduleTitleInput.trim(),
+            title: normalizedTitle,
             description: ''
           });
           savedChapter = res?.data || res;
@@ -1064,7 +1067,7 @@ export default function InstructorStudioPage() {
       } else {
         // POST /api/v1/instructor/courses/{id}/chapters (mục 5.1 course-service)
         const res = await courseService.addChapter(currentSelectedCourseId, {
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           sortOrder: courseData.modules.length + 1
         });
         savedChapter = res?.data || res;
@@ -1083,7 +1086,7 @@ export default function InstructorStudioPage() {
       if (editingModuleIndex !== null) {
         newModules[editingModuleIndex] = {
           ...newModules[editingModuleIndex],
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           chapterId: realChapterId || newModules[editingModuleIndex].chapterId,
           hasDraftEdits: true
         };
@@ -1092,7 +1095,7 @@ export default function InstructorStudioPage() {
         newModules.push({
           id: newId,
           chapterId: realChapterId || newId,
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           isLive: false,
           hasDraftEdits: true,
           lessons: [],
@@ -1106,7 +1109,7 @@ export default function InstructorStudioPage() {
     setIsAddModuleModalOpen(false);
     addToast(
       editingModuleIndex !== null ? 'Cập nhật Module' : 'Thêm Module mới',
-      `Đã lưu chương mục vào database: ${moduleTitleInput.trim()}`,
+      `Đã lưu chương mục vào database: ${normalizedTitle}`,
       'success'
     );
   }, [moduleTitleInput, editingModuleIndex, currentSelectedCourseId, courseData, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
@@ -3095,40 +3098,27 @@ export default function InstructorStudioPage() {
             badgeSizeClassName="min-w-[17px] h-[17px] text-[10px]"
           />
 
-          {/* Role Switcher */}
+          {/* Account & Portal Menu */}
           <RoleSwitcher
             currentRole={SYSTEM_ROLES.INSTRUCTOR}
-            buttonLabel="Giảng viên"
-            buttonClassName="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] transition-colors cursor-pointer shadow-2xs"
+            displayName={instructorName}
+            subtitle={instructorCode}
+            avatarBgClass="bg-[#101828]"
+            buttonClassName="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
+            onOpenProfile={() => {
+              setProfileModalTab('info');
+              setIsProfileModalOpen(true);
+            }}
+            onOpenSecurity={() => {
+              setProfileModalTab('security');
+              setIsProfileModalOpen(true);
+            }}
             onLogout={() => {
               logout();
               navigate('/login');
             }}
-            logoutLabel="Đăng xuất Giảng viên"
+            logoutLabel="Đăng xuất"
           />
-
-          {/* User Profile Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setProfileModalTab('info');
-              setIsProfileModalOpen(true);
-            }}
-            className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
-            title="Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
-          >
-            <div className="w-8 h-8 rounded-full bg-[#101828] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0 overflow-hidden">
-              {user?.avatarUrl ? (
-                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                instructorInitials
-              )}
-            </div>
-            <div className="hidden sm:flex flex-col text-left min-w-0">
-              <span className="text-sm font-bold text-[#101828] truncate leading-tight">{instructorName}</span>
-              <span className="text-xs text-[#667085] font-medium leading-none">{instructorCode}</span>
-            </div>
-          </button>
         </div>
       </header>
 
