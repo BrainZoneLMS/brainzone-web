@@ -40,8 +40,16 @@ export const resolveAvatarUrl = (avatar) => {
  */
 export const authController = {
   /**
+   * Lấy mã CAPTCHA dạng ảnh SVG (lưu Redis TTL 3 phút) phục vụ chống bot khi đăng ký
+   * @returns {Promise<any>} CaptchaResponse: { captchaId, imageSvg, expiresInSeconds }
+   */
+  getCaptcha: () => {
+    return axiosClientApi.get('/api/v1/auth/captcha');
+  },
+
+  /**
    * Đăng ký tài khoản học viên mới
-   * @param {{ fullName: string, email: string, password: string, confirmPassword: string }} data
+   * @param {{ fullName: string, email: string, password: string, confirmPassword: string, captchaId: string, captchaAnswer: string }} data
    * @returns {Promise<any>} RegisterResponse: { userId, status, roles, message }
    */
   register: (data) => {

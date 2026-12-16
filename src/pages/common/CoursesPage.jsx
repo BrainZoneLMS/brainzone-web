@@ -6,6 +6,7 @@ import AnimatedTitle from '../../components/common/AnimatedTitle';
 import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import '../../styles/home.css';
 import courseService from '../../api/course-service';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 const DIFF_LABELS = {
   ADV: 'Chuyên sâu',
@@ -1150,32 +1151,62 @@ export default function CoursesPage() {
 
                 {!isSimulatedError && !isCoursesLoading && paginatedCourses.length > 0 && (
                   <div id="courseGrid" className={isListView ? 'list space-y-4' : 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6'}>
-                    {paginatedCourses.map((c) => (
+                    {paginatedCourses.map((c) => {
+                      const courseLinkState = {
+                        vt: true,
+                        previewCourse: {
+                          id: c.id,
+                          title: c.title,
+                          desc: c.desc,
+                          thumbnailUrl: c.img,
+                          category: c.cl,
+                          level: c.raw?.level || c.d,
+                          price: c.p,
+                          rating: c.r,
+                          reviews: c.rv,
+                          enrolled: c.en,
+                          hours: c.h,
+                          instructor: c.instructor
+                        }
+                      };
+                      const courseDetailUrl = `/course-detail?id=${c.id}`;
+                      return (
                       <article
                         key={c.id}
+                        onMouseEnter={() => prefetchRoute('/course-detail')}
+                        onFocus={() => prefetchRoute('/course-detail')}
                         className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden flex flex-col shadow-xs hover:shadow-lg transition-all"
                       >
                         <div className="ph aspect-video relative overflow-hidden bg-slate-100">
-                          {c.img ? (
-                            <img
-                              src={c.img}
-                              alt={c.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-400 p-4">
-                              <span className="material-symbols-outlined text-4xl text-slate-400">school</span>
-                              <span className="text-xs font-semibold mt-2 text-slate-500 text-center line-clamp-1">{c.cl || 'Khóa học'}</span>
-                            </div>
-                          )}
-                          <span className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-white/95 text-xs sm:text-sm font-extrabold text-[#E5382E] shadow-sm">
+                          <Link
+                            to={courseDetailUrl}
+                            viewTransition
+                            state={courseLinkState}
+                            className="block w-full h-full"
+                          >
+                            {c.img ? (
+                              <img
+                                src={c.img}
+                                alt={c.title}
+                                style={{ viewTransitionName: `course-thumb-${c.id}` }}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-400 p-4">
+                                <span className="material-symbols-outlined text-4xl text-slate-400">school</span>
+                                <span className="text-xs font-semibold mt-2 text-slate-500 text-center line-clamp-1">{c.cl || 'Khóa học'}</span>
+                              </div>
+                            )}
+                          </Link>
+                          <span className="pointer-events-none absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-white/95 text-xs sm:text-sm font-extrabold text-[#E5382E] shadow-sm">
                             {DIFF_LABELS[c.d] || c.d}
                           </span>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.preventDefault();
+                              e.stopPropagation();
                               toggleFav(c.id);
                             }}
                             className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white shadow-sm flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
@@ -1196,7 +1227,12 @@ export default function CoursesPage() {
                           </div>
 
                           <h3 className="text-lg sm:text-xl font-bold text-[#0E1424] leading-snug line-clamp-2">
-                            <Link to={`/course-detail?id=${c.id}`} className="hover:text-[#E5382E] transition-colors">
+                            <Link
+                              to={courseDetailUrl}
+                              viewTransition
+                              state={courseLinkState}
+                              className="hover:text-[#E5382E] transition-colors"
+                            >
                               {c.title}
                             </Link>
                           </h3>
@@ -1236,7 +1272,9 @@ export default function CoursesPage() {
                               {c.p ? `${c.p.toLocaleString('en-US')} đ` : 'MIỄN PHÍ'}
                             </span>
                             <Link
-                              to={`/course-detail?id=${c.id}`}
+                              to={courseDetailUrl}
+                              viewTransition
+                              state={courseLinkState}
                               className="w-11 h-11 rounded-xl bg-[#FDECEB] text-[#E5382E] hover:bg-[#E5382E] hover:text-white flex items-center justify-center transition-colors shadow-xs"
                               title="Xem chi tiết khóa học"
                             >
@@ -1245,7 +1283,8 @@ export default function CoursesPage() {
                           </div>
                         </div>
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 

@@ -82,6 +82,7 @@ export default function VideoPlayerEmbed({
   poster = '',
   autoPlay = false,
   controls = true,
+  isLoading = false,
   playbackRate = 1.0,
   startAtSeconds = 0,
   seekTrigger = 0,
@@ -273,6 +274,14 @@ export default function VideoPlayerEmbed({
           Trình duyệt của bạn không hỗ trợ phát thẻ video HTML5.
         </video>
       </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div
+        className={`relative w-full ${aspectRatio} bg-[#0A0E17] rounded-xl ${className}`}
+      />
     );
   }
 

@@ -1828,33 +1828,19 @@ export default function AdminConsolePage() {
           )}
         </div>
 
-        {/* Role Switcher */}
-        <RoleSwitcher />
-
         {/* Notification Center */}
         <NotificationCenter onNavigateTab={(tab) => setActiveTab(tab)} />
 
-        
-
-        {/* Admin Profile */}
-        <button
-          onClick={() => setIsAdminProfileOpen(true)}
-          className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer"
-        >
-          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase overflow-hidden shrink-0">
-            {user?.avatarUrl ? (
-              <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-            ) : (
-              user?.fullName?.charAt(0) || 'A'
-            )}
-          </div>
-          <div className="hidden xl:block text-left">
-            <div className="text-xs font-semibold text-[#101828] leading-tight">
-              {user?.fullName || 'Administrator'}
-            </div>
-            <div className="text-[10px] text-[#667085]">Super Admin</div>
-          </div>
-        </button>
+        {/* Admin Account & Portal Menu */}
+        <RoleSwitcher
+          currentRole={SYSTEM_ROLES.ADMIN}
+          displayName={user?.fullName || 'Administrator'}
+          subtitle="Super Admin"
+          avatarBgClass="bg-slate-900"
+          buttonClassName="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer transition-colors"
+          onOpenProfile={() => setIsAdminProfileOpen(true)}
+          onLogout={handleAdminLogout}
+        />
       </div>
     </header>
 

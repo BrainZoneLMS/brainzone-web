@@ -34,9 +34,12 @@ export default function AddModuleModal({
                   required
                   value={moduleTitleInput}
                   onChange={(e) => setModuleTitleInput(e.target.value)}
-                  placeholder="Ví dụ: Module 4: Bảo Mật & Phân Quyền Microservices"
+                  placeholder="Ví dụ: Bảo mật & Phân quyền Microservices"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20]"
                 />
+                <p className="text-[11px] text-[#667085] mt-1.5">
+                  Chỉ cần nhập tên nội dung chương — hệ thống tự động đánh số Chương 1, 2, ... theo thứ tự hiển thị.
+                </p>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
