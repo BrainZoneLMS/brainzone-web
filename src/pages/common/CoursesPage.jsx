@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
 import Footer from '../../components/common/Footer';
@@ -101,6 +101,8 @@ export default function CoursesPage() {
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [searchNonce, setSearchNonce] = useState(0);
   const [selectedCat, setSelectedCat] = useState('all');
   const [selectedDiff, setSelectedDiff] = useState('all');
   const [selectedDur, setSelectedDur] = useState('all');
@@ -113,6 +115,8 @@ export default function CoursesPage() {
   const [isSimulatedError, setIsSimulatedError] = useState(false);
   const [favs, setFavs] = useState({});
 
+  const debounceTimerRef = useRef(null);
+  const SEARCH_DEBOUNCE_MS = 400;
   const PAGE_SIZE = 6;
 
   // Scroll to section if hash targets #danh-sach or #lien-he
@@ -149,110 +153,134 @@ export default function CoursesPage() {
     }
   }, []);
 
-  // 2. Gọi GET /api/v1/courses cho ô tìm kiếm và bộ lọc
-  const fetchApiCourses = useCallback(async (paramsOverride = {}) => {
-    setIsCoursesLoading(true);
-    try {
-      const pageToFetch = paramsOverride.page !== undefined ? paramsOverride.page : currentPage;
-      const queryParams = {
-        page: Math.max(0, pageToFetch - 1),
-        size: PAGE_SIZE,
-      };
-
-      const q = paramsOverride.search !== undefined ? paramsOverride.search : searchQuery;
-      if (q && q.trim()) {
-        queryParams.search = q.trim();
-      }
-
-      const cat = paramsOverride.selectedCat !== undefined ? paramsOverride.selectedCat : selectedCat;
-      if (cat && cat !== 'all') {
-        queryParams.categoryId = cat;
-      }
-
-      const diff = paramsOverride.selectedDiff !== undefined ? paramsOverride.selectedDiff : selectedDiff;
-      if (diff && diff !== 'all') {
-        const diffMap = { advanced: 'ADVANCED', intermediate: 'INTERMEDIATE', beginner: 'BEGINNER' };
-        queryParams.level = diffMap[diff] || diff.toUpperCase();
-      }
-
-      const price = paramsOverride.selectedPrice !== undefined ? paramsOverride.selectedPrice : selectedPrice;
-      if (price === 'free') {
-        queryParams.isFree = true;
-      } else if (price === 'paid') {
-        queryParams.isFree = false;
-      }
-
-      const sort = paramsOverride.selectedSort !== undefined ? paramsOverride.selectedSort : selectedSort;
-      if (sort) {
-        queryParams.sort = sort;
-      }
-
-      const res = await courseService.getCourses(queryParams);
-      const data = res?.data !== undefined ? res.data : res;
-      const list = data?.content || (Array.isArray(data) ? data : (Array.isArray(res) ? res : []));
-      const total = data?.totalElements !== undefined ? data.totalElements : list.length;
-      const totalP = data?.totalPages !== undefined ? data.totalPages : Math.ceil(total / PAGE_SIZE) || 1;
-
-      setServerCourses(list);
-      setTotalCoursesCount(total);
-      setServerTotalPages(totalP);
-      return list;
-    } catch (err) {
-      console.warn('[CoursesPage] Error calling GET /api/v1/courses:', err.message);
-      setServerCourses([]);
-      setTotalCoursesCount(0);
-      setServerTotalPages(1);
-      return [];
-    } finally {
-      setIsCoursesLoading(false);
-    }
-  }, [searchQuery, selectedCat, selectedDiff, selectedPrice, selectedSort, currentPage, PAGE_SIZE]);
-
-  // Load danh mục một lần khi mount trang Khóa học
+  // 2. Load danh mục một lần khi mount trang Khóa học
   useEffect(() => {
     fetchCategoriesList();
   }, [fetchCategoriesList]);
 
-  // Load khóa học khi đổi trang hoặc bộ lọc
+  // Dọn timer debounce khi unmount
   useEffect(() => {
-    fetchApiCourses({ page: currentPage });
-  }, [fetchApiCourses, currentPage]);
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 3. Nguồn gọi GET /api/v1/courses duy nhất (kèm AbortController tránh race condition)
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const fetchApiCourses = async () => {
+      setIsCoursesLoading(true);
+      try {
+        const queryParams = {
+          page: Math.max(0, currentPage - 1),
+          size: PAGE_SIZE,
+        };
+
+        if (appliedSearch && appliedSearch.trim()) {
+          queryParams.search = appliedSearch.trim();
+        }
+
+        if (selectedCat && selectedCat !== 'all') {
+          queryParams.categoryId = selectedCat;
+        }
+
+        if (selectedDiff && selectedDiff !== 'all') {
+          const diffMap = { advanced: 'ADVANCED', intermediate: 'INTERMEDIATE', beginner: 'BEGINNER' };
+          queryParams.level = diffMap[selectedDiff] || selectedDiff.toUpperCase();
+        }
+
+        if (selectedPrice === 'free') {
+          queryParams.isFree = true;
+        } else if (selectedPrice === 'paid') {
+          queryParams.isFree = false;
+        }
+
+        if (selectedSort) {
+          queryParams.sort = selectedSort;
+        }
+
+        const res = await courseService.getCourses(queryParams, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+
+        const data = res?.data !== undefined ? res.data : res;
+        const list = data?.content || (Array.isArray(data) ? data : (Array.isArray(res) ? res : []));
+        const total = data?.totalElements !== undefined ? data.totalElements : list.length;
+        const totalP = data?.totalPages !== undefined ? data.totalPages : Math.ceil(total / PAGE_SIZE) || 1;
+
+        setServerCourses(list);
+        setTotalCoursesCount(total);
+        setServerTotalPages(totalP);
+      } catch (err) {
+        if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return;
+        }
+        console.warn('[CoursesPage] Error calling GET /api/v1/courses:', err.message);
+        setServerCourses([]);
+        setTotalCoursesCount(0);
+        setServerTotalPages(1);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsCoursesLoading(false);
+        }
+      }
+    };
+
+    fetchApiCourses();
+    return () => controller.abort();
+  }, [appliedSearch, selectedCat, selectedDiff, selectedPrice, selectedSort, currentPage, PAGE_SIZE, searchNonce]);
 
   const toggleFav = (id) => {
     setFavs(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const clearPendingSearchDebounce = () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  };
+
   const handleSearchChange = (e) => {
-    setSearchQuery(e.target.value);
+    const val = e.target.value;
+    setSearchQuery(val);
+    clearPendingSearchDebounce();
+    debounceTimerRef.current = setTimeout(() => {
+      setAppliedSearch(val);
+      setCurrentPage(1);
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   const handleSearchSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    setCurrentPage(1);
-    fetchApiCourses({ search: searchQuery, page: 1 });
+    clearPendingSearchDebounce();
+    if (appliedSearch === searchQuery && currentPage === 1) {
+      setSearchNonce((n) => n + 1);
+    } else {
+      setAppliedSearch(searchQuery);
+      setCurrentPage(1);
+    }
   };
 
   const handleCategoryFilterChange = (val) => {
     setSelectedCat(val);
     setCurrentPage(1);
-    fetchApiCourses({ selectedCat: val, page: 1 });
   };
 
   const handleDiffFilterChange = (val) => {
     setSelectedDiff(val);
     setCurrentPage(1);
-    fetchApiCourses({ selectedDiff: val, page: 1 });
   };
 
   const handlePriceFilterChange = (val) => {
     setSelectedPrice(val);
     setCurrentPage(1);
-    fetchApiCourses({ selectedPrice: val, page: 1 });
   };
 
   const handleSortFilterChange = (val) => {
     setSelectedSort(val);
-    fetchApiCourses({ selectedSort: val, page: currentPage });
   };
 
   const handleSelectCategoryCard = (catItem) => {
@@ -260,21 +288,23 @@ export default function CoursesPage() {
     const catStr = String(catId);
     setSelectedCat(catStr);
     setCurrentPage(1);
-    fetchApiCourses({ selectedCat: catStr, page: 1 });
     const el = document.getElementById('danh-sach-khoa-hoc');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleQuickSearch = (keyword) => {
+    clearPendingSearchDebounce();
     setSearchQuery(keyword);
+    setAppliedSearch(keyword);
     setCurrentPage(1);
-    fetchApiCourses({ search: keyword, page: 1 });
     const el = document.getElementById('danh-sach-khoa-hoc');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleResetFilters = () => {
+    clearPendingSearchDebounce();
     setSearchQuery('');
+    setAppliedSearch('');
     setSelectedCat('all');
     setSelectedDiff('all');
     setSelectedDur('all');
@@ -283,14 +313,6 @@ export default function CoursesPage() {
     setSelectedSort('rating');
     setCurrentPage(1);
     setIsSimulatedError(false);
-    fetchApiCourses({
-      search: '',
-      selectedCat: 'all',
-      selectedDiff: 'all',
-      selectedPrice: 'all',
-      selectedSort: 'rating',
-      page: 1
-    });
   };
 
   const displayCategories = useMemo(() => {
@@ -423,8 +445,8 @@ export default function CoursesPage() {
     });
 
     return normalized.filter((c) => {
-      if (searchQuery && searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedSearch && appliedSearch.trim()) {
+        const q = appliedSearch.toLowerCase().trim();
         const inTitle = c.title.toLowerCase().includes(q);
         const inDesc = c.desc.toLowerCase().includes(q);
         const inInst = c.instructor.toLowerCase().includes(q);
@@ -457,7 +479,7 @@ export default function CoursesPage() {
       }
       return true;
     });
-  }, [serverCourses, searchQuery, selectedCat, selectedDiff, selectedPrice, selectedInst]);
+  }, [serverCourses, appliedSearch, selectedCat, selectedDiff, selectedPrice, selectedInst]);
 
   const totalPages = Math.max(1, serverTotalPages || Math.ceil(displayCourses.length / PAGE_SIZE) || 1);
   const paginatedCourses = useMemo(() => {
@@ -622,9 +644,10 @@ export default function CoursesPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      clearPendingSearchDebounce();
                       setSearchQuery('');
+                      setAppliedSearch('');
                       setCurrentPage(1);
-                      fetchApiCourses({ search: '', page: 1 });
                     }}
                     className="text-[#A6A6B0] hover:text-[#0E1424] mr-2 p-1 cursor-pointer"
                     title="Xóa tìm kiếm"
@@ -787,7 +810,7 @@ export default function CoursesPage() {
 
           {/* Danh sách khóa học & Chuyên đề */}
           <section id="danh-sach-khoa-hoc" className="wrap py-10 space-y-8 bg-white">
-            {!activeCategory && !searchQuery.trim() && (
+            {!activeCategory && !appliedSearch.trim() && (
               <div className="space-y-8">
                 <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-b border-[#ECECF1] pb-6">
                   <div>
@@ -1034,17 +1057,18 @@ export default function CoursesPage() {
               </div>
             )}
 
-            {(activeCategory || searchQuery.trim()) && (
+            {(activeCategory || appliedSearch.trim()) && (
               <div className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-50 border border-[#ECECF1]">
                   <div className="flex items-center gap-4 flex-wrap">
                     <button
                       type="button"
                       onClick={() => {
+                        clearPendingSearchDebounce();
                         setSelectedCat('all');
                         setSearchQuery('');
+                        setAppliedSearch('');
                         setCurrentPage(1);
-                        fetchApiCourses({ selectedCat: 'all', search: '', page: 1 });
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-[#ECECF1] hover:border-brand-500 hover:text-brand-500 text-xs sm:text-sm font-bold text-[#0E1424] shadow-xs transition-colors cursor-pointer"
                     >
@@ -1056,7 +1080,7 @@ export default function CoursesPage() {
                         {activeCategory ? 'CHUYÊN ĐỀ ĐANG CHỌN' : 'KẾT QUẢ TÌM KIẾM'}
                       </div>
                       <h3 className="text-xl sm:text-2xl font-black text-[#0E1424]">
-                        {activeCategory ? activeCategory.name : `Từ khóa: "${searchQuery}"`}
+                        {activeCategory ? activeCategory.name : `Từ khóa: "${appliedSearch}"`}
                       </h3>
                     </div>
                   </div>
@@ -1106,7 +1130,8 @@ export default function CoursesPage() {
                       type="button"
                       onClick={() => {
                         setIsSimulatedError(false);
-                        fetchApiCourses({ page: 1 });
+                        setCurrentPage(1);
+                        setSearchNonce((n) => n + 1);
                       }}
                       className="px-5 py-2 rounded-xl bg-brand-500 text-white font-bold text-sm shadow-sm cursor-pointer"
                     >
@@ -1139,10 +1164,11 @@ export default function CoursesPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        clearPendingSearchDebounce();
                         setSelectedCat('all');
                         setSearchQuery('');
+                        setAppliedSearch('');
                         setCurrentPage(1);
-                        fetchApiCourses({ selectedCat: 'all', search: '', page: 1 });
                       }}
                       className="tactile-btn btn-primary text-sm sm:text-base px-7 py-3 mt-2 cursor-pointer"
                     >
