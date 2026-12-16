@@ -98,6 +98,7 @@ export default function CoursesPage() {
   const [isCoursesLoading, setIsCoursesLoading] = useState(false);
   const [totalCoursesCount, setTotalCoursesCount] = useState(0);
   const [serverTotalPages, setServerTotalPages] = useState(1);
+  const [suggestedKeywords, setSuggestedKeywords] = useState([]);
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
@@ -153,9 +154,28 @@ export default function CoursesPage() {
     }
   }, []);
 
-  // 2. Load danh mục một lần khi mount trang Khóa học
+  // 2. Load danh mục & từ khóa gợi ý tìm kiếm một lần khi mount trang Khóa học
   useEffect(() => {
     fetchCategoriesList();
+
+    let cancelled = false;
+    courseService
+      .getSuggestedKeywords(5)
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data !== undefined ? res.data : res;
+        const list = Array.isArray(data) ? data.filter((k) => typeof k === 'string' && k.trim()) : [];
+        setSuggestedKeywords(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn('[CoursesPage] Error calling GET /api/v1/courses/suggested-keywords:', err.message);
+        setSuggestedKeywords([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [fetchCategoriesList]);
 
   // Dọn timer debounce khi unmount
@@ -180,7 +200,7 @@ export default function CoursesPage() {
         };
 
         if (appliedSearch && appliedSearch.trim()) {
-          queryParams.search = appliedSearch.trim();
+          queryParams.q = appliedSearch.trim();
         }
 
         if (selectedCat && selectedCat !== 'all') {
@@ -364,14 +384,19 @@ export default function CoursesPage() {
   const availableInstructors = useMemo(() => {
     const seen = new Map();
     (serverCourses || []).forEach((c) => {
-      const name = String(c?.instructor || '').trim();
+      const rawInst = c?.instructor;
+      const name = String(
+        typeof rawInst === 'object' && rawInst !== null
+          ? (rawInst.fullName || rawInst.name || '')
+          : (c?.instructorName || rawInst || '')
+      ).trim();
       if (!name || name === 'Giảng viên') return;
       const key = name.toLowerCase();
       if (!seen.has(key)) {
         seen.set(key, {
           key,
           name,
-          avatar: c.instructorAvatar || null,
+          avatar: (typeof rawInst === 'object' && rawInst !== null ? (rawInst.avatarUrl || rawInst.avatar) : null) || c?.instructorAvatar || null,
           courseCount: 1
         });
       } else {
@@ -380,6 +405,29 @@ export default function CoursesPage() {
     });
     return Array.from(seen.values());
   }, [serverCourses]);
+
+  const activeCategoryKeys = useMemo(() => {
+    const keys = new Set();
+    if (!selectedCat || selectedCat === 'all') return keys;
+    keys.add(String(selectedCat).toLowerCase().trim());
+
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      [node.id, node.categoryId, node.category_id, node.code, node.slug, node.name, node.title]
+        .filter(Boolean)
+        .forEach((v) => keys.add(String(v).toLowerCase().trim()));
+      const children = node.children || node.raw?.children;
+      if (Array.isArray(children)) {
+        children.forEach(walk);
+      }
+    };
+
+    if (activeCategory) {
+      walk(activeCategory);
+      if (activeCategory.raw) walk(activeCategory.raw);
+    }
+    return keys;
+  }, [activeCategory, selectedCat]);
 
   const categoryTotalPages = Math.ceil(displayCategories.length / PAGE_SIZE) || 1;
   const paginatedCategories = useMemo(() => {
@@ -455,15 +503,23 @@ export default function CoursesPage() {
       }
       if (selectedCat && selectedCat !== 'all') {
         const target = String(selectedCat).toLowerCase().trim();
-        const matchId = c.categoryId && String(c.categoryId).toLowerCase() === target;
-        const matchCode = c.categoryCode && String(c.categoryCode).toLowerCase() === target;
-        const matchName = c.c && (c.c.includes(target) || target.includes(c.c));
-        const matchCatObj = typeof c.raw?.category === 'object' && (
-          String(c.raw.category?.id || '').toLowerCase() === target ||
-          String(c.raw.category?.categoryId || '').toLowerCase() === target
-        );
+        const catCandidates = [
+          c.categoryId,
+          c.categoryCode,
+          c.c,
+          c.raw?.category?.id,
+          c.raw?.category?.categoryId,
+          c.raw?.category?.slug,
+          c.raw?.category?.code,
+          c.raw?.category?.name
+        ]
+          .filter(Boolean)
+          .map((v) => String(v).toLowerCase().trim());
 
-        if (c.categoryId && !matchId && !matchCode && !matchName && !matchCatObj) {
+        const matchHierarchy = catCandidates.some((val) => activeCategoryKeys.has(val));
+        const matchName = c.c && (c.c.includes(target) || target.includes(c.c));
+
+        if (c.categoryId && !matchHierarchy && !matchName) {
           return false;
         }
       }
@@ -475,11 +531,14 @@ export default function CoursesPage() {
       if (selectedPrice === 'free' && c.p > 0) return false;
       if (selectedPrice === 'paid' && c.p === 0) return false;
       if (selectedInst && selectedInst !== 'all') {
-        if (!c.i.includes(selectedInst.toLowerCase())) return false;
+        const instTarget = selectedInst.toLowerCase().replace(/\s+/g, '');
+        if (!c.i.includes(instTarget) && !c.instructor.toLowerCase().includes(selectedInst.toLowerCase())) {
+          return false;
+        }
       }
       return true;
     });
-  }, [serverCourses, appliedSearch, selectedCat, selectedDiff, selectedPrice, selectedInst]);
+  }, [serverCourses, appliedSearch, selectedCat, activeCategoryKeys, selectedDiff, selectedPrice, selectedInst]);
 
   const totalPages = Math.max(1, serverTotalPages || Math.ceil(displayCourses.length / PAGE_SIZE) || 1);
   const paginatedCourses = useMemo(() => {
@@ -622,10 +681,10 @@ export default function CoursesPage() {
           <section id="danh-sach" className="pt-14 pb-12 bg-[#F6F8FB] border-t border-b border-[#ECECF1]">
             <div className="wrap text-center space-y-7">
               <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-navy-900 tracking-tight leading-tight">
-                Tìm khóa học cho bước tiến tiếp theo
+                Chọn đúng khóa học, bứt phá sự nghiệp nhanh hơn
               </h2>
               <p className="text-base sm:text-lg text-[#6E6E7A] max-w-2xl mx-auto">
-                Tìm kiếm từ khóa và lọc đa chiều theo chủ đề, cấp độ, thời lượng, giảng viên và hình thức học phí.
+                Không còn loay hoay giữa hàng trăm tài liệu rời rạc — tìm ngay lộ trình bài bản theo đúng kỹ năng, trình độ và mục tiêu bạn cần.
               </p>
 
               <form
@@ -664,19 +723,21 @@ export default function CoursesPage() {
                 </button>
               </form>
 
-              <div className="text-sm sm:text-base text-[#6E6E7A] flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <span className="font-semibold text-[#3F3F49]">Gợi ý tìm kiếm:</span>
-                {['Python', 'React', 'SQL', 'AI & ML', 'Cloud'].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => handleQuickSearch(tag)}
-                    className="px-4 sm:px-5 py-2 rounded-full bg-white border border-[#ECECF1] hover:border-brand-500 hover:text-brand-500 text-sm sm:text-base font-semibold shadow-xs transition-colors cursor-pointer"
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+              {suggestedKeywords.length > 0 && (
+                <div className="text-sm sm:text-base text-[#6E6E7A] flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <span className="font-semibold text-[#3F3F49]">Gợi ý tìm kiếm:</span>
+                  {suggestedKeywords.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => handleQuickSearch(tag)}
+                      className="px-4 sm:px-5 py-2 rounded-full bg-white border border-[#ECECF1] hover:border-brand-500 hover:text-brand-500 text-sm sm:text-base font-semibold shadow-xs transition-colors cursor-pointer"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div className="w-full pt-4">
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4 w-full text-left text-sm sm:text-base font-bold text-[#17171C]">
@@ -1124,7 +1185,7 @@ export default function CoursesPage() {
                 {isSimulatedError && (
                   <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-sm sm:text-base text-rose-800 flex items-center justify-between gap-4">
                     <span>
-                      <b>Dịch vụ danh mục tạm thời gián đoạn.</b> Không thể đồng bộ dữ liệu khóa học từ máy chủ.
+                      <b>Không thể tải danh sách khóa học lúc này.</b> Kết nối đang tạm gián đoạn, vui lòng thử lại sau giây lát.
                     </span>
                     <button
                       type="button"

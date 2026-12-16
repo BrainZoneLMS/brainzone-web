@@ -154,6 +154,14 @@ const courseService = {
   },
 
   /**
+   * 7b. Lấy danh sách từ khóa gợi ý tìm kiếm từ các khóa học PUBLISHED
+   * @param {number} limit
+   */
+  getSuggestedKeywords: (limit = 5) => {
+    return courseClient.get('/api/v1/courses/suggested-keywords', { params: { limit } });
+  },
+
+  /**
    * 8. Chi tiết khóa học, đề cương tổng hợp, trailer, FAQ (UC-GUEST-02)
    * GET /api/v1/courses/{id} (Public)
    * @param {string} id - UUID hoặc Slug khóa học

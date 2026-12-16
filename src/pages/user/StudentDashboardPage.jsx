@@ -900,7 +900,7 @@ export default function StudentDashboardPage() {
               <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-bold text-sm text-[#0E1424]">Kho Chứng Chỉ Số Mật Mã (Ed25519)</h2>
-                  <p className="text-xs text-[#6E6E7A]">Tự động phát hành qua Assessment Service và gắn mã xác thực vĩnh viễn khi đạt đủ 100% điều kiện khóa học</p>
+                  <p className="text-xs text-[#6E6E7A]">Chứng chỉ điện tử kèm mã xác thực vĩnh viễn sẽ được cấp tự động ngay khi bạn hoàn thành 100% khóa học</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -908,7 +908,7 @@ export default function StudentDashboardPage() {
                     onClick={fetchCertificates}
                     disabled={certificatesLoading}
                     className="tactile-btn px-3 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17171C] flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                    title="Đồng bộ lại từ Assessment Service"
+                    title="Cập nhật danh sách chứng chỉ"
                   >
                     <span className={`material-symbols-outlined text-sm text-[#E5382E] ${certificatesLoading ? 'animate-spin' : ''}`}>
                       sync
@@ -930,7 +930,7 @@ export default function StudentDashboardPage() {
                   <div className="inline-block animate-spin material-symbols-outlined text-2xl text-[#E5382E]">
                     progress_activity
                   </div>
-                  <div>Đang tra cứu chứng chỉ số từ hệ thống Assessment Service...</div>
+                  <div>Đang tải danh sách chứng chỉ của bạn...</div>
                 </div>
               ) : displayCertificates.length === 0 && pendingCertCourses.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-dashed border-[#D0D5DD] p-10 text-center space-y-3">
@@ -1100,7 +1100,7 @@ export default function StudentDashboardPage() {
                     <h3 className="font-bold text-xs uppercase tracking-wider text-[#6E6E7A]">Chi Tiết Tiến Độ Bài Giảng</h3>
                     {lessonsList.length === 0 ? (
                       <div className="p-4 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] text-[#6E6E7A] text-center">
-                        Chưa có dữ liệu chi tiết từng bài học từ máy chủ (Tổng tiến độ hiện tại: <strong>{pctVal}%</strong>).
+                        Chi tiết từng bài học đang được cập nhật (Tiến độ hiện tại của bạn: <strong>{pctVal}%</strong>).
                       </div>
                     ) : (
                       lessonsList.map((les, idx) => {
@@ -1165,7 +1165,7 @@ export default function StudentDashboardPage() {
             </div>
 
             <p className="text-xs text-[#6E6E7A] leading-relaxed">
-              Theo quy tắc khảo thí <strong>BR-PROGRESS-02</strong>, hệ thống chỉ tự động sinh mã số và tệp PDF chứng chỉ số sau khi học viên đáp ứng đầy đủ 100% các tiêu chí sau:
+              Chứng chỉ điện tử (PDF) kèm mã xác thực sẽ được cấp tự động ngay khi bạn hoàn thành đầy đủ các tiêu chí sau:
             </p>
 
             <div className="space-y-2.5 text-xs">

@@ -135,7 +135,7 @@ export default function CertificateVerifyPage() {
           </div>
           <div className="flex items-center gap-2 text-xs sm:text-sm text-[#6E6E7A]">
             <span className="material-symbols-outlined text-base text-emerald-600">verified_user</span>
-            <span>Xác thực trực tiếp trên CSDL Enrollment &amp; Assessment Service</span>
+            <span>Xác thực trực tuyến chính thức từ hệ thống BrainZone LMS</span>
           </div>
         </div>
       </div>

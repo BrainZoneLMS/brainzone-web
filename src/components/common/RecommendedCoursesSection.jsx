@@ -9,11 +9,8 @@ export default function RecommendedCoursesSection({
 }) {
   const [dismissedIds, setDismissedIds] = useState([]);
   const [lastDismissed, setLastDismissed] = useState(null);
-  const [telemetryCount, setTelemetryCount] = useState(0);
   const [apiItems, setApiItems] = useState([]);
   const [impressionId, setImpressionId] = useState(null);
-  const [modelVersion, setModelVersion] = useState('hybrid-v1.0');
-  const [isLiveApi, setIsLiveApi] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   // Chuẩn hóa danh sách ID khóa đã học thành chuỗi ổn định để tránh gọi lặp API khi parent re-render với mảng [] mới
@@ -36,13 +33,10 @@ export default function RecommendedCoursesSection({
         const items = Array.isArray(data?.items) ? data.items : [];
         setApiItems(items);
         setImpressionId(data?.impressionId || null);
-        if (data?.modelVersion) setModelVersion(data.modelVersion);
-        setIsLiveApi(true);
       })
       .catch(() => {
         if (active) {
           setApiItems([]);
-          setIsLiveApi(false);
         }
       })
       .finally(() => {
@@ -77,7 +71,6 @@ export default function RecommendedCoursesSection({
   const handleDismiss = (course, rankIndex) => {
     setDismissedIds((prev) => [...prev, course.courseId]);
     setLastDismissed(course);
-    setTelemetryCount((prev) => prev + 1);
     recommendationService
       .logTelemetry({
         impressionId,
@@ -89,8 +82,8 @@ export default function RecommendedCoursesSection({
       .catch(() => {});
     if (typeof window.showToast === 'function') {
       window.showToast(
-        'Đã ghi nhận phản hồi gợi ý',
-        `Đã ẩn "${course.title}" (vị trí #${rankIndex + 1}) để cải thiện đề xuất tiếp theo.`,
+        'Đã cập nhật gợi ý cho bạn',
+        `Đã ẩn "${course.title}". BrainZone sẽ ưu tiên các khóa học phù hợp hơn với nhu cầu của bạn.`,
         'info'
       );
     }
@@ -119,7 +112,7 @@ export default function RecommendedCoursesSection({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FDECEB] text-[#E5382E] text-xs font-bold">
               <span className="material-symbols-outlined text-sm">auto_awesome</span>
-              <span>Gợi ý cá nhân hóa • Hybrid Recommender</span>
+              <span>Gợi ý dành riêng cho bạn</span>
             </div>
             <h2
               className={
@@ -131,12 +124,12 @@ export default function RecommendedCoursesSection({
               Khóa học đề xuất dành cho bạn
             </h2>
             <p className="text-xs sm:text-sm text-[#6E6E7A]">
-              Kết hợp đặc trưng nội dung khóa học (TF-IDF) và hành vi học tập cộng đồng (Collaborative Filtering) phù hợp với lộ trình hiện tại.
+              Chọn lọc những khóa học sát mục tiêu nghề nghiệp nhất — giúp bạn học đúng trọng tâm, rút ngắn thời gian tự mày mò và nâng cấp kỹ năng nhanh hơn.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {lastDismissed && (
+          {lastDismissed && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleUndoDismiss}
@@ -145,12 +138,8 @@ export default function RecommendedCoursesSection({
                 <span className="material-symbols-outlined text-sm">undo</span>
                 Hoàn tác ẩn
               </button>
-            )}
-            <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#ECECF1] text-[11px] font-mono text-[#6E6E7A]">
-              <span className={`w-2 h-2 rounded-full ${isLiveApi ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
-              model: {modelVersion} {isLiveApi ? '• live' : '• offline'}{telemetryCount > 0 ? ` • feedback: ${telemetryCount}` : ''}
-            </span>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Cards Grid */}
@@ -177,10 +166,10 @@ export default function RecommendedCoursesSection({
           <div className="p-8 sm:p-10 text-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white space-y-2.5">
             <span className="material-symbols-outlined text-4xl text-[#98A2B3]">auto_awesome</span>
             <p className="text-sm sm:text-base font-bold text-[#0E1424]">
-              Chưa có khóa học đề xuất phù hợp lúc này
+              Khởi động lộ trình học dành riêng cho bạn
             </p>
             <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-md mx-auto">
-              Hệ thống gợi ý đang chờ dữ liệu khóa học công bố từ hệ thống hoặc học viên chưa phát sinh lịch sử học tập.
+              Hãy xem trước hoặc bắt đầu học thử một vài chủ đề bạn quan tâm — BrainZone sẽ tự động chọn lọc các khóa học sát với mục tiêu và trình độ của bạn.
             </p>
             {!isDashboard && (
               <div className="pt-2">
