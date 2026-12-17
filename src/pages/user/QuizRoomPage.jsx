@@ -840,7 +840,7 @@ export default function QuizRoomPage() {
               <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-[#ECECF1]">
                 <span className="text-[#6E6E7A]">Điểm cao nhất</span>
                 <span className="font-semibold text-[#0E1424] font-mono">
-                  {bestScoreVal} / {maxScoreVal}
+                  {bestScoreVal > maxScoreVal ? `${bestScoreVal}%` : `${bestScoreVal} / ${maxScoreVal}`}
                   {verdictStats.isBestScoreUpdated && (
                     <span className="ml-1 text-[10px] text-emerald-600 font-bold font-sans">(Mới)</span>
                   )}
@@ -1850,7 +1850,7 @@ export default function QuizRoomPage() {
         {/* Footer */}
         <footer className="mt-auto py-8 text-xs text-[#94A3B8] flex items-center justify-between border-t border-[#ECECF1] mt-12">
           <div>BrainZone LMS</div>
-          <div>Nội dung câu hỏi minh họa</div>
+          <div>Hệ thống khảo thí trực tuyến</div>
         </footer>
       </div>
 

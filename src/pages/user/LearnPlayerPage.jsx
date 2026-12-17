@@ -403,7 +403,14 @@ export default function LearnPlayerPage() {
     try {
       const res = await enrollmentService.completeLesson(lessonId);
       const data = res?.data?.data || res?.data || res;
-      setUnlockedLessonIds((prev) => new Set([...prev, lessonId]));
+      setUnlockedLessonIds((prev) => {
+        const next = new Set(prev);
+        next.add(lessonId);
+        if (data?.nextUnlockedLessonId) {
+          next.add(data.nextUnlockedLessonId);
+        }
+        return next;
+      });
       setLessonProgressMap((prev) => ({
         ...prev,
         [lessonId]: { ...(prev[lessonId] || {}), lessonId, status: 'COMPLETED' }
@@ -1158,11 +1165,12 @@ export default function LearnPlayerPage() {
     if (Array.isArray(data.lessons)) {
       const unlocked = new Set();
       const pMap = {};
-      data.lessons.forEach((l) => {
+      data.lessons.forEach((l, idx) => {
         const lid = l.lessonId || l.id;
         if (lid) {
           pMap[lid] = l;
-          if (l.status === 'COMPLETED' || l.status === 'IN_PROGRESS' || !data.isSequential || l.isUnlocked) {
+          const prevCompleted = idx > 0 && data.lessons[idx - 1]?.status === 'COMPLETED';
+          if (idx === 0 || l.status === 'COMPLETED' || l.status === 'IN_PROGRESS' || !data.isSequential || l.isUnlocked || prevCompleted) {
             unlocked.add(lid);
           }
         }
@@ -1742,44 +1750,51 @@ export default function LearnPlayerPage() {
                   </div>
                 )}
 
-                <VideoPlayerEmbed
-                  url={currentLesson?.videoUrl || ''}
-                  title={currentLesson?.title || 'Video bài giảng'}
-                  isLoading={videoLoading}
-                  autoPlay={autoPlayVideo}
-                  playbackRate={playbackSpeed}
-                  startAtSeconds={seekState.seconds}
-                  seekTrigger={seekState.trigger}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => {
-                    setIsPlaying(false);
-                    if (!isOnline && currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
-                      enqueueOfflineProgress(currentLesson.id, {
-                        lessonType: 'VIDEO',
-                        lastPositionSeconds: Math.floor(currentTimeRef.current),
-                        durationSeconds: Math.floor(duration || 0),
-                        isCompleted: duration > 0 && currentTimeRef.current >= duration * 0.9
-                      });
-                    }
-                  }}
-                  onTimeUpdate={(t, dur) => {
-                    if (typeof t === 'number' && !Number.isNaN(t)) setCurrentTime(t);
-                    if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
-                  }}
-                  onLoadedMetadata={(dur) => {
-                    if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
-                  }}
-                  onEnded={() => {
-                    setIsPlaying(false);
-                    if (currentLesson?.id) {
-                      markLessonCompletedOnServer(currentLesson.id);
-                    }
-                    setAutoNextCountdown(5);
-                  }}
-                  onError={() => setVideoError(true)}
-                  className="w-full h-full"
-                  aspectRatio="aspect-video"
-                />
+                {streamConflictModal ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-950 text-slate-300 text-xs p-6 text-center select-none">
+                    <span className="material-symbols-outlined text-3xl text-rose-400">cast_connected</span>
+                    <span>Phiên phát video đã tạm dừng do tài khoản đang phát trên thiết bị khác.</span>
+                  </div>
+                ) : (
+                  <VideoPlayerEmbed
+                    url={currentLesson?.videoUrl || ''}
+                    title={currentLesson?.title || 'Video bài giảng'}
+                    isLoading={videoLoading}
+                    autoPlay={autoPlayVideo}
+                    playbackRate={playbackSpeed}
+                    startAtSeconds={seekState.seconds}
+                    seekTrigger={seekState.trigger}
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => {
+                      setIsPlaying(false);
+                      if (!isOnline && currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
+                        enqueueOfflineProgress(currentLesson.id, {
+                          lessonType: 'VIDEO',
+                          lastPositionSeconds: Math.floor(currentTimeRef.current),
+                          durationSeconds: Math.floor(duration || 0),
+                          isCompleted: duration > 0 && currentTimeRef.current >= duration * 0.9
+                        });
+                      }
+                    }}
+                    onTimeUpdate={(t, dur) => {
+                      if (typeof t === 'number' && !Number.isNaN(t)) setCurrentTime(t);
+                      if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
+                    }}
+                    onLoadedMetadata={(dur) => {
+                      if (typeof dur === 'number' && !Number.isNaN(dur) && dur > 0) setDuration(Math.floor(dur));
+                    }}
+                    onEnded={() => {
+                      setIsPlaying(false);
+                      if (currentLesson?.id) {
+                        markLessonCompletedOnServer(currentLesson.id);
+                      }
+                      setAutoNextCountdown(5);
+                    }}
+                    onError={() => setVideoError(true)}
+                    className="w-full h-full"
+                    aspectRatio="aspect-video"
+                  />
+                )}
 
                 {/* Video Error Overlay */}
                 {videoError && (
@@ -2484,7 +2499,7 @@ export default function LearnPlayerPage() {
               <div className="badge badge-red font-mono text-[10px] font-bold px-2 py-0.5">PHÁT HIỆN TRÙNG LẶP PHIÊN HỌC</div>
               <h3 className="text-base font-extrabold text-[#0E1424]">Phiên Phát Video Bị Tạm Dừng</h3>
               <p className="text-xs text-[#6E6E7A] leading-relaxed">
-                Tài khoản của bạn vừa bắt đầu xem video trên một thiết bị khác (IP: 14.232.88.19 • Safari macOS). Hệ thống chỉ cho phép 1 luồng phát hoạt động đồng thời.
+                Tài khoản của bạn vừa bắt đầu xem video trên một thiết bị hoặc trình duyệt khác. Hệ thống chỉ cho phép 1 luồng phát hoạt động đồng thời.
               </p>
             </div>
             <div className="flex gap-2.5 pt-2">
@@ -2500,7 +2515,37 @@ export default function LearnPlayerPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setStreamConflictModal(false)}
+                onClick={async () => {
+                  const lid = currentLesson?.id;
+                  if (lid && UUID_REGEX.test(String(lid))) {
+                    try {
+                      const sessionRes = await enrollmentService.createPlaybackSession(lid, { deviceId });
+                      const sData = sessionRes?.data?.sessionId
+                        ? sessionRes.data
+                        : sessionRes?.sessionId
+                        ? sessionRes
+                        : null;
+                      if (sData?.sessionId && UUID_REGEX.test(String(sData.sessionId))) {
+                        playbackSessionIdRef.current = sData.sessionId;
+                        setActivePlaybackSessionId(sData.sessionId);
+                      }
+                      const resumeSec = Math.max(
+                        Math.floor(currentTimeRef.current || 0),
+                        Math.floor(sData?.lastPositionSeconds || 0)
+                      );
+                      if (resumeSec > 0) {
+                        setSeekState((prev) => ({ seconds: resumeSec, trigger: prev.trigger + 1 }));
+                      }
+                    } catch (err) {
+                      console.warn('[LearnPlayer] reclaim playback session notice:', err?.message);
+                      const fallbackSec = Math.floor(currentTimeRef.current || 0);
+                      if (fallbackSec > 0) {
+                        setSeekState((prev) => ({ seconds: fallbackSec, trigger: prev.trigger + 1 }));
+                      }
+                    }
+                  }
+                  setStreamConflictModal(false);
+                }}
                 className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs cursor-pointer"
               >
                 Tiếp Tục Tại Đây
