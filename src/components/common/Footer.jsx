@@ -18,7 +18,7 @@ export default function Footer() {
             BRAIN<span className="text-brand-500">ZONE</span>
           </div>
           <p className="leading-relaxed text-slate-400 text-sm">
-            Nơi giúp bạn rèn luyện cách tư duy, học tập và phát triển mọi kỹ năng kiến trúc phần mềm thực chiến.
+            Nền tảng quản lý học tập trực tuyến giúp bạn học tập chủ động, theo dõi tiến độ và nâng cao kỹ năng mỗi ngày.
           </p>
           <div className="flex gap-2.5 pt-1">
             <a href="#" className="w-9 h-9 rounded-xl bg-white/10 hover:bg-brand-500 flex items-center justify-center transition-colors">
@@ -36,9 +36,8 @@ export default function Footer() {
         <div className="space-y-2.5">
           <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
           <Link to="/" className="block hover:text-white">Trang chủ</Link>
-          <Link to="/#khoa-hoc" className="block hover:text-white">Khóa học</Link>
+          <Link to="/courses" className="block hover:text-white">Khóa học</Link>
           <Link to={dashboardPath} className="block hover:text-white">Góc học tập</Link>
-          <Link to="/course-detail" className="block hover:text-white">Chi tiết khóa học</Link>
         </div>
 
         <div className="space-y-2.5">

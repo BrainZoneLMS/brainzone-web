@@ -137,7 +137,7 @@ export default function AttachmentPreviewModal({ isOpen, onClose, attachment }) 
                 </a>
               ) : (
                 <div className="text-xs text-amber-700 bg-amber-50 px-3 py-2 rounded-xl border border-amber-200 font-semibold">
-                  Tệp đính kèm mẫu (chưa tải lên máy chủ lưu trữ).
+                  Tài liệu này hiện chưa sẵn sàng để xem trước.
                 </div>
               )}
             </div>

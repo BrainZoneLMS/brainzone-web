@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 /**
  * Global Header Component (BrainZone / StudioLMS)
@@ -12,13 +13,14 @@ export default function Header({ activeNav }) {
   const location = useLocation();
   const { user, isAuthenticated, logout, getRoleRedirectPath } = useAuth();
 
-  const isHomePage = location.pathname === '/' || location.pathname === '/index.html';
+  const isHomePage = location.pathname === '/';
+  const isCoursesPage = location.pathname === '/courses';
 
   const getComputedActive = () => {
     if (activeNav) return activeNav;
     if (location.pathname.startsWith('/certificate-verify')) return 'certificate';
     if (location.pathname.startsWith('/student-dashboard')) return 'student';
-    if (location.pathname.startsWith('/course-detail')) return 'courses';
+    if (location.pathname.startsWith('/course-detail') || isCoursesPage) return 'courses';
     if (isHomePage) {
       const h = window.location.hash || location.hash;
       if (h === '#khoa-hoc' || h === '#danh-sach') return 'courses';
@@ -53,20 +55,19 @@ export default function Header({ activeNav }) {
     e?.preventDefault();
     if (target === 'home') {
       setCurrentActive('home');
-      navigate('/#trang-chu');
-      window.location.hash = '#trang-chu';
+      navigate('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'courses') {
       setCurrentActive('courses');
-      navigate('/#khoa-hoc');
-      window.location.hash = '#khoa-hoc';
+      navigate('/courses');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'contact') {
       setCurrentActive('contact');
-      navigate('/#lien-he');
-      window.location.hash = '#lien-he';
-      if (isHomePage) {
-        document.getElementById('lien-he')?.scrollIntoView({ behavior: 'smooth' });
+      const footerEl = document.getElementById('lien-he');
+      if (footerEl && (isHomePage || isCoursesPage)) {
+        footerEl.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        navigate('/#lien-he');
       }
     }
   };
@@ -87,7 +88,7 @@ export default function Header({ activeNav }) {
       <div className="wrap h-20 flex items-center justify-between gap-6">
         {/* Brand Logo */}
         <a
-          href="/#trang-chu"
+          href="/"
           onClick={(e) => handleNavClick('home', e)}
           className="flex items-center shrink-0 cursor-pointer"
           title="BrainZone"
@@ -111,16 +112,18 @@ export default function Header({ activeNav }) {
         {/* Desktop Navigation Links */}
         <nav className="hidden md:flex items-center gap-8" id="mainNav">
           <a
-            href="/#trang-chu"
+            href="/"
             data-nav="home"
+            onMouseEnter={() => prefetchRoute('/')}
             onClick={(e) => handleNavClick('home', e)}
             className={`navlink cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
           >
             Trang chủ
           </a>
           <a
-            href="/#khoa-hoc"
+            href="/courses"
             data-nav="courses"
+            onMouseEnter={() => prefetchRoute('/courses')}
             onClick={(e) => handleNavClick('courses', e)}
             className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
           >
@@ -129,6 +132,7 @@ export default function Header({ activeNav }) {
           <Link
             to={dashboardPath}
             data-nav="student"
+            onMouseEnter={() => prefetchRoute(dashboardPath)}
             className={`navlink ${currentActive === 'student' ? 'active' : ''}`}
           >
             Góc học tập
@@ -136,6 +140,7 @@ export default function Header({ activeNav }) {
           <Link
             to="/certificate-verify"
             data-nav="certificate"
+            onMouseEnter={() => prefetchRoute('/certificate-verify')}
             className={`navlink ${currentActive === 'certificate' ? 'active' : ''}`}
           >
             Thẩm định chứng chỉ
@@ -211,7 +216,7 @@ export default function Header({ activeNav }) {
         onClick={(e) => e.currentTarget.classList.add('hidden')}
       >
         <a
-          href="/#trang-chu"
+          href="/"
           data-nav="home"
           onClick={(e) => handleNavClick('home', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
@@ -219,7 +224,7 @@ export default function Header({ activeNav }) {
           Trang chủ
         </a>
         <a
-          href="/#khoa-hoc"
+          href="/courses"
           data-nav="courses"
           onClick={(e) => handleNavClick('courses', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}

@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/register.css';
 import { useAuth } from '../../hooks';
+import { authController } from '../../api/auth-service';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -13,7 +14,10 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(true);
-  const [humanVerified, setHumanVerified] = useState(false);
+  const [captchaId, setCaptchaId] = useState('');
+  const [captchaImage, setCaptchaImage] = useState('');
+  const [captchaAnswer, setCaptchaAnswer] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -24,6 +28,27 @@ export default function RegisterPage() {
   const [otp, setOtp] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [resending, setResending] = useState(false);
+
+  const loadCaptcha = useCallback(async () => {
+    setCaptchaLoading(true);
+    try {
+      const res = await authController.getCaptcha();
+      const data = res?.data !== undefined ? res.data : res;
+      setCaptchaId(data?.captchaId || '');
+      setCaptchaImage(data?.imageSvg || '');
+      setCaptchaAnswer('');
+    } catch (err) {
+      console.warn('Không thể tải mã CAPTCHA:', err?.message);
+      setCaptchaId('');
+      setCaptchaImage('');
+    } finally {
+      setCaptchaLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCaptcha();
+  }, [loadCaptcha]);
 
   // Bộ đếm thời gian đếm ngược 60s cho phép gửi lại OTP
   useEffect(() => {
@@ -86,8 +111,8 @@ export default function RegisterPage() {
       setErrorMessage('Vui lòng đồng ý với điều khoản dịch vụ để tiếp tục.');
       return;
     }
-    if (!humanVerified) {
-      setErrorMessage('Vui lòng đánh dấu xác minh bạn là con người.');
+    if (!captchaId || !captchaAnswer.trim()) {
+      setErrorMessage('Vui lòng nhập mã xác nhận hiển thị trong hình.');
       return;
     }
 
@@ -97,7 +122,9 @@ export default function RegisterPage() {
         fullName: cleanName,
         email: cleanEmail,
         password,
-        confirmPassword
+        confirmPassword,
+        captchaId,
+        captchaAnswer: captchaAnswer.trim().toUpperCase()
       });
 
       const successMsg =
@@ -116,10 +143,12 @@ export default function RegisterPage() {
     } catch (err) {
       console.error('Lỗi đăng ký tài khoản:', err);
       const backendMessage =
+        err?.response?.data?.detail ||
         err?.response?.data?.message ||
         err?.message ||
         'Không thể hoàn tất đăng ký. Email có thể đã tồn tại trong hệ thống.';
       setErrorMessage(backendMessage);
+      loadCaptcha();
 
       if (window.showToast) {
         window.showToast('Đăng ký thất bại', backendMessage, 'error');
@@ -422,28 +451,60 @@ export default function RegisterPage() {
                             <label htmlFor="agree_terms">Tôi đồng ý với điều khoản dịch vụ và chính sách bảo mật</label>
                           </div>
 
-                          {/* Security Verification */}
-                          <div className="register-verification">
-                            <input
-                              type="checkbox"
-                              id="register-human-verification"
-                              checked={humanVerified}
-                              onChange={(e) => setHumanVerified(e.target.checked)}
-                              disabled={loading}
-                            />
-                            <label htmlFor="register-human-verification">
-                              {humanVerified ? 'Xác minh thành công!' : 'Tôi xác nhận tôi là con người'}
-                            </label>
-                            <span
-                              className="material-symbols-outlined text-2xl transition-colors shrink-0"
-                              style={{ color: humanVerified ? '#16A34A' : '#94A3B8' }}
-                              aria-hidden="true"
-                            >
-                              {humanVerified ? 'verified_user' : 'shield'}
-                            </span>
-                            <span id="register-verification-status" className="visually-hidden" role="status" aria-live="polite">
-                              {humanVerified ? 'Thành công!' : 'Chưa xác minh'}
-                            </span>
+                          {/* Security Verification (Backend SVG CAPTCHA) */}
+                          <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5 mb-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#334155] flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-base text-[#0B4B52]">verified_user</span>
+                                <span>Xác nhận bạn là con người</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={loadCaptcha}
+                                disabled={captchaLoading || loading}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4B52] hover:text-[#E5382E] transition-colors cursor-pointer disabled:opacity-50"
+                                title="Đổi mã xác nhận khác"
+                              >
+                                <span className={`material-symbols-outlined text-base ${captchaLoading ? 'animate-spin' : ''}`}>
+                                  refresh
+                                </span>
+                                <span>Đổi mã</span>
+                              </button>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                              <div className="shrink-0 h-[52px] min-w-[168px] rounded-xl border border-[#CBD5E1] bg-white flex items-center justify-center overflow-hidden select-none">
+                                {captchaLoading ? (
+                                  <span className="text-xs text-[#64748B]">Đang tải mã...</span>
+                                ) : captchaImage ? (
+                                  <img
+                                    src={captchaImage}
+                                    alt="Mã xác nhận CAPTCHA"
+                                    className="h-[52px] w-[168px] object-contain"
+                                    draggable="false"
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={loadCaptcha}
+                                    className="text-xs font-semibold text-[#E5382E] hover:underline cursor-pointer px-2"
+                                  >
+                                    Nhấn để tải lại mã
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="text"
+                                id="register-captcha-answer"
+                                value={captchaAnswer}
+                                onChange={(e) => setCaptchaAnswer(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                                maxLength={5}
+                                autoComplete="off"
+                                placeholder="Nhập 5 ký tự trong hình"
+                                disabled={loading}
+                                className="flex-1 h-[52px] px-3.5 rounded-xl border border-[#CBD5E1] bg-white text-sm font-mono font-bold tracking-[0.25em] text-[#0F172A] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0B4B52] uppercase"
+                              />
+                            </div>
                           </div>
 
                           {/* Submit Button */}
