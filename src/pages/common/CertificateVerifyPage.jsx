@@ -14,6 +14,7 @@ export default function CertificateVerifyPage() {
   const [searchCode, setSearchCode] = useState(initialCertParam || '');
   const [verifyStatus, setVerifyStatus] = useState(initialCertParam ? 'loading' : 'idle'); // 'idle' | 'loading' | 'valid' | 'notfound'
   const [certData, setCertData] = useState(null);
+  const [showCertificatePreview, setShowCertificatePreview] = useState(false);
 
   const handleVerify = useCallback(async (codeToTest) => {
     const code = (codeToTest ?? searchCode).trim();
@@ -220,7 +221,24 @@ export default function CertificateVerifyPage() {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => setShowCertificatePreview((prev) => !prev)}
+                    className="tactile-btn px-5 py-3 rounded-2xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424] font-bold text-sm shadow-2xs flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-lg text-[#102b55]">
+                      {showCertificatePreview ? 'visibility_off' : 'visibility'}
+                    </span>
+                    <span>{showCertificatePreview ? 'Thu Gọn Chứng Chỉ' : 'Xem Bản Chứng Chỉ'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!showCertificatePreview) {
+                        setShowCertificatePreview(true);
+                        setTimeout(() => window.print(), 120);
+                      } else {
+                        window.print();
+                      }
+                    }}
                     className="tactile-btn px-5 py-3 rounded-2xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#0E1424] font-bold text-sm shadow-2xs flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-lg text-[#102b55]">print</span>
@@ -237,17 +255,19 @@ export default function CertificateVerifyPage() {
                 </div>
               </div>
 
-              {/* Official BrainZone Certificate Showcase */}
-              <div className="rounded-3xl bg-[#e9e9e9] p-3 sm:p-6 border border-[#ECECF1] shadow-inner">
-                <CertificateTemplate
-                  studentName={certData.studentName}
-                  courseTitle={certData.courseName}
-                  issuedAt={certData.issueDate}
-                  certificateUuid={certData.certCode}
-                  headingAs="h2"
-                  enablePrintPortal
-                />
-              </div>
+              {/* Official BrainZone Certificate Showcase (Expandable on click) */}
+              {showCertificatePreview && (
+                <div className="max-w-3xl mx-auto rounded-3xl bg-[#e9e9e9] p-3 sm:p-5 border border-[#ECECF1] shadow-inner animate-pop-in">
+                  <CertificateTemplate
+                    studentName={certData.studentName}
+                    courseTitle={certData.courseName}
+                    issuedAt={certData.issueDate}
+                    certificateUuid={certData.certCode}
+                    headingAs="h2"
+                    enablePrintPortal
+                  />
+                </div>
+              )}
 
               {/* Recipient Metadata & Cryptographic Ledger */}
               <div className="bg-white rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-sm space-y-6">
