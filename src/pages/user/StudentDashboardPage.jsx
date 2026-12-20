@@ -84,8 +84,6 @@ export default function StudentDashboardPage() {
   const displayName = user?.fullName || 'Học viên';
   const firstName = displayName.split(' ').slice(-1)[0] || 'Học viên';
   const userBio = user?.bio || 'Học viên BrainZone LMS';
-  const userCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#STU-MEMBER';
-  const userEmail = user?.email || '';
   const initials = displayName
     .split(' ')
     .filter(Boolean)
@@ -582,9 +580,6 @@ export default function StudentDashboardPage() {
             <div className="min-w-0 flex-1">
               <div className="text-sm font-bold text-[#0E1424] truncate leading-tight">{displayName}</div>
               <div className="text-xs text-[#6E6E7A] truncate mt-0.5">{userBio}</div>
-              <div className="text-[11px] text-[#A6A6B0] font-mono truncate">
-                {userCode} {userEmail ? `• ${userEmail}` : ''}
-              </div>
             </div>
           </div>
 

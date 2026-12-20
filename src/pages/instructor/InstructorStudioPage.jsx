@@ -138,8 +138,6 @@ export default function InstructorStudioPage() {
 
   // Thông tin Giảng viên
   const instructorName = user?.fullName || 'Nam Master';
-  const instructorEmail = user?.email || 'hoangphi160105@gmail.com';
-  const instructorCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#18639F08';
   const instructorBio = user?.bio || 'Developer Engineering • Giảng viên BrainZone';
   const instructorInitials = instructorName.split(' ').filter(Boolean).map((w) => w[0]).slice(-2).join('').toUpperCase() || 'NM';
 
@@ -2958,19 +2956,17 @@ export default function InstructorStudioPage() {
                             : 'bg-white border-transparent hover:border-[#EAECF0] hover:bg-slate-50'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className={`text-xs font-mono font-semibold ${isActive ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                              #{c.id}
-                            </span>
-                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.badgeClass}`}>
-                              {c.status === 'live' ? 'Live' : c.status === 'draft' ? 'Nháp' : 'Chờ duyệt'}
-                            </span>
-                            <span className="text-xs text-[#667085]">{c.updatedAt}</span>
-                          </div>
-                          <div className="text-xs font-bold text-[#101828] truncate mt-1 group-hover:text-[#D92D20]">
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-xs font-bold truncate group-hover:text-[#D92D20] ${
+                              isActive ? 'text-[#D92D20]' : 'text-[#101828]'
+                            }`}
+                          >
                             {c.title}
                           </div>
+                          {c.updatedAt && (
+                            <div className="text-xs text-[#667085] mt-0.5">{c.updatedAt}</div>
+                          )}
                         </div>
                         {isActive && (
                           <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">check_circle</span>
@@ -3102,7 +3098,7 @@ export default function InstructorStudioPage() {
           <RoleSwitcher
             currentRole={SYSTEM_ROLES.INSTRUCTOR}
             displayName={instructorName}
-            subtitle={instructorCode}
+            subtitle="Giảng viên"
             avatarBgClass="bg-[#101828]"
             buttonClassName="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
             onOpenProfile={() => {
@@ -3149,9 +3145,8 @@ export default function InstructorStudioPage() {
                 )}
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-[#101828] truncate">{instructorName}</div>
-                <div className="text-xs text-[#667085] truncate">{instructorBio}</div>
-                <div className="text-xs text-[#98A2B3] font-mono truncate">{instructorCode} • {instructorEmail}</div>
+                <div className="text-sm font-bold text-[#101828] truncate leading-tight">{instructorName}</div>
+                <div className="text-xs text-[#667085] truncate mt-0.5">{instructorBio}</div>
               </div>
             </div>
             <button

@@ -182,6 +182,9 @@ export default function AdminConsolePage() {
     fetchNotificationMetrics
   } = useInternalMetrics();
 
+  // Khung thời gian mặc định cho Dashboard (khai báo trước useEffect gọi API metrics)
+  const [dashboardTimeRange, setDashboardTimeRange] = useState('7d');
+
   // State quản lý bảng Người dùng & Phân quyền (Tải từ GET /api/v1/admin/users)
   const [demoUsers, setDemoUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
@@ -947,8 +950,7 @@ export default function AdminConsolePage() {
   const handleViewAuditDetail = handleOpenAuditDetail;
 
   const adminName = user?.fullName || 'Quản trị viên';
-  const adminEmail = user?.email || 'admin@brainzone.vn';
-  const adminCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#ADM-ROOT';
+  const adminBio = user?.bio || 'Quản Trị Hệ Thống';
   const adminInitials = adminName.split(' ').filter(Boolean).map(w => w[0]).slice(-2).join('').toUpperCase() || 'AD';
 
   useEffect(() => {
@@ -975,7 +977,6 @@ export default function AdminConsolePage() {
   // =========================================================================
   const [globalSearchTerm, setGlobalSearchTerm] = useState('');
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
-  const [dashboardTimeRange, setDashboardTimeRange] = useState('7d');
 
   // Ctrl+K Command Palette Listener
   useEffect(() => {
@@ -1835,7 +1836,7 @@ export default function AdminConsolePage() {
         <RoleSwitcher
           currentRole={SYSTEM_ROLES.ADMIN}
           displayName={user?.fullName || 'Administrator'}
-          subtitle="Super Admin"
+          subtitle="Admin"
           avatarBgClass="bg-slate-900"
           buttonClassName="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer transition-colors"
           onOpenProfile={() => setIsAdminProfileOpen(true)}
@@ -1866,9 +1867,8 @@ export default function AdminConsolePage() {
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-[#101828] truncate">{adminName}</div>
-              <div className="text-xs text-[#667085] truncate">Quản Trị Hệ Thống</div>
-              <div className="text-xs text-[#98A2B3] font-mono truncate">{adminCode} • {adminEmail}</div>
+              <div className="text-sm font-bold text-[#101828] truncate leading-tight">{adminName}</div>
+              <div className="text-xs text-[#667085] truncate mt-0.5">{adminBio}</div>
             </div>
           </div>
           <button
