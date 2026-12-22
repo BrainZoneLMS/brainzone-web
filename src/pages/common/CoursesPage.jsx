@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import Header from '../../components/common/Header';
 import Footer from '../../components/common/Footer';
 import AnimatedTitle from '../../components/common/AnimatedTitle';
 import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
@@ -602,9 +601,7 @@ export default function CoursesPage() {
   }, [displayCourses, currentPage, PAGE_SIZE]);
 
   return (
-    <div className="homepage-wrapper min-h-screen flex flex-col bg-white">
-      <Header activeNav={location.hash === '#lien-he' ? 'contact' : 'courses'} />
-
+    <div className="homepage-wrapper flex-1 flex flex-col bg-white">
       <main className="flex-1">
         <div id="view-courses" className="view on">
           {/* Program Banner */}

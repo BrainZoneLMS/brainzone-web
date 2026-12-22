@@ -38,8 +38,6 @@ header .wrap {
   padding-right: clamp(20px, 3.5vw, 48px);
   padding-inline: clamp(20px, 3.5vw, 48px);
 }
-.navlink { font-size: 16px; font-weight: 600; color: #17171C; padding: 8px 6px; transition: color .15s; }
-.navlink:hover, .navlink.active { color: #E5382E; }
 
 /* =========================================================================
    RIGID / FIXED SIDEBAR & HEADER LAYOUT (APP SHELL)

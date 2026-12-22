@@ -170,12 +170,14 @@ a {
   border-color: var(--ink-300);
 }
 
-/* Global Navigation Link Styling */
+/* Global Navigation Link Styling (Single source of truth) */
 .navlink {
-  font-size: 1rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: var(--ink-900);
   padding: 0.5rem 0.25rem;
+  line-height: 1.4;
+  white-space: nowrap;
   transition: color 0.15s ease;
   display: inline-flex;
   align-items: center;

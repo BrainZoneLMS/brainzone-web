@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Toast from './components/common/Toast';
+import MainLayout from './components/common/MainLayout';
 import RequireRoleRoute from './components/common/RequireRoleRoute';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { SYSTEM_ROLES } from './utils/roleRouting';
@@ -56,32 +57,15 @@ function ScrollToTop() {
   return null;
 }
 
-const FADE_RISE_PATHS = new Set(['/', '/courses', '/course-detail', '/certificate-verify', '/student-dashboard']);
-const QUICK_FADE_PATHS = new Set(['/login', '/register', '/forgot-password']);
-
-// Hiệu ứng chuyển trang có chọn lọc theo nhóm route (PA1)
-function RouteTransitionWrapper({ children }) {
+// Hiệu ứng mờ nhanh dành riêng cho nhóm trang xác thực (không bọc quanh Header chung)
+function QuickFadePage({ children }) {
   const { pathname, state } = useLocation();
-  const isViewTransition = Boolean(state?.vt);
-
-  if (isViewTransition) {
-    return <>{children}</>;
-  }
-  if (FADE_RISE_PATHS.has(pathname)) {
-    return (
-      <div key={pathname} className="bz-page-enter min-w-0">
-        {children}
-      </div>
-    );
-  }
-  if (QUICK_FADE_PATHS.has(pathname)) {
-    return (
-      <div key={pathname} className="bz-page-fade min-w-0">
-        {children}
-      </div>
-    );
-  }
-  return <>{children}</>;
+  if (state?.vt) return <>{children}</>;
+  return (
+    <div key={pathname} className="bz-page-fade min-w-0">
+      {children}
+    </div>
+  );
 }
 
 export default function App() {
@@ -90,18 +74,19 @@ export default function App() {
       <Toast />
       <ScrollToTop />
       <Suspense fallback={<TopRouteProgressBar />}>
-        <RouteTransitionWrapper>
-          <Routes>
-          {/* Common Routes (Canonical English URLs) */}
-          <Route path="/" element={<HomePage />} />
-          <Route path="/courses" element={<CoursesPage />} />
-          <Route path="/course-detail" element={<CourseDetailPage />} />
-          <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
+        <Routes>
+          {/* Public Routes dùng chung MainLayout (Header cố định, không remount khi chuyển trang) */}
+          <Route element={<MainLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/course-detail" element={<CourseDetailPage />} />
+            <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
+          </Route>
 
           {/* User Routes: Auth */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/login" element={<QuickFadePage><LoginPage /></QuickFadePage>} />
+          <Route path="/register" element={<QuickFadePage><RegisterPage /></QuickFadePage>} />
+          <Route path="/forgot-password" element={<QuickFadePage><ForgotPasswordPage /></QuickFadePage>} />
 
           {/* User Routes: Student Learning & Quiz */}
           <Route
@@ -169,8 +154,7 @@ export default function App() {
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </RouteTransitionWrapper>
+        </Routes>
       </Suspense>
     </ErrorBoundary>
   );

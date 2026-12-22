@@ -5,135 +5,133 @@ import { prefetchRoute } from '../../utils/routePrefetch';
 
 /**
  * Global Header Component (BrainZone / StudioLMS)
- * Đảm bảo 100% giao diện và phong cách thiết kế gốc
- * Hỗ trợ chuyển đổi view Trang chủ <-> Khóa học, cuộn đến Liên hệ, và làm nổi bật (active) đúng mục đang chọn
+ * Dùng chung cho toàn bộ trang public (qua MainLayout cố định không unmount)
+ * và tái sử dụng được cho StudentDashboardPage thông qua các slot tùy chọn.
  */
-export default function Header({ activeNav }) {
+export default function Header({
+  activeNav,
+  className = '',
+  leftSlot = null,
+  rightSlot = null,
+  showDefaultMobileMenu = true,
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, isAuthenticated, logout, getRoleRedirectPath } = useAuth();
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const isHomePage = location.pathname === '/';
   const isCoursesPage = location.pathname === '/courses';
 
-  const getComputedActive = () => {
+  // Đóng mobile menu tự động khi điều hướng sang route/hash khác
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [location.pathname, location.hash]);
+
+  // Tính trực tiếp active nav từ URL hiện tại để tránh nháy state 1 frame
+  const currentActive = (() => {
     if (activeNav) return activeNav;
     if (location.pathname.startsWith('/certificate-verify')) return 'certificate';
     if (location.pathname.startsWith('/student-dashboard')) return 'student';
+    if (location.hash === '#lien-he' && (isHomePage || isCoursesPage)) return 'contact';
     if (location.pathname.startsWith('/course-detail') || isCoursesPage) return 'courses';
-    if (isHomePage) {
-      const h = window.location.hash || location.hash;
-      if (h === '#khoa-hoc' || h === '#danh-sach') return 'courses';
-      if (h === '#lien-he') return 'contact';
-      return 'home';
-    }
+    if (isHomePage && (location.hash === '#khoa-hoc' || location.hash === '#danh-sach')) return 'courses';
+    if (isHomePage) return 'home';
     return 'home';
+  })();
+
+  const handleSameRouteScrollTop = (targetPath, e) => {
+    if (location.pathname === targetPath && !location.hash) {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setIsMobileMenuOpen(false);
   };
 
-  const [currentActive, setCurrentActive] = useState(getComputedActive);
-
-  useEffect(() => {
-    setCurrentActive(getComputedActive());
-  }, [location.pathname, location.hash, activeNav]);
-
-  useEffect(() => {
-    const onHashChange = () => {
-      const h = window.location.hash;
-      if (h === '#khoa-hoc' || h === '#danh-sach') {
-        setCurrentActive('courses');
-      } else if (h === '#lien-he') {
-        setCurrentActive('contact');
-      } else if (h === '#trang-chu' || !h) {
-        if (isHomePage) setCurrentActive('home');
-      }
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [isHomePage]);
-
-  const handleNavClick = (target, e) => {
-    e?.preventDefault();
-    if (target === 'home') {
-      setCurrentActive('home');
-      navigate('/');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (target === 'courses') {
-      setCurrentActive('courses');
-      navigate('/courses');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (target === 'contact') {
-      setCurrentActive('contact');
-      const footerEl = document.getElementById('lien-he');
-      if (footerEl && (isHomePage || isCoursesPage)) {
-        footerEl.scrollIntoView({ behavior: 'smooth' });
-      } else {
-        navigate('/#lien-he');
+  const handleContactClick = (e) => {
+    const footerEl = document.getElementById('lien-he');
+    if (footerEl && (isHomePage || isCoursesPage)) {
+      e.preventDefault();
+      footerEl.scrollIntoView({ behavior: 'smooth' });
+      if (location.hash !== '#lien-he') {
+        navigate(`${location.pathname}#lien-he`, { replace: true });
       }
     }
+    setIsMobileMenuOpen(false);
   };
 
   const displayName = user?.fullName || 'Tài khoản';
-  const initials = displayName
-    .split(' ')
-    .filter(Boolean)
-    .map((w) => w[0])
-    .slice(-2)
-    .join('')
-    .toUpperCase() || 'BZ';
+  const initials =
+    displayName
+      .split(' ')
+      .filter(Boolean)
+      .map((w) => w[0])
+      .slice(-2)
+      .join('')
+      .toUpperCase() || 'BZ';
 
   const dashboardPath = getRoleRedirectPath(user?.roles);
 
+  const navLinkClass = (key, extra = '') =>
+    `navlink cursor-pointer whitespace-nowrap ${currentActive === key ? 'active' : ''} ${extra}`.trim();
+
   return (
-    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1]">
+    <header
+      className={`sticky top-0 z-50 h-20 bg-white/95 backdrop-blur border-b border-[#ECECF1] ${className}`.trim()}
+    >
       <div className="wrap h-20 flex items-center justify-between gap-6">
-        {/* Brand Logo */}
-        <a
-          href="/"
-          onClick={(e) => handleNavClick('home', e)}
-          className="flex items-center shrink-0 cursor-pointer"
-          title="BrainZone"
-        >
-          <img
-            src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
-            alt="BrainZone"
-            className="h-12 sm:h-14 w-auto object-contain"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-              if (e.currentTarget.nextElementSibling) {
-                e.currentTarget.nextElementSibling.style.display = 'block';
-              }
-            }}
-          />
-          <span style={{ display: 'none' }} className="font-mono font-bold text-2xl text-navy-900">
-            BRAIN<span className="text-brand-500">ZONE</span>
-          </span>
-        </a>
+        {/* Brand Logo + optional leftSlot (vd: mobile sidebar trigger trên dashboard) */}
+        <div className="flex items-center gap-3 shrink-0">
+          <Link
+            to="/"
+            onClick={(e) => handleSameRouteScrollTop('/', e)}
+            onMouseEnter={() => prefetchRoute('/')}
+            className="flex items-center shrink-0 cursor-pointer"
+            title="BrainZone"
+            aria-label="BrainZone"
+          >
+            {!logoFailed ? (
+              <img
+                src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
+                alt="BrainZone"
+                className="h-12 sm:h-14 w-auto object-contain"
+                onError={() => setLogoFailed(true)}
+              />
+            ) : (
+              <span className="font-mono font-bold text-2xl text-navy-900">
+                BRAIN<span className="text-brand-500">ZONE</span>
+              </span>
+            )}
+          </Link>
+          {leftSlot}
+        </div>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-8" id="mainNav">
-          <a
-            href="/"
+        <nav className="hidden md:flex items-center gap-6 lg:gap-8" id="mainNav" aria-label="Điều hướng chính">
+          <Link
+            to="/"
             data-nav="home"
             onMouseEnter={() => prefetchRoute('/')}
-            onClick={(e) => handleNavClick('home', e)}
-            className={`navlink cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
+            onClick={(e) => handleSameRouteScrollTop('/', e)}
+            className={navLinkClass('home')}
           >
             Trang chủ
-          </a>
-          <a
-            href="/courses"
+          </Link>
+          <Link
+            to="/courses"
             data-nav="courses"
             onMouseEnter={() => prefetchRoute('/courses')}
-            onClick={(e) => handleNavClick('courses', e)}
-            className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
+            onClick={(e) => handleSameRouteScrollTop('/courses', e)}
+            className={navLinkClass('courses')}
           >
             Khóa học
-          </a>
+          </Link>
           <Link
             to={dashboardPath}
             data-nav="student"
             onMouseEnter={() => prefetchRoute(dashboardPath)}
-            className={`navlink ${currentActive === 'student' ? 'active' : ''}`}
+            className={navLinkClass('student')}
           >
             Góc học tập
           </Link>
@@ -141,23 +139,25 @@ export default function Header({ activeNav }) {
             to="/certificate-verify"
             data-nav="certificate"
             onMouseEnter={() => prefetchRoute('/certificate-verify')}
-            className={`navlink ${currentActive === 'certificate' ? 'active' : ''}`}
+            className={navLinkClass('certificate')}
           >
             Thẩm định chứng chỉ
           </Link>
-          <a
-            href="/#lien-he"
+          <Link
+            to="/#lien-he"
             data-nav="contact"
-            onClick={(e) => handleNavClick('contact', e)}
-            className={`navlink cursor-pointer ${currentActive === 'contact' ? 'active' : ''}`}
+            onClick={handleContactClick}
+            className={navLinkClass('contact')}
           >
             Liên hệ
-          </a>
+          </Link>
         </nav>
 
-        {/* Action Area: Auth / Profile */}
-        <div className="flex items-center gap-3.5">
-          {isAuthenticated ? (
+        {/* Action Area: Auth / Profile or custom rightSlot */}
+        <div className="flex items-center gap-3.5 shrink-0">
+          {rightSlot ? (
+            rightSlot
+          ) : isAuthenticated ? (
             <>
               <Link
                 to={dashboardPath}
@@ -167,9 +167,10 @@ export default function Header({ activeNav }) {
                 <div className="w-7 h-7 rounded-full bg-brand-500 text-white flex items-center justify-center font-bold text-xs shadow-xs">
                   {initials}
                 </div>
-                <span className="hidden sm:inline">{displayName}</span>
+                <span className="hidden sm:inline whitespace-nowrap">{displayName}</span>
               </Link>
               <button
+                type="button"
                 onClick={() => {
                   logout();
                   navigate('/login');
@@ -178,17 +179,20 @@ export default function Header({ activeNav }) {
                 title="Đăng xuất"
               >
                 <span className="material-symbols-outlined text-sm">logout</span>
-                <span className="hidden sm:inline">Đăng xuất</span>
+                <span className="hidden sm:inline whitespace-nowrap">Đăng xuất</span>
               </button>
             </>
           ) : (
             <>
-              <Link to="/login" className="hidden sm:inline text-sm sm:text-base font-semibold hover:text-brand-500">
+              <Link
+                to="/login"
+                className="hidden sm:inline text-sm sm:text-base font-semibold hover:text-brand-500 whitespace-nowrap"
+              >
                 Đăng nhập
               </Link>
               <Link
                 to="/register"
-                className="tactile-btn px-6 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm sm:text-base font-bold shadow-sm"
+                className="tactile-btn px-6 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm sm:text-base font-bold shadow-sm whitespace-nowrap"
               >
                 Đăng ký
               </Link>
@@ -196,79 +200,88 @@ export default function Header({ activeNav }) {
           )}
 
           {/* Mobile hamburger button */}
-          <button
-            className="md:hidden p-2 text-navy-900 cursor-pointer"
-            aria-label="Mở menu"
-            onClick={() => {
-              const mNav = document.getElementById('mNav');
-              if (mNav) mNav.classList.toggle('hidden');
-            }}
-          >
-            <span className="material-symbols-outlined text-2xl">menu</span>
-          </button>
+          {showDefaultMobileMenu && (
+            <button
+              type="button"
+              className="md:hidden p-2 text-navy-900 cursor-pointer"
+              aria-label={isMobileMenuOpen ? 'Đóng menu' : 'Mở menu'}
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mNav"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+            >
+              <span className="material-symbols-outlined text-2xl">
+                {isMobileMenuOpen ? 'close' : 'menu'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Mobile Menu Dropdown */}
-      <div
-        id="mNav"
-        className="hidden md:hidden border-t border-[#ECECF1] bg-white px-6 py-4 flex flex-col gap-3 text-base shadow-lg"
-        onClick={(e) => e.currentTarget.classList.add('hidden')}
-      >
-        <a
-          href="/"
-          data-nav="home"
-          onClick={(e) => handleNavClick('home', e)}
-          className={`navlink text-base cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
+      {showDefaultMobileMenu && isMobileMenuOpen && (
+        <div
+          id="mNav"
+          className="md:hidden border-t border-[#ECECF1] bg-white px-6 py-4 flex flex-col gap-3 text-base shadow-lg"
         >
-          Trang chủ
-        </a>
-        <a
-          href="/courses"
-          data-nav="courses"
-          onClick={(e) => handleNavClick('courses', e)}
-          className={`navlink text-base cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
-        >
-          Khóa học
-        </a>
-        <Link
-          to={dashboardPath}
-          data-nav="student"
-          className={`navlink text-base ${currentActive === 'student' ? 'active' : ''}`}
-        >
-          Góc học tập
-        </Link>
-        <Link
-          to="/certificate-verify"
-          data-nav="certificate"
-          className={`navlink text-base ${currentActive === 'certificate' ? 'active' : ''}`}
-        >
-          Thẩm định chứng chỉ
-        </Link>
-        <a
-          href="/#lien-he"
-          data-nav="contact"
-          onClick={(e) => handleNavClick('contact', e)}
-          className={`navlink text-base cursor-pointer ${currentActive === 'contact' ? 'active' : ''}`}
-        >
-          Liên hệ
-        </a>
+          <Link
+            to="/"
+            data-nav="home"
+            onClick={(e) => handleSameRouteScrollTop('/', e)}
+            className={navLinkClass('home', 'text-base')}
+          >
+            Trang chủ
+          </Link>
+          <Link
+            to="/courses"
+            data-nav="courses"
+            onClick={(e) => handleSameRouteScrollTop('/courses', e)}
+            className={navLinkClass('courses', 'text-base')}
+          >
+            Khóa học
+          </Link>
+          <Link
+            to={dashboardPath}
+            data-nav="student"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={navLinkClass('student', 'text-base')}
+          >
+            Góc học tập
+          </Link>
+          <Link
+            to="/certificate-verify"
+            data-nav="certificate"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={navLinkClass('certificate', 'text-base')}
+          >
+            Thẩm định chứng chỉ
+          </Link>
+          <Link
+            to="/#lien-he"
+            data-nav="contact"
+            onClick={handleContactClick}
+            className={navLinkClass('contact', 'text-base')}
+          >
+            Liên hệ
+          </Link>
 
-        {isAuthenticated && (
-          <div className="pt-2 border-t border-[#ECECF1] flex items-center justify-between">
-            <span className="font-bold text-xs text-[#6E6E7A]">{displayName}</span>
-            <button
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-              className="text-xs text-rose-600 font-bold"
-            >
-              Đăng xuất
-            </button>
-          </div>
-        )}
-      </div>
+          {!rightSlot && isAuthenticated && (
+            <div className="pt-2 border-t border-[#ECECF1] flex items-center justify-between">
+              <span className="font-bold text-xs text-[#6E6E7A]">{displayName}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  logout();
+                  navigate('/login');
+                }}
+                className="text-xs text-rose-600 font-bold cursor-pointer"
+              >
+                Đăng xuất
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </header>
   );
 }

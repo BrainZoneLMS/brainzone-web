@@ -7,6 +7,7 @@ import { resolveAvatarUrl } from '../../api/auth-service';
 import assessmentService from '../../api/assessment-service';
 import enrollmentService from '../../api/enrollment-service';
 import ProfileModal from '../../components/common/ProfileModal';
+import Header from '../../components/common/Header';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import CertificateTemplate from '../../components/common/CertificateTemplate';
@@ -486,39 +487,23 @@ export default function StudentDashboardPage() {
         initialTab={profileModalTab}
       />
 
-      {/* Top Global Navigation Header */}
-      <header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#ECECF1] shadow-xs z-50 w-full">
-        <div className="wrap h-20 flex items-center justify-between gap-6">
-          {/* Brand Logo & Mobile Trigger */}
-          <div className="flex items-center gap-3 shrink-0">
-            <Link to="/" className="flex items-center shrink-0" aria-label="BrainZone LMS">
-              <img
-                src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
-                alt="BrainZone LMS"
-                className="h-12 sm:h-14 w-auto object-contain"
-              />
-            </Link>
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="lg:hidden p-2 rounded-xl hover:bg-[#FDECEB] hover:text-[#E5382E] cursor-pointer"
-              aria-label="Mở menu"
-            >
-              <span className="material-symbols-outlined text-2xl">menu</span>
-            </button>
-          </div>
-
-          {/* Main Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8" id="mainNav">
-            <Link to="/" className="navlink text-base">Trang chủ</Link>
-            <Link to="/courses" className="navlink text-base">Khóa học</Link>
-            <Link to="/student-dashboard" className="navlink text-base active text-[#E5382E] font-bold">Góc học tập</Link>
-            <Link to="/certificate-verify" className="navlink text-base">Thẩm định chứng chỉ</Link>
-            <Link to="/#lien-he" className="navlink text-base">Liên hệ</Link>
-          </nav>
-
-          {/* Action Area */}
-          <div className="flex items-center gap-3.5">
+      {/* Top Global Navigation Header (Dùng chung component Header) */}
+      <Header
+        activeNav="student"
+        className="shrink-0 shadow-xs w-full"
+        showDefaultMobileMenu={false}
+        leftSlot={
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+            className="lg:hidden p-2 rounded-xl hover:bg-[#FDECEB] hover:text-[#E5382E] cursor-pointer"
+            aria-label="Mở menu"
+          >
+            <span className="material-symbols-outlined text-2xl">menu</span>
+          </button>
+        }
+        rightSlot={
+          <>
             <NotificationCenter
               variant="default"
               buttonClassName="tactile-btn relative p-2.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
@@ -540,9 +525,9 @@ export default function StudentDashboardPage() {
               }}
               buttonClassName="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 cursor-pointer transition-colors"
             />
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {/* Dashboard Body */}
       <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">

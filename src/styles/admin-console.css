@@ -168,3 +168,27 @@
 .admin-table tbody tr:hover {
   background-color: #F8F9FC;
 }
+
+/* Admin Sidebar Craft Polish */
+.admin-sidebar {
+  transition: transform 220ms var(--ease-smooth);
+}
+
+.admin-nav-item {
+  transition: background-color 150ms var(--ease-smooth), color 150ms var(--ease-smooth);
+}
+
+.admin-nav-icon {
+  transition: color 150ms var(--ease-smooth);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-sidebar,
+  .admin-nav-item,
+  .admin-nav-icon,
+  .tactile-btn,
+  .animate-pop-in {
+    transition: none !important;
+    animation: none !important;
+  }
+}

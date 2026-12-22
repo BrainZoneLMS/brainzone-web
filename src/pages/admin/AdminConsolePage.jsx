@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/admin-console.css';
 import { useAuth, useAdminUsers, useAuditLogs, useInternalMetrics } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
-import { resolveAvatarUrl } from '../../api/auth-service';
 import courseService from '../../api/course-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
@@ -54,7 +53,8 @@ import {
   formatDateVN,
 } from '../../components/admin/adminMockData';
 
-// Tabs
+// Tabs & Layout
+import AdminSidebar from '../../components/admin/AdminSidebar';
 import AdminHomeTab from '../../components/admin/tabs/AdminHomeTab';
 import AdminApprovalsNewTab from '../../components/admin/tabs/AdminApprovalsNewTab';
 import AdminApprovalsUpdateTab from '../../components/admin/tabs/AdminApprovalsUpdateTab';
@@ -948,10 +948,6 @@ export default function AdminConsolePage() {
   const handleExportCsv = handleExportAuditCsv;
   const handleRefreshAudit = handleRefreshAuditLogs;
   const handleViewAuditDetail = handleOpenAuditDetail;
-
-  const adminName = user?.fullName || 'Quản trị viên';
-  const adminBio = user?.bio || 'Quản Trị Hệ Thống';
-  const adminInitials = adminName.split(' ').filter(Boolean).map(w => w[0]).slice(-2).join('').toUpperCase() || 'AD';
 
   useEffect(() => {
     const handleEsc = (e) => {
@@ -1847,277 +1843,17 @@ export default function AdminConsolePage() {
 
       <div className="flex-1 flex overflow-hidden relative">
         {/* Sidebar Navigation */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
-          isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
-      >
-        {/* Admin Identity Card in Sidebar */}
-        <div
-          onClick={() => setIsAdminProfileOpen(true)}
-          className="p-3.5 border-b border-[#EAECF0] bg-white cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 shrink-0"
-          title="Mở Thông Tin Cá Nhân Quản Trị Viên"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden">
-              {user?.avatarUrl ? (
-                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                adminInitials
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-[#101828] truncate leading-tight">{adminName}</div>
-              <div className="text-xs text-[#667085] truncate mt-0.5">{adminBio}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsMobileSidebarOpen(false);
-            }}
-            className="lg:hidden p-1.5 text-[#98A2B3] hover:text-[#101828] rounded-lg cursor-pointer"
-            title="Đóng menu"
-          >
-            <span className="material-symbols-outlined text-lg">close</span>
-          </button>
-        </div>
-
-        {/* Navigation Categories & Tabs */}
-        <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar" role="tablist">
-
-          {/* Group 0: TỔNG QUAN HỆ THỐNG */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Tổng Quan Hệ Thống
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'home'}
-                onClick={() => handleNavTab('home')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'home'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'home' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    dashboard
-                  </span>
-                  <span className="truncate">Trang chủ Dashboard</span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Trực tuyến"></span>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 1: VÒNG ĐỜI KHÓA HỌC */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Vòng Đời Khóa Học
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'approvalNew'}
-                onClick={() => handleNavTab('approvalNew')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'approvalNew'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalNew' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    fact_check
-                  </span>
-                  <span className="truncate">Kiểm duyệt khóa mới</span>
-                </div>
-                {approvalNewCourses.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                    {approvalNewCourses.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'approvalUpdate'}
-                onClick={() => handleNavTab('approvalUpdate')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'approvalUpdate'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalUpdate' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    difference
-                  </span>
-                  <span className="truncate">Duyệt bản cập nhật</span>
-                </div>
-                {approvalUpdateCourses.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
-                    {approvalUpdateCourses.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'violations'}
-                onClick={() => handleNavTab('violations')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'violations'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'violations' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    gavel
-                  </span>
-                  <span className="truncate">Khóa học vi phạm</span>
-                </div>
-                {violationsList.filter(v => v && v.status === 'REPORTED').length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                    {violationsList.filter(v => v && v.status === 'REPORTED').length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'categories'}
-                onClick={() => handleNavTab('categories')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'categories'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'categories' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    category
-                  </span>
-                  <span className="truncate">Danh mục &amp; Chủ đề</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 2: NGƯỜI DÙNG & AN NINH */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Người Dùng &amp; An Ninh
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'users'}
-                onClick={() => handleNavTab('users')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'users'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'users' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    group
-                  </span>
-                  <span className="truncate">Người dùng &amp; Phân quyền</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'audit'}
-                onClick={() => handleNavTab('audit')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'audit'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'audit' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    history
-                  </span>
-                  <span className="truncate">Nhật ký kiểm toán</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 3: BÁO CÁO & HẠ TẦNG */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Báo Cáo &amp; Hạ Tầng
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'dashboard'}
-                onClick={() => handleNavTab('dashboard')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'dashboard'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'dashboard' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    analytics
-                  </span>
-                  <span className="truncate">Báo cáo toàn sàn</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'services'}
-                onClick={() => handleNavTab('services')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'services'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'services' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    dns
-                  </span>
-                  <span className="truncate">Giám sát Microservices</span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Tất cả dịch vụ đang chạy ổn định"></span>
-              </button>
-            </div>
-          </div>
-
-        </nav>
-
-        {/* Sidebar Quick Footer */}
-        <div className="p-3 border-t border-[#EAECF0] text-xs text-[#667085] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-xs font-medium">Cụm: PROD-VN01</span>
-          </div>
-          <span className="text-[10px] font-mono">v2.4.0</span>
-        </div>
-      </aside>
+        <AdminSidebar
+          activeTab={activeTab}
+          onSelectTab={handleNavTab}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          adminName={user?.fullName || 'Quản trị viên'}
+          adminBio={user?.bio || ''}
+          pendingNewCount={approvalNewCourses.length}
+          pendingUpdateCount={approvalUpdateCourses.length}
+          reportedViolationsCount={violationsList.filter((v) => v && v.status === 'REPORTED').length}
+        />
 
       {/* Mobile Sidebar Backdrop */}
       {isMobileSidebarOpen && (
