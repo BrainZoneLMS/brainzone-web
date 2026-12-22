@@ -154,7 +154,7 @@ export default function InstructorMediaTab({
           <button
             type="button"
             onClick={() => setActiveTab?.('curriculum')}
-            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 sm:h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <span className="material-symbols-outlined text-lg">edit_note</span>
             <span>Đề Cương Bài Học</span>
@@ -173,7 +173,7 @@ export default function InstructorMediaTab({
 
       {/* 2. Top Notice Banner */}
       <div className="p-3.5 bg-white border border-[#EAECF0] rounded-xl flex items-center gap-3 text-xs text-[#475467] shadow-2xs">
-        <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">info</span>
+        <span className="material-symbols-outlined text-lg text-[#A8241D] shrink-0">info</span>
         <span>Tạo khóa học và bài học trước khi thêm video hoặc tài liệu.</span>
       </div>
 
@@ -198,7 +198,7 @@ export default function InstructorMediaTab({
               value={lessonSearch}
               onChange={(e) => setLessonSearch(e.target.value)}
               placeholder="Tìm bài học..."
-              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs"
             />
           </div>
 
@@ -216,7 +216,7 @@ export default function InstructorMediaTab({
               <button
                 type="button"
                 onClick={() => setActiveTab?.('curriculum')}
-                className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer inline-flex items-center gap-1"
+                className="text-xs font-bold text-[#A8241D] hover:underline cursor-pointer inline-flex items-center gap-1"
               >
                 <span>Đề Cương &amp; Bài Học</span>
                 <span>→</span>
@@ -237,7 +237,7 @@ export default function InstructorMediaTab({
                     onClick={() => setActiveMediaLessonId(les.lessonId || les.id)}
                     className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
                       isSelected
-                        ? 'border-[#D92D20] bg-red-50/30 ring-1 ring-[#D92D20]/20'
+                        ? 'border-[#A8241D] bg-red-50/30 ring-1 ring-[#A8241D]/20'
                         : 'border-[#EAECF0] hover:bg-slate-50'
                     }`}
                   >
@@ -245,7 +245,7 @@ export default function InstructorMediaTab({
                       <span
                         className={`material-symbols-outlined text-lg shrink-0 ${
                           isSelected
-                            ? 'text-[#D92D20]'
+                            ? 'text-[#A8241D]'
                             : isVideo
                             ? 'text-slate-500'
                             : 'text-blue-500'
@@ -256,7 +256,7 @@ export default function InstructorMediaTab({
                       <div className="min-w-0">
                         <div
                           className={`text-xs font-semibold truncate ${
-                            isSelected ? 'text-[#D92D20]' : 'text-[#101828]'
+                            isSelected ? 'text-[#A8241D]' : 'text-[#101828]'
                           }`}
                         >
                           {les.title}
@@ -318,7 +318,7 @@ export default function InstructorMediaTab({
                   onClick={() => setActiveVideoTab('minio')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 'minio'
-                      ? 'bg-red-50 text-[#D92D20]'
+                      ? 'bg-red-50 text-[#A8241D]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
@@ -329,7 +329,7 @@ export default function InstructorMediaTab({
                   onClick={() => setActiveVideoTab('s3')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 's3'
-                      ? 'bg-red-50 text-[#D92D20]'
+                      ? 'bg-red-50 text-[#A8241D]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
@@ -340,7 +340,7 @@ export default function InstructorMediaTab({
                   onClick={() => setActiveVideoTab('youtube')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     activeVideoTab === 'youtube'
-                      ? 'bg-red-50 text-[#D92D20]'
+                      ? 'bg-red-50 text-[#A8241D]'
                       : 'text-[#667085] hover:text-[#101828]'
                   }`}
                 >
@@ -355,7 +355,7 @@ export default function InstructorMediaTab({
                 <button
                   type="button"
                   onClick={() => setIsVideoDetailModalOpen(true)}
-                  className="text-[#D92D20] hover:underline text-xs font-semibold cursor-pointer sm:ml-auto flex items-center gap-1 transition-all self-start sm:self-auto"
+                  className="text-[#A8241D] hover:underline text-xs font-semibold cursor-pointer sm:ml-auto flex items-center gap-1 transition-all self-start sm:self-auto"
                   title="Nhấn để mở form chi tiết video đã tải lên"
                 >
                   <span>Chi tiết video đã tải lên</span>
@@ -396,12 +396,12 @@ export default function InstructorMediaTab({
                         value={youtubeInputUrl}
                         onChange={(e) => setYoutubeInputUrl(e.target.value)}
                         placeholder="Dán link YouTube (https://www.youtube.com/watch?v=...)"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs disabled:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs disabled:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
                       />
                       <button
                         type="submit"
                         disabled={isPendingReviewLocked}
-                        className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        className="px-4 py-2.5 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         Lưu link
                       </button>
@@ -413,9 +413,9 @@ export default function InstructorMediaTab({
                 {(activeVideoTab === 'minio' || activeVideoTab === 's3') && !hasVideo && (
                   <div
                     onClick={() => !isPendingReviewLocked && videoFileInputRef.current?.click()}
-                    className={`border-2 border-dashed border-[#EAECF0] bg-slate-50/50 rounded-2xl p-8 text-center transition-all space-y-2 ${isPendingReviewLocked ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#D92D20] hover:bg-red-50/10 cursor-pointer'}`}
+                    className={`border-2 border-dashed border-[#EAECF0] bg-slate-50/50 rounded-2xl p-8 text-center transition-all space-y-2 ${isPendingReviewLocked ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#A8241D] hover:bg-red-50/10 cursor-pointer'}`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center mx-auto">
+                    <div className="w-10 h-10 rounded-xl bg-red-50 text-[#A8241D] flex items-center justify-center mx-auto">
                       <span className="material-symbols-outlined text-2xl">cloud_upload</span>
                     </div>
                     <div className="text-sm font-bold text-[#101828]">
@@ -433,7 +433,7 @@ export default function InstructorMediaTab({
                           if (isPendingReviewLocked) return;
                           videoFileInputRef.current?.click();
                         }}
-                        className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                       >
                         <span className="material-symbols-outlined text-base">upload_file</span>
                         <span>{isUploadingVideo ? 'Đang tải lên...' : 'Chọn file từ máy'}</span>
@@ -572,7 +572,7 @@ export default function InstructorMediaTab({
                         className="p-2.5 rounded-xl border border-[#EAECF0] bg-slate-50/70 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">
+                          <span className="material-symbols-outlined text-lg text-[#A8241D] shrink-0">
                             {iconName}
                           </span>
                           <span className="font-semibold text-[#101828] truncate text-xs" title={attName}>
@@ -583,7 +583,7 @@ export default function InstructorMediaTab({
                           <button
                             type="button"
                             onClick={() => setPreviewAttachment(att)}
-                            className="p-1 rounded-md text-slate-500 hover:text-[#D92D20] cursor-pointer"
+                            className="p-1 rounded-md text-slate-500 hover:text-[#A8241D] cursor-pointer"
                             title="Xem trước"
                           >
                             <span className="material-symbols-outlined text-sm">visibility</span>
@@ -643,14 +643,14 @@ export default function InstructorMediaTab({
                     value={readingContentDraft}
                     onChange={(e) => setReadingContentDraft(e.target.value)}
                     placeholder="Soạn nội dung giáo trình bài đọc tại đây..."
-                    className="w-full p-3 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs read-only:opacity-70 read-only:cursor-not-allowed"
+                    className="w-full p-3 rounded-xl border border-[#EAECF0] font-mono text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs read-only:opacity-70 read-only:cursor-not-allowed"
                   />
                   <div className="flex justify-end">
                     <button
                       type="button"
                       disabled={isPendingReviewLocked}
                       onClick={handleSaveReadingContent}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Lưu nội dung
                     </button>
@@ -678,7 +678,7 @@ export default function InstructorMediaTab({
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-[#EAECF0]">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-red-50 text-[#D92D20] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-red-50 text-[#A8241D] flex items-center justify-center shrink-0">
                   <span className="material-symbols-outlined text-2xl">movie</span>
                 </div>
                 <div>
@@ -790,7 +790,7 @@ export default function InstructorMediaTab({
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden animate-pop-in">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-xl text-[#D92D20]">link</span>
+                <span className="material-symbols-outlined text-xl text-[#A8241D]">link</span>
                 <h3 className="font-bold text-sm text-[#101828]">Đính Kèm Tài Liệu Từ URL</h3>
               </div>
               <button
@@ -804,7 +804,7 @@ export default function InstructorMediaTab({
             <form onSubmit={handleSaveUrlAttachment} className="p-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                  Tên tài liệu hiển thị <span className="text-[#D92D20]">*</span>
+                  Tên tài liệu hiển thị <span className="text-[#A8241D]">*</span>
                 </label>
                 <input
                   type="text"
@@ -812,13 +812,13 @@ export default function InstructorMediaTab({
                   value={urlFormData.name}
                   onChange={(e) => setUrlFormData((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="Ví dụ: Slide bài giảng - Kiến trúc hệ thống.pdf"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                  Đường dẫn liên kết (URL) <span className="text-[#D92D20]">*</span>
+                  Đường dẫn liên kết (URL) <span className="text-[#A8241D]">*</span>
                 </label>
                 <input
                   type="url"
@@ -826,7 +826,7 @@ export default function InstructorMediaTab({
                   value={urlFormData.url}
                   onChange={(e) => setUrlFormData((prev) => ({ ...prev, url: e.target.value }))}
                   placeholder="https://example.com/tai-lieu-tham-khao.pdf"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs"
                 />
               </div>
 
@@ -837,7 +837,7 @@ export default function InstructorMediaTab({
                 <select
                   value={urlFormData.type}
                   onChange={(e) => setUrlFormData((prev) => ({ ...prev, type: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs bg-white cursor-pointer"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs bg-white cursor-pointer"
                 >
                   <option value="PDF">Tài liệu PDF (.pdf)</option>
                   <option value="DOCX">Văn bản Word (.doc, .docx)</option>
@@ -858,7 +858,7 @@ export default function InstructorMediaTab({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                 >
                   <span className="material-symbols-outlined text-sm">save</span>
                   <span>Lưu tài liệu</span>

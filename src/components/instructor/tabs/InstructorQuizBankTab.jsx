@@ -39,7 +39,7 @@ export default function InstructorQuizBankTab({
           <button
             type="button"
             onClick={handleOpenAddQuestion}
-            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 sm:h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <span className="material-symbols-outlined text-base">add</span>
             <span>Thêm Câu Hỏi</span>
@@ -57,7 +57,7 @@ export default function InstructorQuizBankTab({
 
       {/* 2. Top Notice Banner */}
       <div className="p-3.5 bg-white border border-[#EAECF0] rounded-xl flex items-center gap-3 text-xs text-[#475467] shadow-2xs">
-        <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">info</span>
+        <span className="material-symbols-outlined text-lg text-[#A8241D] shrink-0">info</span>
         <span>Tạo ngân hàng đầu tiên để thêm câu hỏi hoặc nhập hàng loạt từ CSV.</span>
       </div>
 
@@ -75,7 +75,7 @@ export default function InstructorQuizBankTab({
             onClick={() => handleSelectBank?.('')}
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
               !activeBankId
-                ? 'bg-red-50 text-[#D92D20]'
+                ? 'bg-red-50 text-[#A8241D]'
                 : 'text-[#344054] hover:bg-slate-50'
             }`}
           >
@@ -98,7 +98,7 @@ export default function InstructorQuizBankTab({
                     onClick={() => handleSelectBank?.(b.id)}
                     className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-red-50 text-[#D92D20]'
+                        ? 'bg-red-50 text-[#A8241D]'
                         : 'text-[#344054] hover:bg-slate-50'
                     }`}
                   >
@@ -128,7 +128,7 @@ export default function InstructorQuizBankTab({
               <button
                 type="button"
                 onClick={handleOpenCreateBank}
-                className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer inline-flex items-center gap-1"
+                className="text-xs font-bold text-[#A8241D] hover:underline cursor-pointer inline-flex items-center gap-1"
               >
                 <span>Tạo ngân hàng</span>
                 <span>+</span>
@@ -163,7 +163,7 @@ export default function InstructorQuizBankTab({
               <button
                 type="button"
                 onClick={handleOpenAddQuestion}
-                className="h-8 px-3.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="h-8 px-3.5 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                 title="Thêm câu hỏi mới thủ công"
               >
                 <span className="material-symbols-outlined text-base">add</span>
@@ -183,7 +183,7 @@ export default function InstructorQuizBankTab({
                 value={qBankSearch}
                 onChange={(e) => setQBankSearch(e.target.value)}
                 placeholder="Tìm nội dung câu hỏi..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs font-medium"
+                className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs font-medium"
               />
             </div>
 
@@ -234,7 +234,7 @@ export default function InstructorQuizBankTab({
           {filteredQuestionBank.length === 0 ? (
             /* Empty State as in Mockup */
             <div className="py-14 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-red-50 text-[#D92D20] flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-red-50 text-[#A8241D] flex items-center justify-center mx-auto">
                 <span className="material-symbols-outlined text-2xl">description</span>
               </div>
               <div className="text-base font-bold text-[#101828]">Xây dựng bộ câu hỏi đầu tiên</div>
@@ -244,7 +244,7 @@ export default function InstructorQuizBankTab({
               <button
                 type="button"
                 onClick={questionBanks.length === 0 ? handleOpenCreateBank : handleOpenAddQuestion}
-                className="text-xs font-bold text-[#D92D20] hover:underline cursor-pointer inline-flex items-center gap-1 mt-1"
+                className="text-xs font-bold text-[#A8241D] hover:underline cursor-pointer inline-flex items-center gap-1 mt-1"
               >
                 <span>{questionBanks.length === 0 ? 'Tạo ngân hàng đầu tiên' : 'Thêm câu hỏi ngay'}</span>
                 <span>→</span>
@@ -260,7 +260,7 @@ export default function InstructorQuizBankTab({
                 >
                   <div className="space-y-1.5 flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#D92D20]">
+                      <span className="font-mono text-xs font-bold text-[#A8241D]">
                         #{String(q.id).slice(0, 8)}
                       </span>
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-[#344054]">
@@ -351,7 +351,7 @@ export default function InstructorQuizBankTab({
             onClick={handleOpenCreateBank}
             className="bg-white rounded-2xl border border-[#EAECF0] p-4 flex items-center gap-3.5 shadow-2xs hover:border-slate-300 transition-colors cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-full bg-red-50 border border-red-100 text-[#D92D20] font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-red-50 border border-red-100 text-[#A8241D] font-bold text-xs flex items-center justify-center shrink-0">
               1
             </div>
             <div>

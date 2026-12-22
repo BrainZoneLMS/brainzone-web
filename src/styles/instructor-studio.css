@@ -3,9 +3,35 @@
 :root {
   --instructor-font: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-subtle: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 8px -2px rgba(16, 24, 40, 0.03);
-  --shadow-card: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-elevated: 0 4px 6px -2px rgba(16, 24, 40, 0.04), 0 12px 20px -4px rgba(16, 24, 40, 0.08);
+
+  /* Brand Burgundy & Crimson Tokens (aligned with Studio Hero) */
+  --studio-canvas: #F5F6F8;
+  --studio-surface: #FFFFFF;
+  --studio-surface-muted: #F2F4F7;
+  --studio-border: #EAECF0;
+  --studio-border-strong: #D0D5DD;
+  --studio-divider: #F2F4F7;
+
+  --studio-ink-900: #101828;
+  --studio-ink-700: #344054;
+  --studio-ink-600: #475467;
+  --studio-ink-500: #667085;
+  --studio-ink-400: #98A2B3;
+
+  --studio-crimson-950: #3E0F17;
+  --studio-crimson-900: #54141C;
+  --studio-crimson-800: #7B1C24;
+  --studio-crimson-700: #A8241D;
+  --studio-crimson-600: #B42318;
+  --studio-crimson-500: #C62828;
+  --studio-rose-50: #FEF3F2;
+  --studio-rose-100: #FEE4E2;
+  --studio-rose-200: #FECDCA;
+
+  --shadow-subtle: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 10px -2px rgba(16, 24, 40, 0.03);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 16px -6px rgba(16, 24, 40, 0.05);
+  --shadow-elevated: 0 4px 8px -2px rgba(16, 24, 40, 0.05), 0 14px 24px -6px rgba(16, 24, 40, 0.09);
+  --shadow-hero: 0 10px 30px -12px rgba(62, 15, 23, 0.38), 0 2px 6px rgba(62, 15, 23, 0.14);
 }
 
 .instructorstudiopage-wrapper {
@@ -15,8 +41,8 @@
   overflow: hidden !important;
   display: flex;
   flex-direction: column;
-  background-color: #F8F9FC;
-  color: #101828;
+  background-color: var(--studio-canvas);
+  color: var(--studio-ink-900);
   font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -25,6 +51,77 @@
 .instructorstudiopage-wrapper .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
   font-variant-numeric: tabular-nums;
+}
+
+.instructorstudiopage-wrapper .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth GPU-only tab & panel entrance (zero bounce) */
+@keyframes studioPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.instructorstudiopage-wrapper .animate-pop-in {
+  animation: studioPanelEnter 260ms var(--ease-smooth) both;
+}
+
+/* Studio Hero Banner Surface */
+.studio-hero-banner {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(112deg, #3A0E16 0%, #52131B 38%, #761B23 72%, #8A2128 100%);
+  box-shadow: var(--shadow-hero);
+}
+
+.studio-hero-stat {
+  background: rgba(24, 6, 10, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Unified Studio Card Elevation */
+.studio-card {
+  background-color: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-subtle);
+}
+
+.studio-card-interactive {
+  background-color: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-subtle);
+  transition: border-color 180ms var(--ease-smooth), box-shadow 180ms var(--ease-smooth), transform 180ms var(--ease-smooth);
+}
+
+.studio-card-interactive:hover {
+  border-color: var(--studio-border-strong);
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
+}
+
+.studio-card-interactive:active {
+  transform: translateY(0);
+}
+
+/* Accessible focus rings */
+.instructorstudiopage-wrapper button:focus-visible,
+.instructorstudiopage-wrapper a:focus-visible,
+.instructorstudiopage-wrapper input:focus-visible,
+.instructorstudiopage-wrapper select:focus-visible,
+.instructorstudiopage-wrapper textarea:focus-visible {
+  outline: 2px solid rgba(168, 36, 29, 0.45);
+  outline-offset: 2px;
 }
 
 header .wrap {
@@ -36,6 +133,7 @@ header .wrap {
   padding-right: clamp(16px, 2.5vw, 32px);
   padding-inline: clamp(16px, 2.5vw, 32px);
 }
+
 .wrap {
   width: 100%;
   max-width: 1720px;
@@ -45,6 +143,7 @@ header .wrap {
   padding-right: clamp(20px, 3.5vw, 48px);
   padding-inline: clamp(20px, 3.5vw, 48px);
 }
+
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
@@ -75,4 +174,13 @@ header .wrap {
 .instructorstudiopage-wrapper main p,
 .instructorstudiopage-wrapper main a {
   overflow-wrap: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .instructorstudiopage-wrapper .animate-pop-in,
+  .studio-card-interactive {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }

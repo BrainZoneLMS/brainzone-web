@@ -20,6 +20,8 @@ export default function InstructorAnalyticsTab({
   const [customStartDate, setCustomStartDate] = useState('2026-10-01');
   const [customEndDate, setCustomEndDate] = useState('2026-11-20');
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'question_analysis'
+  const [questionFilter, setQuestionFilter] = useState('all'); // 'all' | 'hard' | 'passed' | 'idle'
+  const [questionSearch, setQuestionSearch] = useState('');
 
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(false);
   const [courseMeta, setCourseMeta] = useState(null);
@@ -46,7 +48,6 @@ export default function InstructorAnalyticsTab({
     setIsLoadingAnalytics(true);
 
     try {
-      // 1. Lấy chi tiết khóa học mới nhất, thống kê đánh giá và danh sách ngân hàng câu hỏi song song
       const [courseDetailRes, reviewsRes, banksRes] = await Promise.all([
         courseService.getInstructorCourseById(courseId).catch(() =>
           courseService.getCourseById(courseId).catch(() => null)
@@ -63,7 +64,6 @@ export default function InstructorAnalyticsTab({
       const revData = reviewsRes?.data || reviewsRes || null;
       setReviewsSummary(revData);
 
-      // 2. Lấy danh sách câu hỏi từ tất cả ngân hàng đề thi (hoặc fallback prop questionBank)
       const bankPage = banksRes?.data || banksRes;
       const banksList = bankPage?.data || bankPage?.content || (Array.isArray(bankPage) ? bankPage : []);
       const bankQuestionsById = new Map();
@@ -109,11 +109,9 @@ export default function InstructorAnalyticsTab({
         }
       });
 
-      // 3. Phân giải danh sách module/chapter hiện tại
       const rawChapters = freshCourse?.chapters || freshCourse?.modules || courseData?.modules || [];
       const effectiveModules = Array.isArray(rawChapters) ? rawChapters : [];
 
-      // Map chapterId -> quizId từ courseData state (nếu vừa load/tạo), response chapter, chapter quizzes API hoặc localStorage
       const stateModulesByChapterId = new Map();
       (courseData?.modules || []).forEach((m) => {
         const chId = m.chapterId || m.id;
@@ -153,7 +151,7 @@ export default function InstructorAnalyticsTab({
                 quizTitle = quizTitle || chosen?.title || null;
               }
             } catch {
-              // Bỏ qua nếu chương chưa có quiz
+              // ignore if chapter has no quiz
             }
           }
 
@@ -182,7 +180,6 @@ export default function InstructorAnalyticsTab({
 
       if (reqId !== requestSeqRef.current) return;
 
-      // 4. Gọi GET /api/v1/instructor/quizzes/{id}/analytics & GET /api/v1/instructor/quizzes/{id} cho các quiz của khóa học
       const uniqueQuizIds = Array.from(
         new Set(resolvedModules.map((m) => m.quizId).filter(Boolean))
       );
@@ -226,7 +223,6 @@ export default function InstructorAnalyticsTab({
 
       if (reqId !== requestSeqRef.current) return;
 
-      // 5. Tổng hợp số liệu từng module & phổ điểm tổng hợp
       const aggregatedDistribution = {};
       const perModuleRows = resolvedModules.map((mod) => {
         const an = mod.quizId ? quizAnalyticsMap.get(mod.quizId) : null;
@@ -265,7 +261,6 @@ export default function InstructorAnalyticsTab({
         Object.keys(aggregatedDistribution).length > 0 ? aggregatedDistribution : null
       );
 
-      // 6. Tổng hợp phân tích câu hỏi đúng / sai (FR-ASSESS-06)
       const questionStatMap = new Map();
 
       resolvedModules.forEach((mod) => {
@@ -300,7 +295,6 @@ export default function InstructorAnalyticsTab({
           });
         }
 
-        // Bổ sung các câu hỏi đã gán vào quiz nhưng chưa nằm trong hardestQuestions
         if (Array.isArray(detail?.questions)) {
           detail.questions.forEach((dq) => {
             const qId = dq.questionId || dq.id;
@@ -321,7 +315,6 @@ export default function InstructorAnalyticsTab({
         }
       });
 
-      // Thêm các câu hỏi còn lại trong ngân hàng đề thi
       bankQuestionsById.forEach((bq, qId) => {
         if (!questionStatMap.has(qId)) {
           questionStatMap.set(qId, {
@@ -360,10 +353,10 @@ export default function InstructorAnalyticsTab({
 
   const handleApplyCustomDate = () => {
     if (new Date(customStartDate) > new Date(customEndDate)) {
-      addToast('Khoảng thời gian không hợp lệ', 'Mốc "Từ ngày" phải nhỏ hơn hoặc bằng "Đến ngày".', 'error');
+      addToast?.('Khoảng thời gian không hợp lệ', 'Mốc "Từ ngày" phải nhỏ hơn hoặc bằng "Đến ngày".', 'error');
       return;
     }
-    addToast('Áp dụng bộ lọc tùy chỉnh', `Thống kê từ ${customStartDate} đến ${customEndDate}`, 'info');
+    addToast?.('Áp dụng bộ lọc tùy chỉnh', `Thống kê từ ${customStartDate} đến ${customEndDate}`, 'info');
   };
 
   const modules = moduleStats.length > 0
@@ -427,12 +420,44 @@ export default function InstructorAnalyticsTab({
 
   const coursePrice = Number(courseMeta?.price ?? currentCourse?.price ?? 0);
   const durationLabel = courseMeta?.estimatedDurationHours
-    ? `${courseMeta.estimatedDurationHours}h`
+    ? `${courseMeta.estimatedDurationHours} giờ`
     : (courseMeta?.totalDurationSeconds
-        ? `${Math.round(courseMeta.totalDurationSeconds / 3600)}h`
-        : (currentCourse?.durationHours || '0h'));
+        ? `${Math.round(courseMeta.totalDurationSeconds / 3600)} giờ`
+        : (currentCourse?.durationHours || '0 giờ'));
 
-  // Xuất báo cáo CSV từ dữ liệu thật (UC-INS-10)
+  // Question analysis filter counts
+  const questionCounts = useMemo(() => {
+    let hard = 0;
+    let passed = 0;
+    let idle = 0;
+    questionAnalyticsRows.forEach((q) => {
+      const hasStats = q.attempts > 0 && q.correctRate != null;
+      if (!hasStats) idle += 1;
+      else if (q.correctRate < 50) hard += 1;
+      else passed += 1;
+    });
+    return { all: questionAnalyticsRows.length, hard, passed, idle };
+  }, [questionAnalyticsRows]);
+
+  const filteredQuestions = useMemo(() => {
+    const q = questionSearch.trim().toLowerCase();
+    return questionAnalyticsRows.filter((row) => {
+      const hasStats = row.attempts > 0 && row.correctRate != null;
+      const isHard = hasStats && row.correctRate < 50;
+      const matchFilter =
+        questionFilter === 'all' ||
+        (questionFilter === 'hard' && isHard) ||
+        (questionFilter === 'passed' && hasStats && !isHard) ||
+        (questionFilter === 'idle' && !hasStats);
+      const matchQuery =
+        !q ||
+        String(row.content || '').toLowerCase().includes(q) ||
+        String(row.code || '').toLowerCase().includes(q) ||
+        String(row.module || '').toLowerCase().includes(q);
+      return matchFilter && matchQuery;
+    });
+  }, [questionAnalyticsRows, questionFilter, questionSearch]);
+
   const handleExportCsv = () => {
     try {
       const rows = [
@@ -475,77 +500,87 @@ export default function InstructorAnalyticsTab({
       link.click();
       document.body.removeChild(link);
 
-      addToast('Xuất báo cáo thành công', 'Tệp CSV thống kê khóa học đã được tải về máy tính.', 'success');
+      addToast?.('Xuất báo cáo thành công', 'Tệp CSV thống kê khóa học đã được tải về máy tính.', 'success');
     } catch {
-      addToast('Lỗi xuất báo cáo', 'Không thể tạo tệp CSV lúc này. Vui lòng thử lại.', 'error');
+      addToast?.('Lỗi xuất báo cáo', 'Không thể tạo tệp CSV lúc này. Vui lòng thử lại.', 'error');
     }
   };
 
+  const kpiCards = [
+    {
+      id: 'kpi-students',
+      icon: 'group',
+      iconClass: 'bg-[#FEF3F2] text-[#A8241D]',
+      label: 'Học viên ghi danh',
+      value: enrolledStudents.toLocaleString('vi-VN'),
+      sub: enrolledStudents > 0 ? 'Đang theo học khóa này' : 'Chưa có học viên ghi danh'
+    },
+    {
+      id: 'kpi-pass-rate',
+      icon: 'verified',
+      iconClass: 'bg-[#ECFDF3] text-[#067647]',
+      label: 'Tỷ lệ đạt quiz',
+      value: `${overallQuizPassRate.toFixed(1)}%`,
+      sub:
+        totalQuizAttempts > 0
+          ? `${totalQuizPassed}/${totalQuizAttempts} lượt đạt · TB ${weightedAvgQuizScore.toFixed(1)}%`
+          : 'Chưa phát sinh lượt thi'
+    },
+    {
+      id: 'kpi-rating',
+      icon: 'star',
+      iconClass: 'bg-[#FEF8E7] text-[#B54708]',
+      label: 'Đánh giá trung bình',
+      value: `${avgRating} / 5.0`,
+      sub: `${totalReviews.toLocaleString('vi-VN')} lượt đánh giá`
+    },
+    {
+      id: 'kpi-revenue',
+      icon: 'payments',
+      iconClass: 'bg-[#EFF8FF] text-[#175CD3]',
+      label: 'Doanh thu ước tính',
+      value:
+        coursePrice > 0
+          ? `${(coursePrice * enrolledStudents).toLocaleString('vi-VN')} đ`
+          : 'Miễn phí',
+      sub:
+        coursePrice > 0
+          ? `Đơn giá ${coursePrice.toLocaleString('vi-VN')} đ`
+          : 'Khóa học miễn phí'
+    }
+  ];
+
   return (
-    <section className="space-y-6 animate-pop-in">
-      {/* Header & Course / Range Selector */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <section className="space-y-5 sm:space-y-6 animate-pop-in">
+      {/* 1. Clean Page Header & Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-              Phân Tích &amp; Đo Lường
-            </span>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 flex items-center gap-1.5">
-              <span className={`w-1.5 h-1.5 rounded-full ${isLoadingAnalytics ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'}`} />
-              <span>
-                {isLoadingAnalytics
-                  ? 'Đang đồng bộ API...'
-                  : lastSyncedAt
-                    ? `Đồng bộ lúc ${lastSyncedAt.toLocaleTimeString('vi-VN')}`
-                    : 'Dữ liệu thực tế từ hệ thống'}
-              </span>
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
-            Báo Cáo Hiệu Năng &amp; Phổ Điểm
+          <h1 className="text-[24px] sm:text-[26px] font-bold text-[#101828] tracking-[-0.025em] leading-tight">
+            Báo cáo &amp; thống kê
           </h1>
-          <p className="text-sm text-[#475467] mt-1">
-            Thống kê học viên ghi danh, kết quả thi từng module và phân tích câu hỏi trắc nghiệm từ máy chủ
+          <p className="text-[13.5px] text-[#667085] mt-1">
+            Theo dõi lượt ghi danh, kết quả kiểm tra và chất lượng câu hỏi theo thời gian thực.
+            {lastSyncedAt && !isLoadingAnalytics && (
+              <span className="text-[#98A2B3] ml-2 tabular-nums">
+                · Cập nhật {lastSyncedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {instructorCourses.length > 0 && (
-            <select
-              value={currentCourse?.id || ''}
-              onChange={(e) => handleSelectCourse?.(e.target.value)}
-              className="h-9 sm:h-10 px-3 py-1.5 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#101828] cursor-pointer shadow-2xs max-w-xs truncate"
-            >
-              {instructorCourses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title} ({c.statusText || c.status})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            value={analyticsRange}
-            onChange={(e) => {
-              setAnalyticsRange?.(e.target.value);
-            }}
-            className="h-9 sm:h-10 px-3 py-1.5 rounded-xl border border-[#EAECF0] text-xs font-semibold bg-white text-[#344054] cursor-pointer shadow-2xs"
-          >
-            <option value="7d">7 ngày qua</option>
-            <option value="30d">30 ngày qua (Mặc định)</option>
-            <option value="90d">Quý này (90 ngày)</option>
-            <option value="custom">Tùy chọn ngày...</option>
-            <option value="all">Toàn thời gian</option>
-          </select>
-
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             type="button"
             onClick={fetchRealAnalytics}
             disabled={isLoadingAnalytics}
-            className="h-9 sm:h-10 px-3 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            title="Tải lại số liệu từ API"
+            className="h-10 px-3.5 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#344054] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+            title="Tải lại số liệu mới nhất"
           >
-            <span className={`material-symbols-outlined text-base text-blue-600 ${isLoadingAnalytics ? 'animate-spin' : ''}`}>
+            <span
+              className={`material-symbols-outlined text-[18px] text-[#667085] ${
+                isLoadingAnalytics ? 'animate-spin' : ''
+              }`}
+            >
               refresh
             </span>
             <span>Làm mới</span>
@@ -554,140 +589,158 @@ export default function InstructorAnalyticsTab({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="h-9 sm:h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-xs font-semibold text-[#344054] shadow-2xs cursor-pointer flex items-center gap-1.5 transition-colors"
+            className="h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[0_1px_2px_rgba(16,24,40,0.08)]"
           >
-            <span className="material-symbols-outlined text-base text-[#D92D20]">download</span>
-            <span>Xuất Báo Cáo CSV</span>
+            <span className="material-symbols-outlined text-[18px]">download</span>
+            <span>Xuất CSV</span>
           </button>
         </div>
       </div>
 
-      {/* Bộ lọc tùy chỉnh ngày tháng */}
+      {/* 2. Unified Control Bar (Sub-tabs + Course & Time Range Filter) */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        {/* Segmented Sub-tabs */}
+        <div
+          className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[#ECEEF2] self-start"
+          role="tablist"
+          aria-label="Chế độ báo cáo"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'overview'}
+            onClick={() => setActiveSubTab('overview')}
+            className={`px-3.5 py-1.5 rounded-lg text-[13px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+              activeSubTab === 'overview'
+                ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                : 'text-[#667085] font-medium hover:text-[#101828]'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]">monitoring</span>
+            <span>Tổng quan &amp; kết quả</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'question_analysis'}
+            onClick={() => setActiveSubTab('question_analysis')}
+            className={`px-3.5 py-1.5 rounded-lg text-[13px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+              activeSubTab === 'question_analysis'
+                ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                : 'text-[#667085] font-medium hover:text-[#101828]'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]">quiz</span>
+            <span>Phân tích câu hỏi</span>
+            {questionAnalyticsRows.length > 0 && (
+              <span
+                className={`text-[11px] tabular-nums ${
+                  activeSubTab === 'question_analysis'
+                    ? 'text-[#A8241D] font-semibold'
+                    : 'text-[#98A2B3]'
+                }`}
+              >
+                {questionAnalyticsRows.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Course & Range Selectors */}
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {instructorCourses.length > 0 && (
+            <select
+              value={currentCourse?.id || ''}
+              onChange={(e) => handleSelectCourse?.(e.target.value)}
+              aria-label="Chọn khóa học xem báo cáo"
+              className="h-9 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] font-medium text-[#101828] cursor-pointer max-w-[280px] truncate focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
+            >
+              {instructorCourses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={analyticsRange}
+            onChange={(e) => setAnalyticsRange?.(e.target.value)}
+            aria-label="Chọn khoảng thời gian"
+            className="h-9 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] font-medium text-[#344054] cursor-pointer focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
+          >
+            <option value="7d">7 ngày qua</option>
+            <option value="30d">30 ngày qua</option>
+            <option value="90d">90 ngày qua</option>
+            <option value="custom">Tùy chọn ngày...</option>
+            <option value="all">Toàn thời gian</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Custom Date Range Panel */}
       {analyticsRange === 'custom' && (
-        <div className="p-4 bg-white rounded-2xl border border-[#EAECF0] shadow-xs flex flex-wrap items-center gap-3 text-xs animate-pop-in">
-          <span className="font-bold text-[#344054]">Khoảng thời gian:</span>
-          <div className="flex items-center gap-2">
-            <span className="text-[#667085]">Từ ngày:</span>
+        <div className="studio-card px-5 py-3.5 flex flex-wrap items-center gap-3 text-[13px] animate-pop-in">
+          <span className="font-semibold text-[#101828]">Khoảng thời gian:</span>
+          <label className="inline-flex items-center gap-2 text-[#667085]">
+            <span>Từ</span>
             <input
               type="date"
               value={customStartDate}
               onChange={(e) => setCustomStartDate(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#101828]"
+              className="h-8 px-2.5 rounded-lg border border-[#D0D5DD] text-[12.5px] bg-white text-[#101828] focus:outline-none focus:border-[#A8241D]"
             />
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[#667085]">Đến ngày:</span>
+          </label>
+          <label className="inline-flex items-center gap-2 text-[#667085]">
+            <span>Đến</span>
             <input
               type="date"
               value={customEndDate}
               onChange={(e) => setCustomEndDate(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#EAECF0] text-xs bg-white text-[#101828]"
+              className="h-8 px-2.5 rounded-lg border border-[#D0D5DD] text-[12.5px] bg-white text-[#101828] focus:outline-none focus:border-[#A8241D]"
             />
-          </div>
+          </label>
           <button
             type="button"
             onClick={handleApplyCustomDate}
-            className="px-3 py-1.5 rounded-lg bg-[#D92D20] text-white font-bold text-xs cursor-pointer hover:bg-[#B42318] transition-colors"
+            className="h-8 px-3.5 rounded-lg bg-[#A8241D] hover:bg-[#881B15] text-white text-[12.5px] font-semibold cursor-pointer transition-colors"
           >
             Áp dụng
           </button>
         </div>
       )}
 
-      {/* Sub-tab Navigation */}
-      <div className="flex items-center gap-2 border-b border-[#EAECF0] pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('overview')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-            activeSubTab === 'overview'
-              ? 'bg-[#101828] text-white shadow-2xs'
-              : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
-          }`}
-        >
-          <span className="material-symbols-outlined text-base">dashboard</span>
-          <span>Tổng Quan &amp; Kết Quả Quiz</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('question_analysis')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-            activeSubTab === 'question_analysis'
-              ? 'bg-[#101828] text-white shadow-2xs'
-              : 'bg-white border border-[#EAECF0] text-[#344054] hover:bg-slate-50'
-          }`}
-        >
-          <span className="material-symbols-outlined text-base">analytics</span>
-          <span>Phân Tích Câu Hỏi Đúng / Sai (FR-ASSESS-06)</span>
-        </button>
-      </div>
-
+      {/* ==================== TAB 1: OVERVIEW ==================== */}
       {activeSubTab === 'overview' && (
-        <div className="space-y-6">
-          {/* 5 Real Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {/* Metric 1: Students */}
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-              <span className="text-xs font-bold text-[#667085] uppercase">Học Viên Ghi Danh</span>
-              <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-                {enrolledStudents.toLocaleString('vi-VN')}
+        <div className="space-y-5">
+          {/* 4 Balanced KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {kpiCards.map((kpi) => (
+              <div key={kpi.id} className="studio-card p-5">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${kpi.iconClass}`}
+                  >
+                    <span className="material-symbols-outlined text-[19px]">
+                      {kpi.icon}
+                    </span>
+                  </span>
+                  <span className="text-[13px] font-semibold text-[#475467]">
+                    {kpi.label}
+                  </span>
+                </div>
+                <div className="mt-3.5 text-[26px] font-bold text-[#101828] leading-none tabular-nums tracking-[-0.025em] truncate">
+                  {kpi.value}
+                </div>
+                <div className="mt-1.5 text-[12.5px] text-[#667085] truncate">
+                  {kpi.sub}
+                </div>
               </div>
-              <div className="text-xs text-[#667085] mt-1">
-                {enrolledStudents > 0 ? 'Đang theo học khóa này' : 'Chưa có học viên ghi danh'}
-              </div>
-            </div>
-
-            {/* Metric 2: Real Quiz Pass Rate */}
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-              <span className="text-xs font-bold text-[#667085] uppercase">Tỷ Lệ Đạt Quiz</span>
-              <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-                {overallQuizPassRate.toFixed(1)}%
-              </div>
-              <div className="text-xs text-[#667085] mt-1">
-                {totalQuizAttempts > 0
-                  ? `${totalQuizPassed}/${totalQuizAttempts} lượt đạt • TB ${weightedAvgQuizScore.toFixed(1)}%`
-                  : 'Chưa phát sinh lượt thi'}
-              </div>
-            </div>
-
-            {/* Metric 3: Total Chapters, Lessons & Quizzes */}
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-              <span className="text-xs font-bold text-[#667085] uppercase">Quy Mô Đề Cương</span>
-              <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-                {modules.length} <span className="text-xs font-normal text-[#667085]">chương</span> / {totalLessons} <span className="text-xs font-normal text-[#667085]">bài</span>
-              </div>
-              <div className="text-xs text-[#667085] mt-1">
-                {totalQuizzes} bài quiz • Thời lượng: {durationLabel}
-              </div>
-            </div>
-
-            {/* Metric 4: Real Rating Summary */}
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-              <span className="text-xs font-bold text-[#667085] uppercase">Đánh Giá TB</span>
-              <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-                {avgRating} <span className="text-xs font-normal text-[#667085]">/ 5.0</span>
-              </div>
-              <div className="text-xs text-amber-700 font-semibold mt-1">
-                ★ {totalReviews} lượt đánh giá
-              </div>
-            </div>
-
-            {/* Metric 5: Revenue */}
-            <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-              <span className="text-xs font-bold text-[#667085] uppercase">Doanh Thu</span>
-              <div className="text-2xl font-bold font-mono text-[#101828] mt-2 truncate">
-                {coursePrice > 0
-                  ? `${(coursePrice * enrolledStudents).toLocaleString('vi-VN')} đ`
-                  : 'Miễn phí'}
-              </div>
-              <div className="text-xs text-[#667085] mt-1">
-                {coursePrice > 0 ? `Đơn giá: ${coursePrice.toLocaleString('vi-VN')} đ` : '100% Free'}
-              </div>
-            </div>
+            ))}
           </div>
 
-          {/* Performance Chart with real data from Assessment Service */}
+          {/* Performance Chart */}
           <InstructorPerformanceChart
             courseTitle={courseMeta?.title || currentCourse?.title}
             moduleStats={modules}
@@ -696,177 +749,386 @@ export default function InstructorAnalyticsTab({
             enrolledStudents={enrolledStudents}
           />
 
-          {/* Real Module & Quiz Breakdown */}
-          <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
-            <div className="border-b border-[#F2F4F7] pb-3 flex items-center justify-between gap-3">
+          {/* Flat Divider-Separated Module Breakdown */}
+          <div className="studio-card overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#F2F4F7] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-[#101828]">
-                  Thống Kê Bài Kiểm Tra Qua Từng Chương Mục Đề Cương
-                </h3>
-                <p className="text-xs text-[#667085] mt-0.5">
-                  Tổng hợp số lượng bài giảng, lượt thi và tỷ lệ đạt thực tế của từng module
+                <h2 className="text-[16px] font-bold text-[#101828] tracking-[-0.02em]">
+                  Kết quả kiểm tra theo chương
+                </h2>
+                <p className="text-[12.5px] text-[#667085] mt-0.5 tabular-nums">
+                  {modules.length} chương · {totalLessons} bài học · {totalQuizzes} bài kiểm tra · {durationLabel}
                 </p>
               </div>
-              <span className="text-xs font-mono font-bold text-[#667085] shrink-0">
-                {modules.length} CHƯƠNG MỤC
+              <span className="px-2.5 py-1 rounded-full bg-[#F2F4F7] text-[#475467] text-xs font-semibold tabular-nums self-start sm:self-auto shrink-0">
+                {modules.length} chương mục
               </span>
             </div>
 
-            <div className="space-y-4">
-              {modules.length === 0 ? (
-                <div className="p-8 text-center bg-slate-50 rounded-xl text-xs text-[#667085] space-y-2">
-                  <span className="material-symbols-outlined text-3xl text-slate-400 block">folder_off</span>
-                  <div className="font-semibold">Khóa học chưa có chương mục nào trong đề cương.</div>
-                  <p>Hãy chuyển sang tab "Đề Cương Bài Giảng" để thêm chương và bài học đầu tiên.</p>
+            {modules.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-2.5">
+                <span className="w-11 h-11 rounded-2xl bg-[#F2F4F7] text-[#667085] inline-flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[22px]">folder_off</span>
+                </span>
+                <div className="text-[14px] font-bold text-[#101828]">
+                  Chưa có chương mục nào trong đề cương
                 </div>
-              ) : (
-                modules.map((m, idx) => {
-                  const passPct = Math.max(0, Math.min(100, Number(m.passRatePercent || 0)));
-                  return (
-                    <div key={m.moduleId || idx} className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/50 space-y-2">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-semibold">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="material-symbols-outlined text-base text-[#D92D20] shrink-0">folder</span>
-                          <span className="font-bold text-[#101828] truncate">{m.label || `Chương ${idx + 1}`}</span>
-                          <span className="text-[#667085] font-normal shrink-0">({m.lessonsCount || 0} bài học)</span>
-                          {m.hasQuiz && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 truncate max-w-[200px]">
-                              {m.quizTitle}
-                            </span>
-                          )}
-                        </div>
-                        <span className="font-mono text-[#344054] shrink-0">
-                          {!m.hasQuiz
-                            ? 'Chưa gắn bài kiểm tra'
-                            : m.totalAttempts > 0
-                              ? `${m.totalPassed}/${m.totalAttempts} đạt (${passPct.toFixed(1)}%) • TB ${Number(m.averageScorePercent || 0).toFixed(1)}%`
-                              : 'Chưa có lượt thi'}
+                <p className="text-[13px] text-[#667085]">
+                  Thêm chương và bài học ở mục Đề cương &amp; bài học để bắt đầu theo dõi.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[820px]">
+                  <thead>
+                    <tr className="bg-[#FAFBFD] border-b border-[#F2F4F7] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#667085]">
+                      <th className="py-3 pl-6 pr-4">Chương</th>
+                      <th className="py-3 px-4 w-[240px]">Bài kiểm tra</th>
+                      <th className="py-3 px-4 w-[95px] text-right">Lượt thi</th>
+                      <th className="py-3 px-4 w-[95px] text-right">Lượt đạt</th>
+                      <th className="py-3 px-4 w-[170px]">Tỉ lệ đạt</th>
+                      <th className="py-3 pl-4 pr-6 w-[135px] text-right">Điểm trung bình</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F2F4F7]">
+                    {modules.map((m, idx) => {
+                      const hasAttempts = m.hasQuiz && m.totalAttempts > 0;
+                      const passPct = Math.max(0, Math.min(100, Number(m.passRatePercent || 0)));
+                      const avgScore = Number(m.averageScorePercent || 0);
+                      const barColor = !hasAttempts
+                        ? 'bg-[#EAECF0]'
+                        : passPct >= 70
+                        ? 'bg-[#067647]'
+                        : passPct >= 50
+                        ? 'bg-[#D97706]'
+                        : 'bg-[#A8241D]';
+                      const pctTextColor = !hasAttempts
+                        ? 'text-[#98A2B3]'
+                        : passPct >= 70
+                        ? 'text-[#067647]'
+                        : passPct >= 50
+                        ? 'text-[#B54708]'
+                        : 'text-[#B42318]';
+
+                      return (
+                        <tr
+                          key={m.moduleId || idx}
+                          className="hover:bg-[#FAFBFD] transition-colors"
+                        >
+                          {/* Chương */}
+                          <td className="py-3.5 pl-6 pr-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-7 h-7 rounded-lg bg-[#FEF3F2] text-[#A8241D] text-[12px] font-bold inline-flex items-center justify-center tabular-nums shrink-0">
+                                {idx + 1 < 10 ? `0${idx + 1}` : idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-semibold text-[#101828] truncate max-w-[260px]" title={m.label}>
+                                  {m.label || `Chương ${idx + 1}`}
+                                </div>
+                                <div className="text-[12px] text-[#667085] tabular-nums">
+                                  {m.lessonsCount || 0} bài học
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Bài kiểm tra */}
+                          <td className="py-3.5 px-4 max-w-[240px]">
+                            {m.hasQuiz ? (
+                              <span
+                                className="text-[13px] font-medium text-[#344054] line-clamp-1"
+                                title={m.quizTitle}
+                              >
+                                {m.quizTitle}
+                              </span>
+                            ) : (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F2F4F7] text-[#667085]">
+                                Chưa gắn
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Lượt thi */}
+                          <td className="py-3.5 px-4 text-right text-[13px] font-semibold text-[#101828] tabular-nums whitespace-nowrap">
+                            {m.hasQuiz ? (m.totalAttempts || 0).toLocaleString('vi-VN') : <span className="text-[#98A2B3] font-normal">—</span>}
+                          </td>
+
+                          {/* Lượt đạt */}
+                          <td className="py-3.5 px-4 text-right text-[13px] font-semibold text-[#101828] tabular-nums whitespace-nowrap">
+                            {m.hasQuiz ? (m.totalPassed || 0).toLocaleString('vi-VN') : <span className="text-[#98A2B3] font-normal">—</span>}
+                          </td>
+
+                          {/* Tỉ lệ đạt */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {hasAttempts ? (
+                              <div className="flex items-center gap-2.5">
+                                <div className="flex-1 h-1.5 rounded-full bg-[#F2F4F7] overflow-hidden min-w-[64px]">
+                                  <div
+                                    className={`h-full rounded-full transition-[width] duration-300 ${barColor}`}
+                                    style={{ width: `${passPct}%` }}
+                                  />
+                                </div>
+                                <span className={`text-[12.5px] font-semibold tabular-nums w-[46px] text-right ${pctTextColor}`}>
+                                  {passPct.toFixed(1)}%
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[12.5px] text-[#98A2B3]">
+                                {m.hasQuiz ? 'Chưa thi' : '—'}
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Điểm trung bình */}
+                          <td className="py-3.5 pl-4 pr-6 text-right text-[13px] font-semibold tabular-nums whitespace-nowrap">
+                            {hasAttempts ? (
+                              <span className="text-[#101828]">{avgScore.toFixed(1)}%</span>
+                            ) : (
+                              <span className="text-[#98A2B3] font-normal">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#FAFBFD] border-t border-[#EAECF0] text-[13px]">
+                      <td className="py-3 pl-6 pr-4 font-bold text-[#101828]">
+                        Tổng cộng ({modules.length} chương)
+                      </td>
+                      <td className="py-3 px-4 font-medium text-[#475467] tabular-nums">
+                        {totalQuizzes} bài kiểm tra
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-[#101828] tabular-nums">
+                        {totalQuizAttempts.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-[#101828] tabular-nums">
+                        {totalQuizPassed.toLocaleString('vi-VN')}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="text-[12.5px] font-bold text-[#101828] tabular-nums">
+                          {totalQuizAttempts > 0 ? `${overallQuizPassRate.toFixed(1)}%` : '—'}
                         </span>
-                      </div>
-                      <div className="w-full h-2.5 rounded-full bg-slate-200/80 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            m.totalAttempts > 0 ? 'bg-emerald-600' : 'bg-slate-300'
-                          }`}
-                          style={{ width: `${m.totalAttempts > 0 ? passPct : 0}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+                      </td>
+                      <td className="py-3 pl-4 pr-6 text-right font-bold text-[#101828] tabular-nums">
+                        {totalQuizAttempts > 0 ? `${weightedAvgQuizScore.toFixed(1)}%` : '—'}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Tab Phân tích câu hỏi đúng / sai (UC-INS-10 / FR-ASSESS-06) */}
+      {/* ==================== TAB 2: QUESTION ANALYSIS ==================== */}
       {activeSubTab === 'question_analysis' && (
-        <div className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden space-y-4 p-5 sm:p-6 animate-pop-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-bold text-[#101828]">
-                Thống Kê Phân Tích Tỷ Lệ Trả Lời Đúng / Sai Từng Câu Hỏi (FR-ASSESS-06)
-              </h3>
-              <p className="text-xs text-[#667085] mt-0.5">
-                Dữ liệu tổng hợp trực tiếp từ báo cáo phân tích câu hỏi khó (`hardestQuestions`) của các bài kiểm tra thuộc khóa học.
-              </p>
+        <div className="studio-card overflow-hidden animate-pop-in">
+          {/* Header & Filters */}
+          <div className="px-5 py-4 border-b border-[#F2F4F7] space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[16px] font-bold text-[#101828] tracking-[-0.02em]">
+                  Phân tích tỷ lệ đúng / sai từng câu hỏi
+                </h2>
+                <p className="text-[12.5px] text-[#667085] mt-0.5">
+                  Nhận diện nhanh các câu hỏi có tỷ lệ trả lời sai cao để rà soát nội dung giảng dạy.
+                </p>
+              </div>
+              {isLoadingAnalytics && (
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#667085] shrink-0">
+                  <span className="material-symbols-outlined text-[16px] animate-spin text-[#A8241D]">
+                    progress_activity
+                  </span>
+                  <span>Đang tải...</span>
+                </span>
+              )}
             </div>
-            {isLoadingAnalytics && (
-              <span className="text-xs text-blue-700 font-semibold flex items-center gap-1.5 shrink-0">
-                <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
-                <span>Đang tải...</span>
-              </span>
+
+            {questionAnalyticsRows.length > 0 && (
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[#F2F4F7] overflow-x-auto max-w-full">
+                  {[
+                    { id: 'all', label: 'Tất cả', count: questionCounts.all },
+                    { id: 'hard', label: 'Sai nhiều', count: questionCounts.hard },
+                    { id: 'passed', label: 'Đạt chuẩn', count: questionCounts.passed },
+                    { id: 'idle', label: 'Chưa thi', count: questionCounts.idle }
+                  ].map((f) => {
+                    const isActive = questionFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setQuestionFilter(f.id)}
+                        className={`px-3 py-1 rounded-lg text-[12px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                          isActive
+                            ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                            : 'text-[#667085] font-medium hover:text-[#101828]'
+                        }`}
+                      >
+                        <span>{f.label}</span>
+                        <span
+                          className={`text-[11px] tabular-nums ${
+                            isActive ? 'text-[#A8241D] font-semibold' : 'text-[#98A2B3]'
+                          }`}
+                        >
+                          {f.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative w-full lg:w-[260px]">
+                  <span
+                    className="material-symbols-outlined text-[17px] text-[#98A2B3] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  >
+                    search
+                  </span>
+                  <input
+                    type="text"
+                    value={questionSearch}
+                    onChange={(e) => setQuestionSearch(e.target.value)}
+                    placeholder="Tìm nội dung hoặc mã..."
+                    className="w-full h-9 pl-9 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] text-[#101828] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
+                  />
+                  {questionSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setQuestionSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#98A2B3] hover:text-[#475467] cursor-pointer"
+                      aria-label="Xóa từ khóa"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">close</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
 
           {questionAnalyticsRows.length === 0 ? (
-            <div className="p-12 text-center bg-slate-50 rounded-2xl border border-dashed border-[#EAECF0] space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-slate-500 flex items-center justify-center mx-auto shadow-2xs">
-                <span className="material-symbols-outlined text-2xl">quiz</span>
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-[#101828]">
-                  Chưa Có Câu Hỏi Trắc Nghiệm Nào Được Tạo
+            <div className="px-6 py-14 text-center space-y-3">
+              <span className="w-12 h-12 rounded-2xl bg-[#F2F4F7] text-[#667085] inline-flex items-center justify-center">
+                <span className="material-symbols-outlined text-[24px]">quiz</span>
+              </span>
+              <div className="space-y-1">
+                <h4 className="text-[15px] font-bold text-[#101828]">
+                  Chưa có câu hỏi nào được tạo
                 </h4>
-                <p className="text-xs text-[#667085] max-w-md mx-auto mt-1 leading-relaxed">
-                  Hãy bổ sung câu hỏi trong Ngân Hàng Đề Thi và gán vào bài kiểm tra của từng module để theo dõi tỷ lệ làm đúng/sai thực tế.
+                <p className="text-[13px] text-[#667085] max-w-md mx-auto leading-relaxed">
+                  Hãy bổ sung câu hỏi trong Ngân hàng đề thi và gán vào bài kiểm tra để theo dõi tỷ lệ trả lời đúng / sai.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab?.('quizbank')}
-                className="px-4 py-2 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer transition-all inline-flex items-center gap-1.5"
+                className="h-9 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <span className="material-symbols-outlined text-base">post_add</span>
-                <span>Soạn Câu Hỏi Trắc Nghiệm</span>
+                <span className="material-symbols-outlined text-[17px]">add</span>
+                <span>Soạn câu hỏi trắc nghiệm</span>
+              </button>
+            </div>
+          ) : filteredQuestions.length === 0 ? (
+            <div className="px-6 py-12 text-center space-y-2.5">
+              <div className="text-[14px] font-semibold text-[#101828]">
+                Không có câu hỏi khớp bộ lọc
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuestionFilter('all');
+                  setQuestionSearch('');
+                }}
+                className="h-8 px-3.5 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[12.5px] font-semibold text-[#344054] cursor-pointer"
+              >
+                Đặt lại bộ lọc
               </button>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/70 border-b border-[#EAECF0] text-[#667085] font-semibold">
-                  <tr>
-                    <th className="py-3 px-4">MÃ CÂU HỎI</th>
-                    <th className="py-3 px-4">MODULE / NGÂN HÀNG</th>
-                    <th className="py-3 px-4">NỘI DUNG CÂU HỎI</th>
-                    <th className="py-3 px-4 text-center">LOẠI</th>
-                    <th className="py-3 px-4 text-center">LƯỢT THI</th>
-                    <th className="py-3 px-4 text-center">TỶ LỆ ĐÚNG</th>
-                    <th className="py-3 px-4 text-center">TRẠNG THÁI</th>
+              <table className="w-full text-left border-collapse min-w-[780px]">
+                <thead>
+                  <tr className="bg-[#FAFBFD] border-b border-[#F2F4F7] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#667085]">
+                    <th className="py-3 pl-5 pr-3 w-[105px]">Mã</th>
+                    <th className="py-3 px-3">Câu hỏi</th>
+                    <th className="py-3 px-3 w-[170px]">Chương / Ngân hàng</th>
+                    <th className="py-3 px-3 w-[115px] text-center">Loại</th>
+                    <th className="py-3 px-3 w-[85px] text-right">Lượt thi</th>
+                    <th className="py-3 px-3 w-[150px]">Tỷ lệ đúng</th>
+                    <th className="py-3 pl-3 pr-5 w-[130px] text-right">Đánh giá</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F4F7]">
-                  {questionAnalyticsRows.map((q, idx) => {
+                  {filteredQuestions.map((q, idx) => {
                     const hasStats = q.attempts > 0 && q.correctRate != null;
                     const isHard = hasStats && q.correctRate < 50;
+                    const rate = hasStats ? Math.max(0, Math.min(100, Number(q.correctRate))) : 0;
                     const typeLabel =
                       q.questionType === 'MULTIPLE_CHOICE' || q.questionType === 'multiple'
                         ? 'Nhiều đáp án'
-                        : (q.questionType === 'TRUE_FALSE' || q.questionType === 'boolean'
-                            ? 'Đúng / Sai'
-                            : 'Một đáp án');
+                        : q.questionType === 'TRUE_FALSE' || q.questionType === 'boolean'
+                        ? 'Đúng / Sai'
+                        : 'Một đáp án';
 
                     return (
-                      <tr key={q.id || idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-3 px-4 font-mono font-bold text-blue-700 whitespace-nowrap">
+                      <tr key={q.id || idx} className="hover:bg-[#FAFBFD] transition-colors">
+                        <td className="py-3.5 pl-5 pr-3 text-[12.5px] font-mono font-medium text-[#667085] whitespace-nowrap">
                           {q.code}
                         </td>
-                        <td className="py-3 px-4 text-[#475467] font-medium max-w-[180px] truncate" title={q.module}>
+                        <td className="py-3.5 px-3 max-w-[340px]">
+                          <div className="text-[13.5px] font-medium text-[#101828] line-clamp-2 leading-snug">
+                            {q.content}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-[12.5px] text-[#475467] max-w-[170px] truncate" title={q.module}>
                           {q.module}
                         </td>
-                        <td className="py-3 px-4 max-w-xs font-medium text-[#101828]">
-                          <div className="line-clamp-2">{q.content}</div>
-                        </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 font-mono">
+                        <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#F2F4F7] text-[#475467]">
                             {typeLabel}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center font-mono">
+                        <td className="py-3.5 px-3 text-right text-[13px] font-semibold text-[#101828] tabular-nums">
                           {q.attempts || 0}
                         </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <td className="py-3.5 px-3 whitespace-nowrap">
                           {hasStats ? (
-                            <span className={`font-mono text-xs font-bold ${isHard ? 'text-rose-700' : 'text-emerald-700'}`}>
-                              {Number(q.correctRate).toFixed(1)}%
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1.5 rounded-full bg-[#F2F4F7] overflow-hidden min-w-[56px]">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    isHard ? 'bg-[#A8241D]' : 'bg-[#067647]'
+                                  }`}
+                                  style={{ width: `${rate}%` }}
+                                />
+                              </div>
+                              <span
+                                className={`text-[12.5px] font-semibold tabular-nums w-[44px] text-right ${
+                                  isHard ? 'text-[#B42318]' : 'text-[#067647]'
+                                }`}
+                              >
+                                {rate.toFixed(1)}%
+                              </span>
+                            </div>
                           ) : (
-                            <span className="font-mono text-xs text-[#667085]">Chưa có lượt thi</span>
+                            <span className="text-[12.5px] text-[#98A2B3]">—</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
                           {isHard ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                              <span>Tỷ lệ sai cao</span>
+                            <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FEF3F2] text-[#B42318]">
+                              Tỷ lệ sai cao
                             </span>
                           ) : hasStats ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <span>Đạt chuẩn</span>
+                            <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#ECFDF3] text-[#067647]">
+                              Đạt chuẩn
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                              <span>Sẵn sàng</span>
+                            <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F2F4F7] text-[#475467]">
+                              Sẵn sàng
                             </span>
                           )}
                         </td>

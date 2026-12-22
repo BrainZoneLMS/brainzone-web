@@ -1,462 +1,609 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+
+const formatCount = (value) => {
+  const num = Number(value) || 0;
+  return num >= 0 && num < 10 ? `0${num}` : num.toLocaleString('vi-VN');
+};
+
+const getCourseIconName = (category = '') => {
+  const lower = String(category).toLowerCase();
+  if (lower.includes('backend') || lower.includes('java') || lower.includes('frontend') || lower.includes('web')) return 'code';
+  if (lower.includes('dữ liệu') || lower.includes('data') || lower.includes('sql')) return 'database';
+  if (lower.includes('trí tuệ') || lower.includes('ai') || lower.includes('ml')) return 'psychology';
+  if (lower.includes('devops') || lower.includes('hạ tầng') || lower.includes('cloud')) return 'cloud';
+  if (lower.includes('di động') || lower.includes('mobile')) return 'smartphone';
+  if (lower.includes('an toàn') || lower.includes('bảo mật') || lower.includes('security')) return 'shield';
+  if (lower.includes('kiến trúc') || lower.includes('architecture')) return 'architecture';
+  return 'code';
+};
 
 export default function InstructorHomeTab({
+  instructorName = 'Giảng viên',
+  instructorCourses = [],
   currentCourse,
   courseData,
   questionBank = [],
   qaThreads = [],
+  pendingIssuesCount,
   setActiveTab,
-  handleSetVersionMode,
   setIsSubmitReviewModalOpen,
-  handleQuickManageMedia,
+  handleOpenCreateCourse,
   handleOpenAddModule,
   handleOpenAddQuestion,
   handleOpenCreateAnnouncement
 }) {
+  const hasSelectedCourse = Boolean(currentCourse?.id && currentCourse.id !== 'NONE');
   const modules = courseData?.modules || [];
   const totalChapters = modules.length;
   const totalLessons = modules.reduce((sum, m) => sum + (m.lessons?.length || 0), 0);
-  const lessonsWithoutMedia = modules.flatMap((m) =>
-    (m.lessons || []).filter((l) => !l.videoUrl && !l.content && !l.readingContent)
+  const lessonsWithoutMedia = useMemo(
+    () =>
+      modules.flatMap((m) =>
+        (m.lessons || []).filter((l) => !l.videoUrl && !l.content && !l.readingContent)
+      ),
+    [modules]
   );
-  const unresolvedQa = qaThreads.filter((t) => !(t.isResolved ?? t.resolved));
-  const questionsCount = questionBank.length;
+  const unresolvedQa = useMemo(
+    () => (qaThreads || []).filter((t) => !(t.isResolved ?? t.resolved)),
+    [qaThreads]
+  );
+  const questionsCount = (questionBank || []).length;
+
+  const totalCoursesCount = instructorCourses.length;
+  const publishedCoursesCount = useMemo(
+    () =>
+      instructorCourses.filter((c) => {
+        const st = String(c.status || '').toLowerCase();
+        return st === 'published' || st === 'live';
+      }).length,
+    [instructorCourses]
+  );
 
   // Quy tắc BR-COURSE-01: Tối thiểu 1 chương mục và 1 bài học
   const isRuleCourse01Valid = totalChapters >= 1 && totalLessons >= 1;
 
-  // Tính toán các công việc ưu tiên cần xử lý thực tế từ khóa học
-  const pendingTasks = [];
+  // Tổng số việc cần xử lý đồng bộ với badge trên sidebar
+  const openTasksCount = useMemo(() => {
+    if (typeof pendingIssuesCount === 'number') return pendingIssuesCount;
+    let count = 0;
+    if (totalChapters === 0) count += 1;
+    if (totalChapters > 0 && totalLessons === 0) count += 1;
+    if (lessonsWithoutMedia.length > 0) count += 1;
+    if (unresolvedQa.length > 0) count += unresolvedQa.length;
+    return count;
+  }, [pendingIssuesCount, totalChapters, totalLessons, lessonsWithoutMedia.length, unresolvedQa.length]);
 
-  if (totalChapters === 0) {
-    pendingTasks.push({
-      id: 'task-no-chapter',
-      icon: 'create_new_folder',
-      title: 'Đề cương chưa có chương mục nào',
-      desc: 'Yêu cầu tối thiểu 1 chương mục theo quy tắc BR-COURSE-01 để nộp duyệt',
-      actionText: 'Thêm Chương',
-      onClick: handleOpenAddModule,
-      priority: 'high'
-    });
-  } else if (totalLessons === 0) {
-    pendingTasks.push({
-      id: 'task-no-lesson',
-      icon: 'menu_book',
-      title: 'Chưa có bài học nào trong đề cương',
-      desc: 'Bổ sung bài học vào chương để đủ điều kiện nộp duyệt BR-COURSE-01',
-      actionText: 'Soạn Bài Học',
-      onClick: () => setActiveTab('curriculum'),
-      priority: 'high'
-    });
+  // Danh sách việc cần ưu tiên gọn gàng, phẳng theo thiết kế mẫu
+  const priorityItems = useMemo(() => {
+    const items = [];
+
+    if (unresolvedQa.length > 0) {
+      items.push({
+        id: 'priority-qa',
+        icon: 'chat',
+        iconWrapClass: 'bg-[#FEF3F2] text-[#B42318]',
+        title: 'Phản hồi câu hỏi học viên',
+        desc: `${unresolvedQa.length} câu hỏi đang chờ phản hồi.`,
+        badge: 'Chờ phản hồi',
+        badgeClass: 'bg-[#FEF3F2] text-[#B42318]',
+        onClick: () => setActiveTab('qa')
+      });
+    }
+
+    if (lessonsWithoutMedia.length > 0) {
+      items.push({
+        id: 'priority-media',
+        icon: 'smart_display',
+        iconWrapClass: 'bg-[#FEF8E7] text-[#B54708]',
+        title: 'Bổ sung nội dung bài học',
+        desc: `${lessonsWithoutMedia.length} bài học chưa có video hoặc nội dung đọc.`,
+        badge: 'Thiếu nội dung',
+        badgeClass: 'bg-[#FEF8E7] text-[#B54708]',
+        onClick: () => setActiveTab('media')
+      });
+    }
+
+    if (hasSelectedCourse && totalChapters === 0) {
+      items.push({
+        id: 'priority-chapter',
+        icon: 'create_new_folder',
+        iconWrapClass: 'bg-[#FEF3F2] text-[#B42318]',
+        title: 'Tạo chương trong đề cương',
+        desc: 'Cần tối thiểu 1 chương mục để đủ điều kiện gửi duyệt.',
+        badge: 'Cần bổ sung',
+        badgeClass: 'bg-[#FEF3F2] text-[#B42318]',
+        onClick: () => handleOpenAddModule?.()
+      });
+    } else if (hasSelectedCourse && totalLessons === 0) {
+      items.push({
+        id: 'priority-lesson',
+        icon: 'menu_book',
+        iconWrapClass: 'bg-[#FEF8E7] text-[#B54708]',
+        title: 'Thêm bài học vào đề cương',
+        desc: 'Đề cương chưa có bài học nào để kiểm duyệt.',
+        badge: 'Cần bổ sung',
+        badgeClass: 'bg-[#FEF8E7] text-[#B54708]',
+        onClick: () => setActiveTab('curriculum')
+      });
+    }
+
+    return items;
+  }, [
+    unresolvedQa.length,
+    lessonsWithoutMedia.length,
+    hasSelectedCourse,
+    totalChapters,
+    totalLessons,
+    setActiveTab,
+    handleOpenAddModule
+  ]);
+
+  // Trạng thái xuất bản khóa học đang chọn
+  const rawStatus = String(currentCourse?.status || 'draft').toUpperCase();
+  const isPublished = rawStatus === 'PUBLISHED' || rawStatus === 'LIVE';
+  const isPendingReview = rawStatus === 'PENDING_REVIEW' || rawStatus === 'REVIEW';
+  const isRejected = rawStatus === 'REJECTED';
+
+  let statusLabel = 'Bản nháp';
+  let statusBadgeClass = 'bg-[#FEF8E7] text-[#B54708]';
+  let activeStepIndex = 1;
+  let infoTitle = 'Trước khi gửi duyệt';
+  let infoDesc = 'Kiểm tra đề cương và nội dung các bài học.';
+
+  if (isPublished) {
+    statusLabel = 'Đã xuất bản';
+    statusBadgeClass = 'bg-[#ECFDF3] text-[#067647]';
+    activeStepIndex = 3;
+    infoTitle = 'Khóa học đang trực tuyến';
+    infoDesc = 'Bạn có thể chỉnh sửa trên bản nháp song song mà không ảnh hưởng học viên đang học.';
+  } else if (isPendingReview) {
+    statusLabel = 'Chờ duyệt';
+    statusBadgeClass = 'bg-[#EFF8FF] text-[#175CD3]';
+    activeStepIndex = 2;
+    infoTitle = 'Đang chờ quản trị viên duyệt';
+    infoDesc = 'Nội dung đề cương và bài học tạm thời được khóa trong lúc thẩm định.';
+  } else if (isRejected) {
+    statusLabel = 'Cần chỉnh sửa';
+    statusBadgeClass = 'bg-[#FEF3F2] text-[#B42318]';
+    activeStepIndex = 1;
+    infoTitle = 'Khóa học cần cập nhật lại';
+    infoDesc = 'Hoàn thiện các góp ý kiểm duyệt và gửi duyệt lại khi đã sẵn sàng.';
   }
 
-  if (lessonsWithoutMedia.length > 0) {
-    pendingTasks.push({
-      id: 'task-missing-media',
-      icon: 'videocam',
-      title: `${lessonsWithoutMedia.length} bài học chưa tải lên nội dung / video`,
-      desc: `Bài: "${lessonsWithoutMedia[0].title}" cần hoàn thiện tài nguyên giảng dạy`,
-      actionText: 'Tải Media',
-      onClick: () => setActiveTab('media'),
-      priority: 'medium'
-    });
-  }
+  const workflowSteps = [
+    { step: 1, label: 'Soạn bản nháp' },
+    { step: 2, label: 'Gửi duyệt' },
+    { step: 3, label: 'Xuất bản' }
+  ];
 
-  if (questionsCount === 0) {
-    pendingTasks.push({
-      id: 'task-no-quiz',
+  const kpiCards = [
+    {
+      id: 'kpi-courses',
+      icon: 'folder',
+      value: formatCount(totalCoursesCount),
+      label: 'Khóa học của bạn',
+      sub: `${publishedCoursesCount} đã xuất bản`,
+      onClick: () => setActiveTab('courses')
+    },
+    {
+      id: 'kpi-chapters',
+      icon: 'layers',
+      value: formatCount(totalChapters),
+      label: 'Chương trong đề cương',
+      sub: 'Khóa học đang chọn',
+      onClick: () => setActiveTab('curriculum')
+    },
+    {
+      id: 'kpi-lessons',
+      icon: 'slideshow',
+      value: formatCount(totalLessons),
+      label: 'Bài học',
+      sub:
+        lessonsWithoutMedia.length > 0
+          ? `${lessonsWithoutMedia.length} bài thiếu nội dung`
+          : totalLessons > 0
+          ? 'Đầy đủ nội dung'
+          : 'Khóa học đang chọn',
+      onClick: () => setActiveTab('media')
+    },
+    {
+      id: 'kpi-questions',
+      icon: 'assignment',
+      value: formatCount(questionsCount),
+      label: 'Câu hỏi trong ngân hàng',
+      sub: 'Khóa học đang chọn',
+      onClick: () => setActiveTab('quizbank')
+    }
+  ];
+
+  const quickActions = [
+    {
+      id: 'qa-add-chapter',
+      icon: 'add',
+      label: 'Thêm chương',
+      onClick: () => handleOpenAddModule?.()
+    },
+    {
+      id: 'qa-add-question',
       icon: 'quiz',
-      title: 'Ngân hàng đề thi chưa có câu hỏi trắc nghiệm',
-      desc: 'Soạn câu hỏi trắc nghiệm để cấu hình bài kiểm tra Quiz cho khóa học',
-      actionText: 'Soạn Câu Hỏi',
-      onClick: handleOpenAddQuestion,
-      priority: 'low'
-    });
-  }
+      label: 'Thêm câu hỏi',
+      onClick: () => handleOpenAddQuestion?.()
+    },
+    {
+      id: 'qa-create-announcement',
+      icon: 'campaign',
+      label: 'Tạo bản tin',
+      onClick: () => handleOpenCreateAnnouncement?.()
+    }
+  ];
 
-  if (unresolvedQa.length > 0) {
-    pendingTasks.push({
-      id: 'task-unresolved-qa',
-      icon: 'question_answer',
-      title: `${unresolvedQa.length} câu hỏi thảo luận cần giảng viên phản hồi`,
-      desc: unresolvedQa[0].title || 'Thảo luận mới từ học viên',
-      actionText: 'Trả Lời',
-      onClick: () => setActiveTab('qa'),
-      priority: 'high'
-    });
-  }
-
-  // Khóa học đủ điều kiện và ở trạng thái nháp
-  const isDraftStatus =
-    !currentCourse?.status ||
-    currentCourse?.status === 'draft' ||
-    currentCourse?.status === 'DRAFT';
-
-  if (isRuleCourse01Valid && isDraftStatus) {
-    pendingTasks.push({
-      id: 'task-ready-review',
-      icon: 'verified',
-      title: 'Khóa học đã đủ điều kiện nộp kiểm duyệt',
-      desc: `Đã có ${totalChapters} chương và ${totalLessons} bài học. Sẵn sàng gửi duyệt lên Admin.`,
-      actionText: 'Gửi Duyệt',
-      onClick: () => setIsSubmitReviewModalOpen(true),
-      priority: 'ready'
-    });
-  }
-
-  // Format trạng thái
-  const rawStatus = (currentCourse?.status || 'draft').toUpperCase();
-  let statusBadgeText = 'Bản nháp';
-  let statusBadgeClass = 'bg-amber-50 text-amber-700';
-
-  if (rawStatus === 'PUBLISHED') {
-    statusBadgeText = 'Đã xuất bản';
-    statusBadgeClass = 'bg-emerald-50 text-emerald-700';
-  } else if (rawStatus === 'PENDING_REVIEW') {
-    statusBadgeText = 'Đang chờ duyệt';
-    statusBadgeClass = 'bg-blue-50 text-blue-700';
-  } else if (rawStatus === 'REJECTED') {
-    statusBadgeText = 'Cần chỉnh sửa';
-    statusBadgeClass = 'bg-rose-50 text-rose-700';
-  }
-
-  // Tính % hoàn thiện chuẩn bị nộp duyệt
-  let readinessPercent = 0;
-  if (totalChapters >= 1) readinessPercent += 40;
-  if (totalLessons >= 1) readinessPercent += 40;
-  if (lessonsWithoutMedia.length === 0 && totalLessons > 0) readinessPercent += 20;
+  const courseIconName = getCourseIconName(currentCourse?.category);
 
   return (
-    <section className="space-y-6 animate-pop-in">
-      {/* Welcome & Overview Header (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap mb-1.5">
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusBadgeClass}`}>
-              {statusBadgeText}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
-              {pendingTasks.length > 0 ? `${pendingTasks.length} việc cần xử lý` : 'Đã tối ưu'}
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
-            {currentCourse?.title || 'Trang Chủ Giảng Viên'}
-          </h1>
-          <div className="flex items-center gap-3 text-xs text-[#667085] mt-1.5 flex-wrap">
-            <span>
-              Mã khóa học: <span className="font-mono font-semibold text-[#101828]">{currentCourse?.code || currentCourse?.id?.slice(0, 8)}</span>
-            </span>
-            <span>•</span>
-            <span>
-              Danh mục: <span className="font-medium text-[#101828]">{currentCourse?.category || 'Chung'}</span>
-            </span>
-          </div>
-        </div>
+    <section className="space-y-5 sm:space-y-6 animate-pop-in">
+      {/* 1. Deep Burgundy Hero Welcome Banner */}
+      <div className="studio-hero-banner rounded-[22px] sm:rounded-3xl px-6 py-7 sm:px-9 sm:py-8 lg:px-10 lg:py-9">
+        {/* Decorative concentric arcs on the right side */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 520 300"
+          fill="none"
+          className="pointer-events-none select-none absolute right-[-40px] top-1/2 -translate-y-1/2 h-[170%] w-auto opacity-80"
+        >
+          {[90, 128, 166, 204, 242, 280, 318].map((r) => (
+            <circle
+              key={r}
+              cx="320"
+              cy="150"
+              r={r}
+              stroke="rgba(255, 255, 255, 0.08)"
+              strokeWidth="1"
+            />
+          ))}
+        </svg>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          {/* Left Greeting & Primary Actions */}
+          <div className="max-w-xl">
+            <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F97066]" aria-hidden="true" />
+              <span>Không gian giảng viên</span>
+            </div>
+
+            <h1 className="mt-2.5 text-[28px] sm:text-[34px] lg:text-[38px] font-bold text-white leading-[1.15] tracking-[-0.025em]">
+              Chào {instructorName}!
+            </h1>
+
+            <p className="mt-2 text-sm sm:text-[15px] text-white/75 leading-relaxed max-w-[50ch]">
+              Theo dõi tiến độ và hoàn thiện khóa học ngay tại Studio.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => (handleOpenCreateCourse ? handleOpenCreateCourse() : setActiveTab('courses'))}
+                className="h-11 px-5 rounded-xl bg-white hover:bg-[#FFF5F5] text-[#5C131A] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-[0_2px_8px_rgba(0,0,0,0.14)]"
+              >
+                <span className="material-symbols-outlined text-[19px]">add</span>
+                <span>Tạo khóa học</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('courses')}
+                className="h-11 px-5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/25 text-white text-sm font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <span>Quản lý khóa học</span>
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Right Translucent Priority Summary Box */}
           <button
             type="button"
-            onClick={() => setActiveTab('curriculum')}
-            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
+            onClick={() => {
+              const target = unresolvedQa.length > 0 ? 'qa' : lessonsWithoutMedia.length > 0 ? 'media' : 'curriculum';
+              setActiveTab(target);
+            }}
+            className="studio-hero-stat rounded-2xl px-6 py-5 text-left lg:min-w-[228px] shrink-0 cursor-pointer transition-colors hover:bg-black/30"
           >
-            <span className="material-symbols-outlined text-lg">edit_note</span>
-            <span>Soạn Đề Cương</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('analytics')}
-            className="h-9 sm:h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-[#EAECF0] text-[#344054] font-medium text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
-          >
-            <span className="material-symbols-outlined text-lg">analytics</span>
-            <span>Xem Báo Cáo</span>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-white/75">
+              <span className="material-symbols-outlined text-[15px] text-white/70">flag</span>
+              <span>Cần ưu tiên</span>
+            </div>
+            <div className="mt-2.5 text-[38px] sm:text-[42px] font-bold text-white leading-none tabular-nums tracking-[-0.03em]">
+              {formatCount(openTasksCount)}
+            </div>
+            <div className="mt-2 text-[13px] text-white/75">
+              {openTasksCount > 0 ? 'Việc cần xử lý' : 'Tất cả ổn định'}
+            </div>
           </button>
         </div>
       </div>
 
-      {/* Dual Priority Cards */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Card 1: Publishing Control Status */}
-        <div className="xl:col-span-7 rounded-2xl border border-[#EAECF0] bg-white p-6 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* 2. 4-Column KPI Metric Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {kpiCards.map((kpi) => (
+          <button
+            key={kpi.id}
+            type="button"
+            onClick={kpi.onClick}
+            className="studio-card-interactive p-5 text-left cursor-pointer w-full group"
+          >
             <div className="flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                rawStatus === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-              }`}>
-                <span className="material-symbols-outlined text-xl">
-                  {rawStatus === 'PUBLISHED' ? 'verified' : 'layers'}
-                </span>
+              <span className="w-9 h-9 rounded-xl bg-[#FEF3F2] text-[#A8241D] flex items-center justify-center shrink-0 transition-colors group-hover:bg-[#FEE4E2]">
+                <span className="material-symbols-outlined text-[20px]">{kpi.icon}</span>
+              </span>
+              <span className="text-[28px] font-bold text-[#101828] leading-none tabular-nums tracking-[-0.025em]">
+                {kpi.value}
+              </span>
+            </div>
+            <div className="mt-3.5">
+              <div className="text-[13.5px] font-semibold text-[#101828] leading-snug">
+                {kpi.label}
               </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                    Quản trị xuất bản
-                  </span>
-                  <span className="text-xs font-mono font-medium text-slate-500">
-                    {currentCourse?.version || 'v1.0'}
-                  </span>
+              <div className="text-xs text-[#667085] mt-0.5 leading-normal">
+                {kpi.sub}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* 3. Asymmetric 2-Column Workspace (8 / 4) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left Column: Việc cần ưu tiên */}
+        <div className="xl:col-span-8 studio-card overflow-hidden">
+          <div className="px-6 py-5 flex items-start justify-between gap-4 border-b border-[#F2F4F7]">
+            <div>
+              <h2 className="text-[18px] font-bold text-[#101828] leading-snug tracking-[-0.02em]">
+                Việc cần ưu tiên
+              </h2>
+              <p className="text-[13px] text-[#667085] mt-0.5">
+                Hoàn thiện nội dung và phản hồi học viên.
+              </p>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 whitespace-nowrap ${
+                openTasksCount > 0
+                  ? 'bg-[#FEF3F2] text-[#B42318]'
+                  : 'bg-[#ECFDF3] text-[#067647]'
+              }`}
+            >
+              {openTasksCount > 0 ? `${openTasksCount} việc đang mở` : 'Đã hoàn tất'}
+            </span>
+          </div>
+
+          {/* Flat Divider-Separated Priority List */}
+          <div className="divide-y divide-[#F2F4F7]">
+            {priorityItems.length === 0 ? (
+              <div className="px-6 py-7 flex items-center gap-4">
+                <span className="w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#067647] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]">check_circle</span>
+                </span>
+                <div>
+                  <div className="text-[14px] font-semibold text-[#101828]">
+                    Không có công việc tồn đọng
+                  </div>
+                  <div className="text-[13px] text-[#667085] mt-0.5">
+                    Nội dung bài học và câu hỏi học viên hiện đã được xử lý đầy đủ.
+                  </div>
                 </div>
-                <h2 className="text-base font-bold text-[#101828] mt-1 tracking-tight">
-                  {rawStatus === 'PUBLISHED'
-                    ? 'Khóa học đang hoạt động trực tuyến (Live)'
-                    : rawStatus === 'PENDING_REVIEW'
-                    ? 'Khóa học đang trong hàng đợi kiểm duyệt'
-                    : 'Tiến trình chuẩn bị nộp kiểm duyệt'}
-                </h2>
+              </div>
+            ) : (
+              priorityItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.iconWrapClass}`}>
+                      <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[14px] font-semibold text-[#101828] group-hover:text-[#A8241D] transition-colors truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[13px] text-[#667085] mt-0.5 truncate">
+                        {item.desc}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className={`hidden sm:inline-flex px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${item.badgeClass}`}>
+                      {item.badge}
+                    </span>
+                    <span className="material-symbols-outlined text-[20px] text-[#98A2B3] group-hover:text-[#475467] group-hover:translate-x-0.5 transition-all">
+                      chevron_right
+                    </span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Info Callout & Publishing Stepper */}
+          <div className="px-6 pt-4 pb-6 space-y-5 border-t border-[#F2F4F7]">
+            <div className="rounded-xl bg-[#F4F5F7] px-4 py-3.5 flex items-center gap-3">
+              <span className="material-symbols-outlined text-[19px] text-[#667085] shrink-0">
+                info
+              </span>
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-[#101828] leading-snug">
+                  {infoTitle}
+                </div>
+                <div className="text-[13px] text-[#667085] mt-0.5 leading-snug">
+                  {infoDesc}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[#667085] mb-2.5">
+                Quy trình xuất bản
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {workflowSteps.map((s, idx) => {
+                  const isActive = s.step === activeStepIndex;
+                  const isDone = s.step < activeStepIndex;
+
+                  let pillClass = 'bg-[#F4F5F7] text-[#475467]';
+                  let numClass = 'bg-white text-[#667085]';
+
+                  if (isActive) {
+                    if (isPublished) {
+                      pillClass = 'bg-[#ECFDF3] text-[#067647] font-semibold';
+                      numClass = 'bg-[#067647] text-white';
+                    } else if (isPendingReview) {
+                      pillClass = 'bg-[#EFF8FF] text-[#175CD3] font-semibold';
+                      numClass = 'bg-[#175CD3] text-white';
+                    } else {
+                      pillClass = 'bg-[#FEF3F2] text-[#912018] font-semibold';
+                      numClass = 'bg-[#FECDCA] text-[#912018]';
+                    }
+                  } else if (isDone) {
+                    pillClass = 'bg-[#ECFDF3] text-[#067647]';
+                    numClass = 'bg-[#D1FADF] text-[#067647]';
+                  }
+
+                  return (
+                    <React.Fragment key={s.step}>
+                      <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12.5px] font-medium ${pillClass}`}>
+                        <span className={`w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] font-bold tabular-nums ${numClass}`}>
+                          {isDone ? (
+                            <span className="material-symbols-outlined text-[13px]">check</span>
+                          ) : (
+                            s.step
+                          )}
+                        </span>
+                        <span>{s.label}</span>
+                      </div>
+                      {idx < workflowSteps.length - 1 && (
+                        <span className="material-symbols-outlined text-[16px] text-[#98A2B3]" aria-hidden="true">
+                          chevron_right
+                        </span>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </div>
           </div>
+        </div>
 
-          <p className="text-xs sm:text-sm text-[#475467] leading-relaxed">
-            {rawStatus === 'PUBLISHED' ? (
-              <>
-                Khóa học hiện đang mở trực tuyến cho toàn bộ học viên ghi danh. Nếu bạn cần nâng cấp chương mục lớn hoặc cập nhật video mới, bạn có thể tạo <strong>Bản Nháp Song Song (Shadow Draft)</strong> để chỉnh sửa mà không gây gián đoạn học viên đang học.
-              </>
-            ) : rawStatus === 'PENDING_REVIEW' ? (
-              <>
-                Nội dung đề cương và bài giảng đã được gửi đến <strong>Quản trị viên (ROLE_ADMIN)</strong> để thẩm định chất lượng. Trong thời gian này, các thao tác chỉnh sửa đề cương tạm thời bị đóng băng.
-              </>
-            ) : (
-              <>
-                Khóa học đang ở chế độ <strong>Bản Nháp (Draft)</strong>. Để gửi yêu cầu kiểm duyệt lên hệ thống, khóa học cần đáp ứng quy tắc <strong>BR-COURSE-01</strong>: tối thiểu 1 chương mục và 1 bài học.
-              </>
-            )}
-          </p>
+        {/* Right Column: Selected Course & Quick Actions */}
+        <div className="xl:col-span-4 space-y-5">
+          {/* Card 1: Khóa học đang chọn */}
+          <div className="studio-card p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-[16px] font-bold text-[#101828] tracking-[-0.02em]">
+                Khóa học đang chọn
+              </h2>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 whitespace-nowrap ${statusBadgeClass}`}>
+                {statusLabel}
+              </span>
+            </div>
 
-          <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#F2F4F7]">
-            <div className="flex items-center gap-3">
-              <div className="text-2xl font-bold font-mono text-[#101828]">{readinessPercent}%</div>
-              <div className="text-xs text-[#475467] leading-normal">
-                Tiến độ điều kiện nộp duyệt<br />
-                {isRuleCourse01Valid ? (
-                  <span className="text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
-                    <span className="material-symbols-outlined text-sm">check_circle</span>
-                    <span>Đủ điều kiện BR-COURSE-01</span>
-                  </span>
-                ) : (
-                  <span className="text-rose-600 font-semibold flex items-center gap-1 mt-0.5">
-                    <span className="material-symbols-outlined text-sm">warning</span>
-                    <span>Chưa đủ điều kiện nộp duyệt</span>
-                  </span>
-                )}
+            <div className="rounded-xl bg-[#F2F4F7] p-3.5 flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-[#1D2432] text-white flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]">{courseIconName}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-bold text-[#101828] truncate leading-snug">
+                  {currentCourse?.title || 'Chưa có khóa học'}
+                </div>
+                <div className="text-xs text-[#667085] truncate mt-0.5">
+                  {currentCourse?.category || 'Chưa chọn danh mục'}
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {rawStatus === 'DRAFT' && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('curriculum')}
+                className="flex-1 min-w-[130px] h-10 px-4 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#344054] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <span className="material-symbols-outlined text-[17px]">edit</span>
+                <span>Mở đề cương</span>
+              </button>
+
+              {isPendingReview ? (
                 <button
                   type="button"
-                  disabled={!isRuleCourse01Valid}
-                  onClick={() => setIsSubmitReviewModalOpen(true)}
-                  className={`h-9 px-3.5 rounded-xl font-medium text-xs shadow-xs flex items-center gap-1.5 transition-all ${
-                    isRuleCourse01Valid
-                      ? 'bg-[#D92D20] hover:bg-[#B42318] text-white cursor-pointer'
-                      : 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
-                  }`}
+                  disabled
+                  className="flex-1 min-w-[120px] h-10 px-4 rounded-xl bg-[#EFF8FF] border border-[#B2DDFF] text-[#175CD3] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
                 >
-                  <span className="material-symbols-outlined text-base">verified</span>
-                  <span>Gửi Kiểm Duyệt</span>
+                  <span className="material-symbols-outlined text-[17px]">lock_clock</span>
+                  <span>Chờ duyệt</span>
                 </button>
-              )}
-              {rawStatus === 'PUBLISHED' && (
+              ) : isPublished ? (
                 <button
                   type="button"
                   onClick={() => setActiveTab('courses')}
-                  className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 text-[#344054] border border-[#EAECF0] font-medium text-xs cursor-pointer shadow-2xs transition-all flex items-center gap-1.5"
+                  className="flex-1 min-w-[120px] h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-[0_1px_2px_rgba(16,24,40,0.08)]"
                 >
-                  <span className="material-symbols-outlined text-base">visibility</span>
-                  <span>Xem Khóa Học</span>
+                  <span className="material-symbols-outlined text-[17px]">visibility</span>
+                  <span>Xem khóa học</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!hasSelectedCourse || !isRuleCourse01Valid}
+                  onClick={() => setIsSubmitReviewModalOpen(true)}
+                  title={
+                    !isRuleCourse01Valid
+                      ? 'Cần tối thiểu 1 chương mục và 1 bài học trước khi gửi duyệt'
+                      : 'Gửi khóa học lên quản trị viên kiểm duyệt'
+                  }
+                  className={`flex-1 min-w-[120px] h-10 px-4 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    hasSelectedCourse && isRuleCourse01Valid
+                      ? 'bg-[#A8241D] hover:bg-[#881B15] text-white cursor-pointer shadow-[0_1px_2px_rgba(16,24,40,0.08)]'
+                      : 'bg-[#F2F4F7] text-[#98A2B3] border border-[#EAECF0] cursor-not-allowed'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[17px]">send</span>
+                  <span>Gửi duyệt</span>
                 </button>
               )}
             </div>
           </div>
-        </div>
 
-        {/* Card 2: Real Actionable Tasks */}
-        <div className="xl:col-span-5 rounded-2xl border border-[#EAECF0] bg-white p-6 shadow-xs flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#F2F4F7]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-xl">checklist</span>
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#101828]">Công Việc Cần Giảng Viên Xử Lý</h3>
-                  <span className="text-xs text-[#667085]">
-                    {pendingTasks.length > 0 ? `${pendingTasks.length} việc cần lưu ý` : 'Không có việc tồn đọng'}
-                  </span>
-                </div>
-              </div>
-              <span className={`w-2 h-2 rounded-full ${pendingTasks.length > 0 ? 'bg-[#D92D20]' : 'bg-emerald-500'}`} />
+          {/* Card 2: Thao tác nhanh */}
+          <div className="studio-card overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#F2F4F7]">
+              <h2 className="text-[16px] font-bold text-[#101828] tracking-[-0.02em]">
+                Thao tác nhanh
+              </h2>
             </div>
 
-            <div className="mt-3.5 space-y-2.5 max-h-60 overflow-y-auto custom-scrollbar pr-1">
-              {pendingTasks.length === 0 ? (
-                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-xs text-center space-y-1">
-                  <span className="material-symbols-outlined text-xl text-emerald-600 block">check_circle</span>
-                  <div className="font-bold">Đã hoàn thành mọi công việc!</div>
-                  <div className="text-[11px] text-emerald-700">Khóa học đang ở trạng thái tốt, không có vấn đề nào cần xử lý khẩn cấp.</div>
-                </div>
-              ) : (
-                pendingTasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="p-3 rounded-xl bg-slate-50/70 hover:bg-slate-100/60 border border-[#EAECF0] flex items-center justify-between gap-3 text-xs transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`material-symbols-outlined text-base shrink-0 ${
-                        task.priority === 'high' ? 'text-[#D92D20]' : 'text-slate-600'
-                      }`}>
-                        {task.icon}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#101828] truncate">{task.title}</div>
-                        <div className="text-[11px] text-[#667085] truncate">{task.desc}</div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={task.onClick}
-                      className="h-7 px-2.5 rounded-lg bg-white border border-[#EAECF0] text-xs font-semibold text-[#344054] hover:text-[#D92D20] cursor-pointer shrink-0 shadow-2xs transition-colors"
-                    >
-                      {task.actionText}
-                    </button>
+            <div className="divide-y divide-[#F2F4F7]">
+              {quickActions.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  onClick={action.onClick}
+                  className="w-full px-6 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="material-symbols-outlined text-[19px] text-[#A8241D] shrink-0">
+                      {action.icon}
+                    </span>
+                    <span className="text-[13.5px] font-semibold text-[#101828] group-hover:text-[#A8241D] transition-colors truncate">
+                      {action.label}
+                    </span>
                   </div>
-                ))
-              )}
+                  <span className="material-symbols-outlined text-[19px] text-[#98A2B3] group-hover:text-[#475467] group-hover:translate-x-0.5 transition-all shrink-0">
+                    chevron_right
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Real HUD Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Students */}
-        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#667085]">Học viên ghi danh</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg">group</span>
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-            {(currentCourse?.studentsCount || 0).toLocaleString('vi-VN')}
-          </div>
-          <div className="text-xs text-[#667085] mt-1">
-            {(currentCourse?.studentsCount || 0) > 0 ? 'Đang theo học thực tế' : 'Chưa có học viên ghi danh'}
-          </div>
-        </div>
-
-        {/* Metric 2: Structure */}
-        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#667085]">Cấu trúc đề cương</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg">menu_book</span>
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-            {totalChapters} <span className="text-sm font-normal text-[#667085]">chương</span> / {totalLessons} <span className="text-sm font-normal text-[#667085]">bài</span>
-          </div>
-          <div className="text-xs text-[#667085] mt-1">
-            Thời lượng: {currentCourse?.durationHours || '0h'}
-          </div>
-        </div>
-
-        {/* Metric 3: Rating */}
-        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#667085]">Đánh giá khóa học</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg">star</span>
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-            {currentCourse?.rating || '0.0'} <span className="text-sm font-normal text-[#667085]">/ 5.0</span>
-          </div>
-          <div className="text-xs text-[#667085] mt-1">
-            {currentCourse?.reviewCount || 0} lượt đánh giá thực tế
-          </div>
-        </div>
-
-        {/* Metric 4: Revenue */}
-        <div className="bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#667085]">Doanh thu ước tính</span>
-            <span className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg">payments</span>
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-[#101828] mt-2">
-            {currentCourse?.price > 0
-              ? `${((currentCourse.price || 0) * (currentCourse.studentsCount || 0)).toLocaleString('vi-VN')} đ`
-              : '0 đ'}
-          </div>
-          <div className="text-xs text-[#667085] mt-1">
-            {currentCourse?.price > 0
-              ? `Giá bán: ${(currentCourse.price).toLocaleString('vi-VN')} đ`
-              : 'Khóa học miễn phí (FREE)'}
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Management Hub */}
-      <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-3">
-          <div>
-            <h3 className="text-base font-bold text-[#101828]">Truy Cập Nhanh Nghiệp Vụ Studio</h3>
-            <p className="text-xs text-[#667085] mt-0.5">Các thao tác quản lý trực tiếp khóa học</p>
-          </div>
-          <span className="text-xs font-medium text-[#667085] bg-slate-100 px-2.5 py-0.5 rounded-full">4 chức năng</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <button
-            type="button"
-            onClick={handleOpenAddModule}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
-          >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">create_new_folder</span>
-            <div>
-              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Thêm Chương Mục</div>
-              <div className="text-xs text-[#667085] mt-0.5">Mở rộng đề cương bài giảng</div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('media')}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
-          >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">cloud_upload</span>
-            <div>
-              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Quản Lý Media</div>
-              <div className="text-xs text-[#667085] mt-0.5">Tải video MinIO - YouTube</div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenAddQuestion}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
-          >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">post_add</span>
-            <div>
-              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Soạn Câu Hỏi Thi</div>
-              <div className="text-xs text-[#667085] mt-0.5">Ngân hàng đề trắc nghiệm</div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenCreateAnnouncement}
-            className="p-4 rounded-xl border border-[#EAECF0] hover:border-slate-300 hover:bg-slate-50/70 text-left transition-all cursor-pointer group shadow-2xs flex items-start gap-3"
-          >
-            <span className="material-symbols-outlined text-xl text-[#475467] group-hover:text-[#D92D20] transition-colors mt-0.5 shrink-0">send</span>
-            <div>
-              <div className="text-xs font-bold text-[#101828] group-hover:text-[#D92D20] transition-colors">Phát Bản Tin</div>
-              <div className="text-xs text-[#667085] mt-0.5">Thông báo đến học viên</div>
-            </div>
-          </button>
         </div>
       </div>
     </section>

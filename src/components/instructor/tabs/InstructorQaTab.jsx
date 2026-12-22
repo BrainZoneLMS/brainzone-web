@@ -142,7 +142,7 @@ export default function InstructorQaTab({
                               className="p-4 rounded-xl bg-slate-50 border border-[#EAECF0] space-y-1.5"
                             >
                               <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-[#D92D20]">{rep.author}</span>
+                                <span className="font-bold text-[#A8241D]">{rep.author}</span>
                                 <span className="text-[#667085]">{rep.time}</span>
                               </div>
                               <p className="text-xs text-[#344054] leading-relaxed">{rep.content}</p>
@@ -160,12 +160,12 @@ export default function InstructorQaTab({
                             setQaReplyInputs((prev) => ({ ...prev, [thread.id]: e.target.value }))
                           }
                           placeholder="Nhập câu trả lời chuyên sâu cho học viên..."
-                          className="flex-1 p-3 rounded-xl border border-[#EAECF0] text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs"
+                          className="flex-1 p-3 rounded-xl border border-[#EAECF0] text-xs bg-slate-50/50 text-[#101828] focus:outline-none focus:border-[#A8241D] shadow-2xs"
                         />
                         <button
                           type="button"
                           onClick={() => handleSubmitQaReply(thread.id)}
-                          className="px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer shrink-0 self-end sm:self-center"
+                          className="px-4 py-2.5 rounded-xl bg-[#A8241D] hover:bg-[#B42318] text-white font-bold text-xs shadow-xs cursor-pointer shrink-0 self-end sm:self-center"
                         >
                           Gửi Phản Hồi
                         </button>
