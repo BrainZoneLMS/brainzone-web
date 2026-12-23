@@ -4,6 +4,7 @@ import '../../styles/quiz-room.css';
 import { useAssessment } from '../../hooks';
 import courseService from '../../api/course-service';
 import assessmentService from '../../api/assessment-service';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -301,7 +302,7 @@ export default function QuizRoomPage() {
       .catch((err) => {
         if (isMounted) {
           console.error('[QuizRoom] fetchQuiz overview error:', err);
-          const msg = err.response?.data?.message || err.message || 'Không thể tải thông tin bài thi từ máy chủ Assessment Service.';
+          const msg = getFriendlyErrorMessage(err, 'Không thể tải thông tin bài kiểm tra lúc này. Vui lòng thử lại.');
           setQuizError(msg);
         }
       })
@@ -366,7 +367,7 @@ export default function QuizRoomPage() {
       }
     } catch (err) {
       console.error('[QuizRoom] startQuiz error:', err);
-      const msg = err.response?.data?.message || err.message || 'Không thể bắt đầu phiên thi.';
+      const msg = getFriendlyErrorMessage(err, 'Không thể bắt đầu làm bài lúc này. Vui lòng thử lại.');
       if (typeof window.showToast === 'function') {
         window.showToast('Không thể bắt đầu', msg, 'error');
       }
@@ -580,7 +581,7 @@ export default function QuizRoomPage() {
     } catch (err) {
       console.error('[QuizRoom] submitQuiz error:', err);
       if (typeof window.showToast === 'function') {
-        window.showToast('Lỗi nộp bài', err.response?.data?.message || err.message, 'error');
+        window.showToast('Lỗi nộp bài', getFriendlyErrorMessage(err, 'Không thể nộp bài lúc này. Vui lòng thử lại.'), 'error');
       }
       setIsSubmitted(false);
     }

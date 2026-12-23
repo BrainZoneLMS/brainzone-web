@@ -6,6 +6,8 @@ import AnimatedTitle from '../../components/common/AnimatedTitle';
 import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import '../../styles/home.css';
 import courseService from '../../api/course-service';
+import enrollmentService from '../../api/enrollment-service';
+import { tokenStorage } from '../../api/axiosClientApi';
 import { prefetchRoute } from '../../utils/routePrefetch';
 
 const DIFF_LABELS = {
@@ -88,6 +90,27 @@ export const getCategoryFallbackImage = (cat) => {
 
 export default function CoursesPage() {
   const location = useLocation();
+  const [enrolledCourseIds, setEnrolledCourseIds] = useState([]);
+
+  useEffect(() => {
+    if (!tokenStorage.getAccessToken()) return;
+    let active = true;
+    enrollmentService
+      .getMyEnrollments({ size: 50 })
+      .then((res) => {
+        if (!active) return;
+        const list = res?.content || res?.data?.content || (Array.isArray(res) ? res : []);
+        const ids = list
+          .map((item) => item?.courseId || item?.course?.id || item?.id)
+          .filter(Boolean)
+          .map(String);
+        setEnrolledCourseIds(ids);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Categories State (GET /api/v1/categories)
   const [categoriesList, setCategoriesList] = useState([]);
@@ -506,8 +529,9 @@ export default function CoursesPage() {
         || (c.totalDuration ? Math.round(c.totalDuration / 3600) : (c.h || 24));
 
       const priceNum = c.price !== undefined ? Number(c.price) : 0;
-      const ratingNum = c.rating ? Number(c.rating) : (c.averageRating ? Number(c.averageRating) : 5.0);
-      const reviewsCount = c.reviewCount || c.reviewsCount || 0;
+      const rawRating = c.ratingAvg ?? c.rating ?? c.averageRating;
+      const ratingNum = rawRating !== undefined && rawRating !== null ? Number(rawRating) : 0;
+      const reviewsCount = Number(c.ratingCount ?? c.reviewCount ?? c.reviewsCount ?? 0);
 
       const courseCatId = String(
         c.categoryId ||
@@ -727,7 +751,11 @@ export default function CoursesPage() {
           </section>
 
           {/* Khối Gợi ý Khóa học Cá nhân hóa (Hybrid Recommender) */}
-          <RecommendedCoursesSection placement="COURSES" maxItems={4} />
+          <RecommendedCoursesSection
+            placement="COURSES"
+            enrolledCourseIds={enrolledCourseIds}
+            maxItems={4}
+          />
 
           {/* 1. Search Hero & Filter Controls */}
           <section id="danh-sach" className="pt-14 pb-12 bg-[#F6F8FB] border-t border-b border-[#ECECF1]">
@@ -1262,8 +1290,13 @@ export default function CoursesPage() {
                               {c.h} giờ
                             </span>
                             <span className="flex items-center gap-1.5">
-                              <span className="material-symbols-outlined text-amber-500 text-lg sm:text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
-                              {c.r?.toFixed(1)} ({c.rv?.toLocaleString()})
+                              <span
+                                className={`material-symbols-outlined text-lg sm:text-xl ${c.rv > 0 ? 'text-amber-500' : 'text-slate-300'}`}
+                                style={{ fontVariationSettings: "'FILL' 1" }}
+                              >
+                                star
+                              </span>
+                              {c.rv > 0 ? `${c.r?.toFixed(1)} (${c.rv?.toLocaleString()})` : 'Chưa có đánh giá'}
                             </span>
                           </div>
 

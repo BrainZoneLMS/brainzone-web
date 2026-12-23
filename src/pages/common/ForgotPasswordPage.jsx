@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/forgot-password.css';
 import { useAuth } from '../../hooks';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
@@ -52,12 +53,7 @@ export default function ForgotPasswordPage() {
     }
   }, []);
 
-  const getErrorMessage = (err, defaultMsg) => {
-    if (err?.code === 'ERR_NETWORK' || !err?.response) {
-      return 'Không thể kết nối đến máy chủ Auth Service (http://localhost:8081). Vui lòng kiểm tra xem backend đã được khởi động chưa.';
-    }
-    return err?.response?.data?.message || err?.message || defaultMsg;
-  };
+  const getErrorMessage = (err, defaultMsg) => getFriendlyErrorMessage(err, defaultMsg);
 
   const handleRequestSubmit = async (e) => {
     e.preventDefault();
@@ -133,7 +129,7 @@ export default function ForgotPasswordPage() {
 
       if (!extractedToken) {
         setIsError(true);
-        setStatusMessage('Xác minh thành công nhưng hệ thống chưa trả về mã khôi phục (resetToken). Vui lòng thử lại.');
+        setStatusMessage('Xác minh thành công nhưng chưa thể tạo phiên đặt lại mật khẩu. Vui lòng thử lại.');
         return;
       }
 
@@ -213,7 +209,7 @@ export default function ForgotPasswordPage() {
     } catch (err) {
       console.error('Lỗi đặt lại mật khẩu:', err);
       setIsError(true);
-      const msg = getErrorMessage(err, 'Không thể đặt lại mật khẩu. Token không hợp lệ hoặc đã qua sử dụng.');
+      const msg = getErrorMessage(err, 'Không thể đặt lại mật khẩu. Phiên khôi phục không hợp lệ hoặc đã hết hạn.');
       setStatusMessage(msg);
       if (window.showToast) window.showToast('Lỗi', msg, 'error');
     }

@@ -1,13 +1,18 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import Header from '../../components/common/Header';
+import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import { InstructorCard, CourseCard, ReviewCard } from '../../components/cards';
 import '../../styles/course-detail.css';
 import { useAuth, useEnrollment } from '../../hooks';
 import courseService from '../../api/course-service';
 import communityService, { extractProblemMessage } from '../../api/community-service';
 import enrollmentService from '../../api/enrollment-service';
+import recommendationService, {
+  consumeRecommendationAttribution,
+} from '../../api/recommendation-service';
 import { formatChapterTitle, formatLessonTitle } from '../../utils/curriculumFormatters';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 
 
 const FAQ_ITEMS = [
@@ -188,32 +193,22 @@ export default function CourseDetailPage() {
     if (!courseId) return undefined;
     let isMounted = true;
     setCourseLoading(true);
-    // 1. Tải chi tiết khóa học (mục 5.1 GET /api/v1/courses/{id})
+    // 1. Tải chi tiết khóa học kèm đề cương (GET /api/v1/courses/{id} đã trả sẵn chapters)
     courseService.getCourseById(courseId)
       .then((res) => {
         const data = res?.data || res;
-        if (isMounted && data?.title) {
+        if (!isMounted || !data) return;
+        if (data.title) {
           setCourseDetail(data);
         }
+        const chapters = data.chapters || data.modules || data.curriculum;
+        setCurriculum(Array.isArray(chapters) ? chapters : []);
       })
       .catch((err) => {
         console.warn(`[CourseDetailPage] getCourseById(${courseId}) error:`, err.message);
       })
       .finally(() => {
         if (isMounted) setCourseLoading(false);
-      });
-
-    // 2. Tải đề cương khóa học thực tế từ backend (mục 5.1 GET /api/v1/courses/{id}/curriculum)
-    courseService.getCurriculum(courseId)
-      .then((res) => {
-        const data = res?.data || res;
-        const chapters = data?.chapters || data?.modules || (Array.isArray(data) ? data : null);
-        if (isMounted && Array.isArray(chapters) && chapters.length > 0) {
-          setCurriculum(chapters);
-        }
-      })
-      .catch((err) => {
-        console.warn(`[CourseDetailPage] getCurriculum(${courseId}) error:`, err.message);
       });
 
     // 3.1 Tải tổng hợp điểm số và phân bổ sao (mục 5.1 GET /api/v1/courses/{id}/reviews/summary)
@@ -329,6 +324,22 @@ export default function CourseDetailPage() {
       navigate(`/learn-player?courseId=${courseId}`);
       return;
     }
+    if (Number(course.price || 0) > 0) {
+      navigate(`/checkout?courseId=${courseId}`, {
+        state: {
+          course: {
+            id: course.id || courseId,
+            title: course.title,
+            shortDescription: course.shortDescription,
+            thumbnailUrl: course.thumbnailUrl,
+            price: Number(course.price || 0),
+            originalPrice: Number(course.originalPrice || 0),
+            instructor: course.instructor,
+          },
+        },
+      });
+      return;
+    }
     setIsEnrollModalOpen(true);
   };
 
@@ -338,16 +349,27 @@ export default function CourseDetailPage() {
       // POST /api/v1/courses/{courseId}/enroll (mục 5.1 SPEC_ENROLLMENT.md)
       await enrollmentService.enrollCourse(courseId);
       setIsEnrolled(true);
+      const attribution = consumeRecommendationAttribution(courseId);
+      if (attribution) {
+        recommendationService
+          .logTelemetry({
+            impressionId: attribution.impressionId,
+            courseId,
+            rankPosition: attribution.rankPosition,
+            actionType: 'ENROLL_ATTRIBUTED',
+            placement: attribution.placement,
+          })
+          .catch(() => {});
+      }
       if (typeof window.showToast === 'function') {
         window.showToast('Ghi danh thành công!', 'Bạn đã ghi danh thành công khóa học. Hãy bắt đầu học ngay!', 'success');
       }
     } catch (err) {
       console.warn('[handleConfirmEnrollment] enroll error:', err?.response?.data || err.message);
-      const errMsg =
-        err?.response?.data?.detail ||
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể ghi danh khóa học lúc này. Vui lòng thử lại.';
+      const errMsg = getFriendlyErrorMessage(
+        err,
+        'Không thể ghi danh khóa học lúc này. Vui lòng thử lại.'
+      );
       if (typeof window.showToast === 'function') {
         window.showToast('Ghi danh thất bại', errMsg, 'error');
       }
@@ -678,7 +700,7 @@ export default function CourseDetailPage() {
                   <span className="material-symbols-outlined text-xl">
                     {isEnrolled ? 'play_arrow' : 'shopping_cart_checkout'}
                   </span>
-                  <span>{isEnrolled ? 'Vào Học Ngay' : 'Ghi Danh Khóa Học'}</span>
+                  <span>{isEnrolled ? 'Vào Học Ngay' : Number(course.price || 0) > 0 ? 'Thanh Toán & Ghi Danh' : 'Ghi Danh Miễn Phí'}</span>
                 </button>
 
                 <Link
@@ -741,7 +763,7 @@ export default function CourseDetailPage() {
               </p>
             </div>
             <span className="badge badge-green text-xs font-mono font-bold px-3.5 py-1.5 whitespace-nowrap self-start sm:self-auto">
-              BÀI HỌC CÓ NHÃN ĐƯỢC HỌC THỬ MIỄN PHÍ
+              {isEnrolled ? 'ĐÃ MỞ KHÓA TOÀN BỘ BÀI HỌC' : 'BÀI HỌC CÓ NHÃN ĐƯỢC HỌC THỬ MIỄN PHÍ'}
             </span>
           </div>
 
@@ -761,33 +783,38 @@ export default function CourseDetailPage() {
                   <div className="divide-y divide-[#ECECF1] bg-white text-sm sm:text-base">
                     {(chap.lessons || []).map((les, lIdx) => {
                       const isFree = Boolean(les.isFreePreview || les.freePreview || les.isPreview);
+                      const canAccess = isEnrolled || isFree;
                       const isReading = String(les.lessonType || les.type || '').toLowerCase() === 'reading';
+                      const lessonUrl = `/learn-player?courseId=${courseId}&lessonId=${les.id}${isEnrolled ? '' : '&preview=1'}`;
                       return (
                       <div
                         key={les.id || lIdx}
                         onClick={() => {
-                          if (!isFree) {
+                          if (canAccess) {
+                            navigate(lessonUrl);
+                          } else {
                             handleOpenLockedLesson(les.title || `Bài ${idx + 1}.${lIdx + 1}`, isReading ? 'reading' : 'video');
                           }
                         }}
-                        className={`p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors ${!isFree ? 'cursor-pointer text-[#6E6E7A]' : ''}`}
+                        className={`p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors cursor-pointer ${!canAccess ? 'text-[#6E6E7A]' : ''}`}
                       >
                         <div className="flex items-center gap-3">
-                          <span className={`material-symbols-outlined text-xl ${isFree ? 'text-emerald-600' : 'text-slate-400'}`}>
-                            {isFree ? (isReading ? 'article' : 'play_circle') : 'lock'}
+                          <span className={`material-symbols-outlined text-xl ${canAccess ? 'text-emerald-600' : 'text-slate-400'}`}>
+                            {canAccess ? (isReading ? 'article' : 'play_circle') : 'lock'}
                           </span>
-                          <span className={`font-medium ${isFree ? 'text-[#17171C]' : ''}`}>
+                          <span className={`font-medium ${canAccess ? 'text-[#17171C]' : ''}`}>
                             {formatLessonTitle(les.title, idx, lIdx)}
                           </span>
-                          {isFree && (
+                          {!isEnrolled && isFree && (
                             <span className="badge badge-green text-xs font-mono font-bold px-2 py-0.5">HỌC THỬ</span>
                           )}
                         </div>
                         <div className="flex items-center gap-4 font-mono text-xs sm:text-sm shrink-0">
                           <span className="text-[#6E6E7A]">{les.durationSeconds ? `${Math.floor(les.durationSeconds / 60)}:${String(les.durationSeconds % 60).padStart(2, '0')}` : (les.duration || '15:00')}</span>
-                          {isFree && (
+                          {canAccess && (
                             <Link
-                              to={`/learn-player?courseId=${courseId}&lessonId=${les.id}${isEnrolled ? '' : '&preview=1'}`}
+                              to={lessonUrl}
+                              onClick={(e) => e.stopPropagation()}
                               className="text-[#E5382E] font-bold hover:underline"
                             >
                               {isEnrolled ? 'Học ngay' : 'Học thử'}
@@ -976,6 +1003,15 @@ export default function CourseDetailPage() {
             ))}
           </div>
         </section>
+        {/* Khối Khóa học liên quan và lộ trình tiếp theo (UC-REC-02) */}
+        {courseId && (
+          <RecommendedCoursesSection
+            mode="related"
+            placement="COURSE_DETAIL"
+            sourceCourseId={courseId}
+            maxItems={4}
+          />
+        )}
         </>
         )}
       </main>
