@@ -11,6 +11,7 @@ const TECHNICAL_ERROR_PATTERNS = [
   /^not found$/i,
   /^internal server error$/i,
   /^an unexpected internal error occurred/i,
+  /^[A-Z][A-Z0-9_]{2,}$/,
 ];
 
 function isTechnicalMessage(msg) {
@@ -18,6 +19,17 @@ function isTechnicalMessage(msg) {
   const trimmed = msg.trim();
   if (!trimmed) return true;
   return TECHNICAL_ERROR_PATTERNS.some((re) => re.test(trimmed));
+}
+
+/**
+ * Chuẩn hóa thông báo từ Backend trước khi hiển thị lên UI,
+ * chặn các mã trạng thái kỹ thuật dạng UPPER_SNAKE_CASE (VD: REGISTRATION_ACCEPTED, OTP_RESENT).
+ */
+export function getFriendlyMessage(rawMessage, fallbackMessage) {
+  if (typeof rawMessage === 'string' && !isTechnicalMessage(rawMessage)) {
+    return rawMessage.trim();
+  }
+  return fallbackMessage;
 }
 
 function extractValidationError(data) {

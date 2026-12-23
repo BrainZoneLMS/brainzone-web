@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/register.css';
 import { useAuth } from '../../hooks';
 import { authController } from '../../api/auth-service';
-import { getFriendlyErrorMessage } from '../../utils/errorMessages';
+import { getFriendlyErrorMessage, getFriendlyMessage } from '../../utils/errorMessages';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -101,7 +101,7 @@ export default function RegisterPage() {
       return;
     }
     if (!password || password.length < 8) {
-      setErrorMessage('Mật khẩu phải có độ dài tối thiểu từ 8 đến 100 ký tự.');
+      setErrorMessage('Mật khẩu phải có từ 8 đến 100 ký tự.');
       return;
     }
     if (password !== confirmPassword) {
@@ -128,9 +128,10 @@ export default function RegisterPage() {
         captchaAnswer: captchaAnswer.trim().toUpperCase()
       });
 
-      const successMsg =
-        res?.message ||
-        'Đăng ký tài khoản học viên thành công! Mã OTP kích hoạt đã được gửi đến email của bạn.';
+      const successMsg = getFriendlyMessage(
+        res?.message,
+        'Đăng ký thành công! Vui lòng kiểm tra hộp thư (hoặc thư mục Spam) để lấy mã OTP.'
+      );
 
       setRegisteredEmail(cleanEmail);
       setStep('otp');
@@ -177,10 +178,10 @@ export default function RegisterPage() {
         otp: cleanOtp
       });
 
-      const successMsg =
-        res?.message ||
-        res?.data?.message ||
-        'Kích hoạt tài khoản thành công! Đang chuyển hướng về trang Đăng nhập...';
+      const successMsg = getFriendlyMessage(
+        res?.message || res?.data?.message,
+        'Kích hoạt tài khoản thành công! Đang chuyển hướng về trang Đăng nhập...'
+      );
       setSuccessMessage(successMsg);
 
       if (window.showToast) {
