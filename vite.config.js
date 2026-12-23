@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         // Chuyển trực tiếp API gợi ý khóa học sang Recommendation Service (Port 8087) khi chạy dev
         '/api/v1/recommendations': {
-          target: env.VITE_RECOMMENDATION_SERVICE_URL || 'http://localhost:8087',
+          target: env.VITE_RECOMMENDATION_SERVICE_URL || 'http://127.0.0.1:8087',
           changeOrigin: true,
           secure: false
         },

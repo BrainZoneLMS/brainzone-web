@@ -23,6 +23,7 @@ const ForgotPasswordPage = lazy(routeLoaders.forgotPassword);
 
 // 2. User Pages (Student)
 const StudentDashboardPage = lazy(routeLoaders.studentDashboard);
+const CheckoutPage = lazy(routeLoaders.checkout);
 const LearnPlayerPage = lazy(routeLoaders.learnPlayer);
 const QuizRoomPage = lazy(routeLoaders.quizRoom);
 
@@ -56,7 +57,7 @@ function ScrollToTop() {
   return null;
 }
 
-const FADE_RISE_PATHS = new Set(['/', '/courses', '/course-detail', '/certificate-verify', '/student-dashboard']);
+const FADE_RISE_PATHS = new Set(['/', '/courses', '/course-detail', '/certificate-verify', '/student-dashboard', '/checkout']);
 const QUICK_FADE_PATHS = new Set(['/login', '/register', '/forgot-password']);
 
 // Hiệu ứng chuyển trang có chọn lọc theo nhóm route (PA1)
@@ -109,6 +110,14 @@ export default function App() {
             element={
               <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
                 <StudentDashboardPage />
+              </RequireRoleRoute>
+            }
+          />
+          <Route
+            path="/checkout"
+            element={
+              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN]}>
+                <CheckoutPage />
               </RequireRoleRoute>
             }
           />

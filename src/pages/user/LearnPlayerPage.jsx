@@ -1736,9 +1736,12 @@ export default function LearnPlayerPage() {
                 }}
               >
                 {videoLoading && (
-                  <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center gap-3 p-4 select-none">
-                    <div className="w-9 h-9 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
-                    <div className="text-xs sm:text-sm font-medium text-slate-200">Đang đồng bộ luồng video từ CSDL...</div>
+                  <div
+                    role="status"
+                    aria-label="Đang tải video bài giảng"
+                    className="absolute inset-0 z-20 bg-[#0A0E17]/75 flex items-center justify-center select-none"
+                  >
+                    <div className="w-9 h-9 border-2 border-white/25 border-t-white rounded-full animate-spin" />
                   </div>
                 )}
 
