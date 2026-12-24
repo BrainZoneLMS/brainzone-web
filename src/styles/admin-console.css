@@ -33,6 +33,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.adminconsolepage-wrapper .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible focus rings (aligned with Instructor Studio) */
+.adminconsolepage-wrapper button:focus-visible,
+.adminconsolepage-wrapper a:focus-visible,
+.adminconsolepage-wrapper input:focus-visible,
+.adminconsolepage-wrapper select:focus-visible,
+.adminconsolepage-wrapper textarea:focus-visible {
+  outline: 2px solid rgba(168, 36, 29, 0.45);
+  outline-offset: 2px;
+}
+
 /* Typography & Intentional Reading Flow */
 .adminconsolepage-wrapper main {
   line-height: 1.5;
@@ -167,4 +181,14 @@
 
 .admin-table tbody tr:hover {
   background-color: #F8F9FC;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adminconsolepage-wrapper .animate-pop-in,
+  .adminconsolepage-wrapper .tactile-btn,
+  .adminconsolepage-wrapper aside {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
