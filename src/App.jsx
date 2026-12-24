@@ -1,6 +1,8 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import Header from './components/common/Header';
 import Toast from './components/common/Toast';
+import IntroCurtain from './components/common/IntroCurtain';
 import RequireRoleRoute from './components/common/RequireRoleRoute';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { SYSTEM_ROLES } from './utils/roleRouting';
@@ -71,14 +73,14 @@ function RouteTransitionWrapper({ children }) {
   }
   if (FADE_RISE_PATHS.has(pathname)) {
     return (
-      <div key={pathname} className="bz-page-enter min-w-0">
+      <div key={pathname} className="bz-page-enter flex-1 flex flex-col min-w-0">
         {children}
       </div>
     );
   }
   if (QUICK_FADE_PATHS.has(pathname)) {
     return (
-      <div key={pathname} className="bz-page-fade min-w-0">
+      <div key={pathname} className="bz-page-fade flex-1 flex flex-col min-w-0">
         {children}
       </div>
     );
@@ -86,25 +88,70 @@ function RouteTransitionWrapper({ children }) {
   return <>{children}</>;
 }
 
+// Layout dùng chung: giữ <Header /> cố định, không hủy/tạo lại khi đổi trang
+function MainLayout() {
+  return (
+    <div className="min-h-screen flex flex-col bg-white">
+      <Header />
+      <Suspense fallback={<TopRouteProgressBar />}>
+        <RouteTransitionWrapper>
+          <Outlet />
+        </RouteTransitionWrapper>
+      </Suspense>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
+      <IntroCurtain />
       <Toast />
       <ScrollToTop />
       <Suspense fallback={<TopRouteProgressBar />}>
-        <RouteTransitionWrapper>
-          <Routes>
-          {/* Common Routes (Canonical English URLs) */}
-          <Route path="/" element={<HomePage />} />
-          <Route path="/courses" element={<CoursesPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/course-detail" element={<CourseDetailPage />} />
-          <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
+        <Routes>
+          {/* Nhóm trang dùng chung Header cố định */}
+          <Route element={<MainLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/course-detail" element={<CourseDetailPage />} />
+            <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
+            <Route
+              path="/checkout"
+              element={
+                <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN]}>
+                  <CheckoutPage />
+                </RequireRoleRoute>
+              }
+            />
+          </Route>
 
           {/* User Routes: Auth */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route
+            path="/login"
+            element={
+              <RouteTransitionWrapper>
+                <LoginPage />
+              </RouteTransitionWrapper>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <RouteTransitionWrapper>
+                <RegisterPage />
+              </RouteTransitionWrapper>
+            }
+          />
+          <Route
+            path="/forgot-password"
+            element={
+              <RouteTransitionWrapper>
+                <ForgotPasswordPage />
+              </RouteTransitionWrapper>
+            }
+          />
 
           {/* User Routes: Student Learning & Quiz */}
           <Route
@@ -112,14 +159,6 @@ export default function App() {
             element={
               <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT]}>
                 <StudentDashboardPage />
-              </RequireRoleRoute>
-            }
-          />
-          <Route
-            path="/checkout"
-            element={
-              <RequireRoleRoute allowedRoles={[SYSTEM_ROLES.STUDENT, SYSTEM_ROLES.INSTRUCTOR, SYSTEM_ROLES.ADMIN]}>
-                <CheckoutPage />
               </RequireRoleRoute>
             }
           />
@@ -181,8 +220,7 @@ export default function App() {
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </RouteTransitionWrapper>
+        </Routes>
       </Suspense>
     </ErrorBoundary>
   );

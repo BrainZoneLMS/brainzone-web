@@ -306,6 +306,17 @@
   animation: aboutImgSlideIn 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.about-instructor-corner {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: clamp(108px, 28%, 140px);
+  height: clamp(72px, 19%, 94px);
+  z-index: 2;
+  pointer-events: none;
+  user-select: none;
+}
+
 .about-instructor-copy {
   animation: aboutTextSlideIn 560ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
 }

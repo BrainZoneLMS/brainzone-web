@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Header from '../../components/common/Header';
 import Footer from '../../components/common/Footer';
 import AnimatedTitle from '../../components/common/AnimatedTitle';
 import courseService from '../../api/course-service';
@@ -417,8 +416,7 @@ export default function AboutPage() {
   const currentDeckItem = deckItems[activeProgramVideo];
 
   return (
-    <div className="about-page min-h-screen flex flex-col bg-white">
-      <Header activeNav="about" />
+    <div className="about-page flex-1 flex flex-col bg-white">
 
       <main className="flex-1">
         {/* =====================================================
@@ -542,6 +540,35 @@ export default function AboutPage() {
                     fallbackLabel={currentInstructor.initials}
                     className="about-instructor-photo w-full h-full object-cover object-top"
                   />
+                  {/* Họa tiết nét highlight chéo hơi cong che watermark chữ D ở góc dưới phải */}
+                  <div className="about-instructor-corner" aria-hidden="true">
+                    <svg viewBox="0 0 180 120" fill="none" className="w-full h-full block">
+                      <g transform="rotate(17 110 75)">
+                        {/* Nét trên cùng — uốn cong nhẹ năng động */}
+                        <path
+                          d="M 6 38 Q 108 18 210 38 L 210 62 Q 108 42 6 62 Z"
+                          fill="#E5382E"
+                        />
+                        {/* Nét giữa — dày hơn, lệch nhẹ để phủ kín vùng chữ D */}
+                        <path
+                          d="M 26 59 Q 118 42 210 60 L 210 92 Q 118 74 26 91 Z"
+                          fill="#CC2E25"
+                        />
+                        {/* Nét dưới — khóa kín hoàn toàn góc dưới phải */}
+                        <path
+                          d="M 50 85 Q 130 68 214 84 L 214 142 L 50 142 Z"
+                          fill="#B42318"
+                        />
+                        {/* Khe cắt trắng cong nhẹ tạo độ tách khối hiện đại */}
+                        <path
+                          d="M 26 58.5 Q 68 50 104 49"
+                          stroke="#FFFFFF"
+                          strokeOpacity="0.85"
+                          strokeWidth="2"
+                        />
+                      </g>
+                    </svg>
+                  </div>
                 </div>
               </div>
 

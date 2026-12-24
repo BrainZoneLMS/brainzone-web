@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import Header from '../../components/common/Header';
 import RecommendedCoursesSection from '../../components/common/RecommendedCoursesSection';
 import { InstructorCard, CourseCard, ReviewCard } from '../../components/cards';
 import '../../styles/course-detail.css';
@@ -534,9 +533,7 @@ export default function CourseDetailPage() {
   };
 
   return (
-    <div className="coursedetailpage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
-      {/* Top Global Navigation Header */}
-      <Header activeNav="courses" />
+    <div className="coursedetailpage-wrapper flex-1 flex flex-col bg-[#F8FAFC]">
 
       {/* Breadcrumb Bar */}
       <div className="bg-white border-b border-[#ECECF1] py-4 text-sm sm:text-base">
