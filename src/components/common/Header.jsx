@@ -19,16 +19,17 @@ export default function Header({ activeNav }) {
 
   const getComputedActive = () => {
     if (activeNav) return activeNav;
+    const h = window.location.hash || location.hash;
     if (location.pathname.startsWith('/certificate-verify')) return 'certificate';
-    if (isAboutPage) return 'about';
-    if (location.pathname.startsWith('/course-detail') || isCoursesPage) return 'courses';
+    if (isAboutPage) return h === '#lien-he' ? 'contact' : 'about';
+    if (isCoursesPage) return h === '#lien-he' ? 'contact' : 'courses';
+    if (location.pathname.startsWith('/course-detail')) return 'courses';
     if (isHomePage) {
-      const h = window.location.hash || location.hash;
       if (h === '#khoa-hoc' || h === '#danh-sach') return 'courses';
       if (h === '#lien-he') return 'contact';
       return 'home';
     }
-    return 'home';
+    return '';
   };
 
   const [currentActive, setCurrentActive] = useState(getComputedActive);
@@ -53,16 +54,20 @@ export default function Header({ activeNav }) {
   }, [isHomePage]);
 
   const handleNavClick = (target, e) => {
-    e?.preventDefault();
     if (target === 'home') {
       setCurrentActive('home');
-      navigate('/');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (isHomePage) {
+        e?.preventDefault();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } else if (target === 'courses') {
       setCurrentActive('courses');
-      navigate('/courses');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (isCoursesPage) {
+        e?.preventDefault();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } else if (target === 'contact') {
+      e?.preventDefault();
       setCurrentActive('contact');
       const footerEl = document.getElementById('lien-he');
       if (footerEl && (isHomePage || isCoursesPage || isAboutPage)) {
@@ -73,23 +78,14 @@ export default function Header({ activeNav }) {
     }
   };
 
-  const displayName = user?.fullName || 'Tài khoản';
-  const initials = displayName
-    .split(' ')
-    .filter(Boolean)
-    .map((w) => w[0])
-    .slice(-2)
-    .join('')
-    .toUpperCase() || 'BZ';
-
   const dashboardPath = getRoleRedirectPath(user?.roles);
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#ECECF1]">
       <div className="wrap h-20 flex items-center justify-between gap-6">
         {/* Brand Logo */}
-        <a
-          href="/"
+        <Link
+          to="/"
           onClick={(e) => handleNavClick('home', e)}
           className="flex items-center shrink-0 cursor-pointer"
           title="BrainZone"
@@ -108,28 +104,28 @@ export default function Header({ activeNav }) {
           <span style={{ display: 'none' }} className="font-mono font-bold text-2xl text-navy-900">
             BRAIN<span className="text-brand-500">ZONE</span>
           </span>
-        </a>
+        </Link>
 
         {/* Desktop Navigation Links */}
         <nav className="hidden md:flex items-center gap-8" id="mainNav">
-          <a
-            href="/"
+          <Link
+            to="/"
             data-nav="home"
             onMouseEnter={() => prefetchRoute('/')}
             onClick={(e) => handleNavClick('home', e)}
             className={`navlink cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
           >
             Trang chủ
-          </a>
-          <a
-            href="/courses"
+          </Link>
+          <Link
+            to="/courses"
             data-nav="courses"
             onMouseEnter={() => prefetchRoute('/courses')}
             onClick={(e) => handleNavClick('courses', e)}
             className={`navlink cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
           >
             Khóa học
-          </a>
+          </Link>
           <Link
             to="/about"
             data-nav="about"
@@ -162,20 +158,18 @@ export default function Header({ activeNav }) {
             <>
               <Link
                 to={dashboardPath}
-                className="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-2 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] text-sm font-bold shadow-2xs"
-                title="Truy cập Bảng điều khiển"
+                className="tactile-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-2xs transition-colors whitespace-nowrap"
+                title="Về trang làm việc"
               >
-                <div className="w-7 h-7 rounded-full bg-brand-500 text-white flex items-center justify-center font-bold text-xs shadow-xs">
-                  {initials}
-                </div>
-                <span className="hidden sm:inline">{displayName}</span>
+                <span className="material-symbols-outlined text-[18px]">space_dashboard</span>
+                <span className="hidden sm:inline">Về trang làm việc</span>
               </Link>
               <button
                 onClick={() => {
                   logout();
                   navigate('/login');
                 }}
-                className="tactile-btn p-1.5 sm:px-3 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 text-[#CC2E25] hover:bg-rose-100 flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-2xs"
+                className="tactile-btn p-1.5 sm:px-3 sm:py-2 rounded-xl border border-rose-200 bg-white text-[#CC2E25] hover:bg-rose-50 flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-2xs transition-colors"
                 title="Đăng xuất"
               >
                 <span className="material-symbols-outlined text-sm">logout</span>
@@ -216,22 +210,22 @@ export default function Header({ activeNav }) {
         className="hidden md:hidden border-t border-[#ECECF1] bg-white px-6 py-4 flex flex-col gap-3 text-base shadow-lg"
         onClick={(e) => e.currentTarget.classList.add('hidden')}
       >
-        <a
-          href="/"
+        <Link
+          to="/"
           data-nav="home"
           onClick={(e) => handleNavClick('home', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'home' ? 'active' : ''}`}
         >
           Trang chủ
-        </a>
-        <a
-          href="/courses"
+        </Link>
+        <Link
+          to="/courses"
           data-nav="courses"
           onClick={(e) => handleNavClick('courses', e)}
           className={`navlink text-base cursor-pointer ${currentActive === 'courses' ? 'active' : ''}`}
         >
           Khóa học
-        </a>
+        </Link>
         <Link
           to="/about"
           data-nav="about"
@@ -257,7 +251,13 @@ export default function Header({ activeNav }) {
 
         {isAuthenticated && (
           <div className="pt-2 border-t border-[#ECECF1] flex items-center justify-between">
-            <span className="font-bold text-xs text-[#6E6E7A]">{displayName}</span>
+            <Link
+              to={dashboardPath}
+              className="font-bold text-xs text-[#17171C] hover:text-brand-500 inline-flex items-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-base text-brand-500">space_dashboard</span>
+              Về trang làm việc
+            </Link>
             <button
               onClick={() => {
                 logout();

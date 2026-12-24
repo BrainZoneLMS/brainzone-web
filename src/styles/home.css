@@ -191,3 +191,69 @@ img.is-broken{opacity:0}
 .pg.on{background:#E5382E;color:#fff;border-color:#E5382E}
 .view{display:none}.view.on{display:block}
 .slide{display:none}.slide.on{display:grid}
+
+/* =========================================================
+   Courses Catalog Redesign (Editorial Filter Sidebar + Grid)
+   ========================================================= */
+.catalog-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 1px solid #E4E7EC;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #344054;
+  background-color: #ffffff;
+  background-image: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.catalog-select:hover {
+  border-color: #D0D5DD;
+}
+.catalog-select:focus {
+  outline: none;
+  border-color: #A8241D;
+  box-shadow: 0 0 0 3px #FEF3F2;
+}
+.catalog-card {
+  background: #ffffff;
+  border: 1px solid #EAECF0;
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.catalog-card:hover {
+  border-color: #D0D5DD;
+  transform: translateY(-2px);
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04), 0 14px 28px -10px rgba(16, 24, 40, 0.09);
+}
+#courseGrid.list .catalog-card {
+  flex-direction: row;
+}
+#courseGrid.list .catalog-card > .ph {
+  width: 300px;
+  flex: none;
+  aspect-ratio: auto;
+  min-height: 188px;
+}
+@media (max-width: 640px) {
+  #courseGrid.list .catalog-card {
+    flex-direction: column;
+  }
+  #courseGrid.list .catalog-card > .ph {
+    width: 100%;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+  }
+}
