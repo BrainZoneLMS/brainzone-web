@@ -158,7 +158,7 @@ export default function Header({ activeNav }) {
             <>
               <Link
                 to={dashboardPath}
-                className="tactile-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-2xs transition-colors whitespace-nowrap"
+                className="tactile-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#881B15] to-[#C82E25] hover:from-[#6B140F] hover:to-[#A8241D] text-white text-xs font-bold shadow-2xs transition-colors whitespace-nowrap"
                 title="Về trang làm việc"
               >
                 <span className="material-symbols-outlined text-[18px]">space_dashboard</span>
@@ -169,7 +169,7 @@ export default function Header({ activeNav }) {
                   logout();
                   navigate('/login');
                 }}
-                className="tactile-btn p-1.5 sm:px-3 sm:py-2 rounded-xl border border-rose-200 bg-white text-[#CC2E25] hover:bg-rose-50 flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-2xs transition-colors"
+                className="tactile-btn p-1.5 sm:px-3 sm:py-2 rounded-xl bg-white text-[#CC2E25] hover:text-[#881B15] flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors"
                 title="Đăng xuất"
               >
                 <span className="material-symbols-outlined text-sm">logout</span>
