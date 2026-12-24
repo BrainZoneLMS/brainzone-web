@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import Header from '../../components/common/Header';
 import Footer from '../../components/common/Footer';
 import { useAuth } from '../../hooks';
 import courseService from '../../api/course-service';
@@ -254,8 +253,7 @@ export default function CheckoutPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F8FB]">
-      <Header />
+    <div className="flex-1 flex flex-col bg-[#F6F8FB]">
 
       <main className="flex-1 py-8 sm:py-10">
         <div className="wrap max-w-5xl mx-auto space-y-6">

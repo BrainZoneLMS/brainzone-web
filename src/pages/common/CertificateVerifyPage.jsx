@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import Header from '../../components/common/Header';
 import CertificateTemplate from '../../components/common/CertificateTemplate';
 import '../../styles/certificate-verify.css';
 import { useAssessment } from '../../hooks';
@@ -121,9 +120,7 @@ export default function CertificateVerifyPage() {
   }, [certParamFromUrl]);
 
   return (
-    <div className="certificateverifypage-wrapper min-h-screen flex flex-col bg-[#F8FAFC]">
-      {/* Top Global Navigation Header */}
-      <Header activeNav="certificate" />
+    <div className="certificateverifypage-wrapper flex-1 flex flex-col bg-[#F8FAFC]">
 
       {/* Breadcrumb & Simulator Toolbar */}
       <div className="bg-white border-b border-[#ECECF1] py-3.5 sm:py-4 text-sm sm:text-base">

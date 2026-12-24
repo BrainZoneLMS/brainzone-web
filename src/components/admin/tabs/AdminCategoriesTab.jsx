@@ -28,10 +28,13 @@ export const getCategoryFallbackImage = (cat) => {
   if (text.includes('data') || text.includes('dữ liệu') || text.includes('bigdata') || text.includes('analytics')) {
     return 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1000&auto=format&fit=crop&q=80';
   }
+  if (text.includes('node') || text.includes('microservice') || text.includes('backend')) {
+    return 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Microservice.png';
+  }
   if (text.includes('thông tin') || text.includes('phần mềm') || text.includes('lập trình') || text.includes('kiến trúc') || text.includes('it')) {
     return 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1000&auto=format&fit=crop&q=80';
   }
-  return 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=1000&auto=format&fit=crop&q=80';
+  return 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1000&auto=format&fit=crop&q=80';
 };
 
 /**

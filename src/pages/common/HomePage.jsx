@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import Header from '../../components/common/Header';
 import Footer from '../../components/common/Footer';
 import AnimatedTitle from '../../components/common/AnimatedTitle';
 import '../../styles/home.css';
@@ -235,8 +234,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="homepage-wrapper min-h-screen flex flex-col bg-white">
-      <Header activeNav={location.hash === '#lien-he' ? 'contact' : 'home'} />
+    <div className="homepage-wrapper flex-1 flex flex-col bg-white">
 
       <main className="flex-1">
         <div id="view-home" className="view on">

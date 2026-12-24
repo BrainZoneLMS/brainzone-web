@@ -46,7 +46,7 @@ import ConfirmModal from '../../components/instructor/modals/ConfirmModal';
 
 // Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories (V2__seed_categories.sql)
 export const DEFAULT_BACKEND_CATEGORIES = [
-  { id: 'b0000000-0000-0000-0000-000000000001', name: 'Backend Engineering', slug: 'backend-engineering' },
+  { id: 'b0000000-0000-0000-0000-000000000001', name: 'Kiến trúc Microservices', slug: 'backend-engineering' },
   { id: 'b0000000-0000-0000-0000-000000000002', name: 'Frontend Development', slug: 'frontend-development' },
   { id: 'b0000000-0000-0000-0000-000000000003', name: 'Cơ sở dữ liệu', slug: 'co-so-du-lieu' },
   { id: 'b0000000-0000-0000-0000-000000000004', name: 'Trí tuệ nhân tạo', slug: 'tri-tue-nhan-tao' },
