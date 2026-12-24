@@ -561,25 +561,42 @@ export default function StudentDashboardPage() {
             isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
           } fixed lg:static inset-y-0 left-0 w-64 bg-white border-r border-[#F1DAD8] flex flex-col h-full overflow-y-auto custom-scrollbar select-none z-40 transition-transform duration-200 shrink-0`}
         >
-          {/* User Profile Summary */}
-          <div
-            onClick={() => {
-              setProfileModalTab('info');
-              setIsProfileModalOpen(true);
-            }}
-            className="p-3.5 flex items-center gap-3 border-b border-[#F1DAD8] cursor-pointer hover:bg-slate-50 transition-colors shrink-0"
-            title="Mở hồ sơ cá nhân & cài đặt bảo mật"
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#E5382E] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden shrink-0">
-              {user?.avatarUrl ? (
-                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                initials
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-bold text-[#0E1424] truncate leading-tight">{displayName}</div>
-              <div className="text-xs text-[#6E6E7A] truncate mt-0.5">{userBio}</div>
+          {/* User Profile Summary (static display only) */}
+          <div className="px-3 pt-3.5 pb-1 shrink-0">
+            <div className="relative overflow-hidden flex items-center gap-3 px-3 py-3 rounded-xl border border-[#ECECF1] bg-[#F7F7F9]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 120 80"
+                fill="none"
+                className="pointer-events-none select-none absolute -right-4 -top-4 h-24 w-24"
+              >
+                <circle cx="80" cy="24" r="28" stroke="rgba(23,23,28,0.055)" strokeWidth="1" />
+                <circle cx="80" cy="24" r="46" stroke="rgba(23,23,28,0.038)" strokeWidth="1" />
+                <circle cx="80" cy="24" r="64" stroke="rgba(23,23,28,0.025)" strokeWidth="1" />
+              </svg>
+              <div
+                className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 ${
+                  user?.avatarUrl ? 'bg-white' : 'bg-[#E5382E] text-white'
+                }`}
+              >
+                {user?.avatarUrl ? (
+                  <img
+                    src={resolveAvatarUrl(user.avatarUrl)}
+                    alt={displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
+              </div>
+              <div className="relative z-10 flex flex-col text-left min-w-0 flex-1">
+                <span className="text-sm font-bold text-[#17171C] truncate leading-tight">
+                  {displayName}
+                </span>
+                <span className="text-[11px] text-[#6E6E7A] font-medium truncate leading-tight mt-0.5">
+                  Học viên
+                </span>
+              </div>
             </div>
           </div>
 
