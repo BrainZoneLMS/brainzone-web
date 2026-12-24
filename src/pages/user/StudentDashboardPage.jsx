@@ -512,7 +512,7 @@ export default function StudentDashboardPage() {
           <nav className="hidden md:flex items-center gap-8" id="mainNav">
             <Link to="/" className="navlink text-base">Trang chủ</Link>
             <Link to="/courses" className="navlink text-base">Khóa học</Link>
-            <Link to="/student-dashboard" className="navlink text-base active text-[#E5382E] font-bold">Góc học tập</Link>
+            <Link to="/about" className="navlink text-base">Về chúng tôi</Link>
             <Link to="/certificate-verify" className="navlink text-base">Thẩm định chứng chỉ</Link>
             <Link to="/#lien-he" className="navlink text-base">Liên hệ</Link>
           </nav>

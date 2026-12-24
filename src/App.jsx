@@ -15,6 +15,7 @@ const RedirectPreserve = ({ to }) => {
 // 1. Common Pages
 const HomePage = lazy(routeLoaders.home);
 const CoursesPage = lazy(routeLoaders.courses);
+const AboutPage = lazy(routeLoaders.about);
 const CertificateVerifyPage = lazy(routeLoaders.certificateVerify);
 const CourseDetailPage = lazy(routeLoaders.courseDetail);
 const LoginPage = lazy(routeLoaders.login);
@@ -57,7 +58,7 @@ function ScrollToTop() {
   return null;
 }
 
-const FADE_RISE_PATHS = new Set(['/', '/courses', '/course-detail', '/certificate-verify', '/student-dashboard', '/checkout']);
+const FADE_RISE_PATHS = new Set(['/', '/courses', '/about', '/course-detail', '/certificate-verify', '/student-dashboard', '/checkout']);
 const QUICK_FADE_PATHS = new Set(['/login', '/register', '/forgot-password']);
 
 // Hiệu ứng chuyển trang có chọn lọc theo nhóm route (PA1)
@@ -96,6 +97,7 @@ export default function App() {
           {/* Common Routes (Canonical English URLs) */}
           <Route path="/" element={<HomePage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/about" element={<AboutPage />} />
           <Route path="/course-detail" element={<CourseDetailPage />} />
           <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
 
@@ -162,6 +164,7 @@ export default function App() {
           <Route path="/index.html" element={<RedirectPreserve to="/" />} />
           <Route path="/khoa-hoc" element={<RedirectPreserve to="/courses" />} />
           <Route path="/khoa-hoc.html" element={<RedirectPreserve to="/courses" />} />
+          <Route path="/ve-chung-toi" element={<RedirectPreserve to="/about" />} />
           <Route path="/courses.html" element={<RedirectPreserve to="/courses" />} />
           <Route path="/course-detail.html" element={<RedirectPreserve to="/course-detail" />} />
           <Route path="/certificate-verify.html" element={<RedirectPreserve to="/certificate-verify" />} />

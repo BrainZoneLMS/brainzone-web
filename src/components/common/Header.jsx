@@ -15,11 +15,12 @@ export default function Header({ activeNav }) {
 
   const isHomePage = location.pathname === '/';
   const isCoursesPage = location.pathname === '/courses';
+  const isAboutPage = location.pathname.startsWith('/about');
 
   const getComputedActive = () => {
     if (activeNav) return activeNav;
     if (location.pathname.startsWith('/certificate-verify')) return 'certificate';
-    if (location.pathname.startsWith('/student-dashboard')) return 'student';
+    if (isAboutPage) return 'about';
     if (location.pathname.startsWith('/course-detail') || isCoursesPage) return 'courses';
     if (isHomePage) {
       const h = window.location.hash || location.hash;
@@ -64,7 +65,7 @@ export default function Header({ activeNav }) {
     } else if (target === 'contact') {
       setCurrentActive('contact');
       const footerEl = document.getElementById('lien-he');
-      if (footerEl && (isHomePage || isCoursesPage)) {
+      if (footerEl && (isHomePage || isCoursesPage || isAboutPage)) {
         footerEl.scrollIntoView({ behavior: 'smooth' });
       } else {
         navigate('/#lien-he');
@@ -130,12 +131,12 @@ export default function Header({ activeNav }) {
             Khóa học
           </a>
           <Link
-            to={dashboardPath}
-            data-nav="student"
-            onMouseEnter={() => prefetchRoute(dashboardPath)}
-            className={`navlink ${currentActive === 'student' ? 'active' : ''}`}
+            to="/about"
+            data-nav="about"
+            onMouseEnter={() => prefetchRoute('/about')}
+            className={`navlink ${currentActive === 'about' ? 'active' : ''}`}
           >
-            Góc học tập
+            Về chúng tôi
           </Link>
           <Link
             to="/certificate-verify"
@@ -232,11 +233,11 @@ export default function Header({ activeNav }) {
           Khóa học
         </a>
         <Link
-          to={dashboardPath}
-          data-nav="student"
-          className={`navlink text-base ${currentActive === 'student' ? 'active' : ''}`}
+          to="/about"
+          data-nav="about"
+          className={`navlink text-base ${currentActive === 'about' ? 'active' : ''}`}
         >
-          Góc học tập
+          Về chúng tôi
         </Link>
         <Link
           to="/certificate-verify"

@@ -1,0 +1,560 @@
+/* =========================================================
+   BrainZone LMS — About Page Styles (Editorial & Motion)
+   No buttons/links inside main content.
+   Sections:
+   1. The BrainZone Center (Intro + Embedded Video)
+   2. Đội ngũ giảng viên (Split Auto-Transition 3s)
+   3. Các chương trình có thể phù hợp với bạn (Bento + Video Frames)
+   4. Hệ thống trung tâm (Asymmetric Photo Grid)
+   ========================================================= */
+
+.about-page {
+  background-color: #ffffff;
+  color: #17171c;
+}
+
+.about-page footer .wrap {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-left: clamp(16px, 2.5vw, 32px);
+  padding-right: clamp(16px, 2.5vw, 32px);
+  padding-inline: clamp(16px, 2.5vw, 32px);
+}
+
+.about-page .about-container {
+  width: 100%;
+  max-width: 1240px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: clamp(20px, 4vw, 48px);
+  padding-right: clamp(20px, 4vw, 48px);
+  box-sizing: border-box;
+}
+
+.about-eyebrow {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cc2e25;
+}
+
+.about-h1 {
+  font-size: clamp(2.1rem, 4.3vw, 3.35rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+  color: #0e1424;
+  text-wrap: balance;
+}
+
+.about-h2 {
+  font-size: clamp(1.7rem, 3.1vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.022em;
+  color: #0e1424;
+  text-wrap: balance;
+}
+
+.about-lead {
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
+  line-height: 1.65;
+  color: #3f3f49;
+  max-width: 65ch;
+  text-wrap: pretty;
+}
+
+/* =========================================================
+   Scroll Reveal Motion (GPU-only transform + opacity)
+   ========================================================= */
+.about-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 640ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 640ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.about-reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Initial Hero Entrance */
+@keyframes aboutEnterUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.about-hero-enter {
+  animation: aboutEnterUp 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.about-hero-enter-delay {
+  animation: aboutEnterUp 820ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+/* =========================================================
+   1. Embedded Video Frame (The BrainZone Center)
+   ========================================================= */
+.about-video-shell {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid #ececf1;
+  background-color: #0e1424;
+  box-shadow: 0 2px 6px rgba(14, 20, 36, 0.05), 0 18px 40px -12px rgba(14, 20, 36, 0.14);
+}
+
+.about-video-shell video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Video Controls (Play/Pause + Muted-by-default speaker button & slider) */
+.about-video-controls {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.about-audio-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.about-audio-panel {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background-color: rgba(14, 20, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 2px 6px rgba(14, 20, 36, 0.24), 0 10px 24px -6px rgba(14, 20, 36, 0.42);
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-audio-control.is-open .about-audio-panel,
+.about-audio-control:focus-within .about-audio-panel {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.about-audio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: clamp(88px, 16vw, 132px);
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    #ffffff 0%,
+    #ffffff var(--vol-pct, 0%),
+    rgba(255, 255, 255, 0.28) var(--vol-pct, 0%),
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.about-audio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 2px solid #0e1424;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-audio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.about-audio-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 2px solid #0e1424;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-audio-pct {
+  min-width: 34px;
+  text-align: right;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.about-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background-color: rgba(14, 20, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 2px 6px rgba(14, 20, 36, 0.24), 0 10px 24px -6px rgba(14, 20, 36, 0.42);
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-audio-btn:hover {
+  background-color: rgba(14, 20, 36, 0.92);
+  transform: scale(1.04);
+}
+
+.about-audio-btn:active {
+  transform: scale(0.98);
+}
+
+.about-audio-btn:focus-visible,
+.about-audio-slider:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .about-video-controls {
+    right: 10px;
+    bottom: 10px;
+    gap: 6px;
+  }
+
+  .about-audio-control {
+    gap: 6px;
+  }
+
+  .about-audio-panel {
+    padding: 0 12px;
+    gap: 8px;
+  }
+}
+
+/* =========================================================
+   2. Instructor Split Showcase (3s Auto-Transition)
+   ========================================================= */
+.about-slide-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+@keyframes aboutImgSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes aboutTextSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.about-instructor-photo {
+  animation: aboutImgSlideIn 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.about-instructor-copy {
+  animation: aboutTextSlideIn 560ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+}
+
+.about-progress-track {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background-color: #e2e4eb;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+@keyframes aboutProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.about-progress-bar {
+  position: absolute;
+  inset: 0;
+  background-color: #e5382e;
+  transform-origin: left center;
+  animation: aboutProgressFill 3000ms linear forwards;
+}
+
+.about-step-pip {
+  height: 3px;
+  border-radius: 9999px;
+  background-color: #d4d7e0;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0.65;
+}
+
+.about-step-pip.is-active {
+  background-color: #0e1424;
+  opacity: 1;
+  transform: scaleX(1.25);
+}
+
+/* =========================================================
+   3. Programs Bento Showcase (Reference-matched Layout)
+   Top full-width blush banner + 2 bottom tinted cards
+   ========================================================= */
+.about-bento-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(14, 20, 36, 0.06);
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-bento-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 2px 6px rgba(14, 20, 36, 0.04), 0 16px 34px -10px rgba(14, 20, 36, 0.12);
+}
+
+.about-bento-rose {
+  background-color: #fdefee;
+}
+
+.about-bento-teal {
+  background-color: #e7f1f2;
+}
+
+.about-bento-slate {
+  background-color: #f1f3f6;
+}
+
+/* Fanned Video Deck on Top Program Banner */
+.about-video-deck {
+  position: relative;
+  min-height: 250px;
+}
+
+@media (min-width: 1024px) {
+  .about-video-deck {
+    min-height: 290px;
+  }
+}
+
+.about-deck-card {
+  position: absolute;
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: #0e1424;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 12px rgba(14, 20, 36, 0.08), 0 18px 34px -10px rgba(14, 20, 36, 0.18);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-deck-card-left {
+  width: 58%;
+  aspect-ratio: 16 / 10;
+  left: 0;
+  bottom: 0;
+  transform: rotate(-7deg) translateY(8px);
+  opacity: 0.9;
+  z-index: 1;
+}
+
+.about-deck-card-center {
+  width: 60%;
+  aspect-ratio: 16 / 10;
+  left: 20%;
+  top: 4px;
+  transform: rotate(0deg);
+  opacity: 0.96;
+  z-index: 2;
+}
+
+.about-deck-card-right {
+  width: 62%;
+  aspect-ratio: 16 / 10;
+  right: 0;
+  bottom: -4px;
+  transform: rotate(5deg);
+  opacity: 1;
+  z-index: 3;
+}
+
+/* Active cycled highlight inside fanned deck */
+.about-deck-card.is-front {
+  opacity: 1;
+  z-index: 4;
+  transform: rotate(0deg) translateY(-10px) scale(1.04);
+}
+
+.about-bento-card:hover .about-deck-card-left:not(.is-front) {
+  transform: rotate(-9deg) translate(-6px, 4px);
+}
+
+.about-bento-card:hover .about-deck-card-right:not(.is-front) {
+  transform: rotate(7deg) translate(6px, -2px);
+}
+
+/* Bottom Video Peeking Frame in 2-Column Program Cards */
+.about-peek-video {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin-left: auto;
+  margin-right: auto;
+  margin-bottom: -14px;
+  aspect-ratio: 16 / 10;
+  border-radius: 14px 14px 0 0;
+  overflow: hidden;
+  background-color: #0e1424;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-bottom: none;
+  box-shadow: 0 -2px 10px rgba(14, 20, 36, 0.06), 0 12px 26px -8px rgba(14, 20, 36, 0.14);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-bento-card:hover .about-peek-video {
+  transform: translateY(-8px);
+}
+
+/* Crossfade inside video preview caption */
+@keyframes aboutCaptionFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.about-caption-anim {
+  animation: aboutCaptionFade 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* =========================================================
+   4. Center Photo Grid (Staggered 7/5 + 5/7)
+   ========================================================= */
+.about-center-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background-color: #0e1424;
+  border: 1px solid #ececf1;
+  min-height: 260px;
+}
+
+@media (min-width: 1024px) {
+  .about-center-tile {
+    min-height: 310px;
+  }
+}
+
+.about-center-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-center-tile:hover img {
+  transform: scale(1.045);
+}
+
+.about-center-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(14, 20, 36, 0.86) 0%,
+    rgba(14, 20, 36, 0.38) 48%,
+    rgba(14, 20, 36, 0.08) 100%
+  );
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-reveal,
+  .about-hero-enter,
+  .about-hero-enter-delay,
+  .about-instructor-photo,
+  .about-instructor-copy,
+  .about-progress-bar,
+  .about-caption-anim {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .about-bento-card,
+  .about-deck-card,
+  .about-peek-video,
+  .about-center-tile img,
+  .about-step-pip,
+  .about-audio-panel,
+  .about-audio-btn,
+  .about-audio-slider::-webkit-slider-thumb,
+  .about-audio-slider::-moz-range-thumb {
+    transition: none !important;
+    transform: none !important;
+  }
+}
