@@ -4,6 +4,7 @@ import '../../styles/login.css';
 import { useAuth } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
 import { extractRolesFromToken } from '../../utils/roleRouting';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -125,11 +126,14 @@ export default function LoginPage() {
       navigate(targetPath, { replace: true });
     } catch (err) {
       console.error('Lỗi đăng nhập:', err);
-      // Hiển thị thông báo lỗi từ backend
-      const backendMessage =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Email hoặc mật khẩu không chính xác. Vui lòng thử lại hoặc khôi phục mật khẩu.';
+      const backendMessage = getFriendlyErrorMessage(
+        err,
+        'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+        {
+          401: 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+          403: 'Tài khoản của bạn chưa được kích hoạt hoặc đang tạm khóa. Vui lòng kiểm tra email xác thực.',
+        }
+      );
       setErrorMessage(backendMessage);
 
       if (window.showToast) {
@@ -167,10 +171,14 @@ export default function LoginPage() {
       navigate(targetPath, { replace: true });
     } catch (err) {
       console.error('Lỗi xác thực mã OTP MFA:', err);
-      const backendMessage =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Mã OTP không chính xác hoặc đã hết thời hạn 15 phút. Vui lòng thử lại.';
+      const backendMessage = getFriendlyErrorMessage(
+        err,
+        'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.',
+        {
+          400: 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng kiểm tra lại.',
+          401: 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.',
+        }
+      );
       setErrorMessage(backendMessage);
 
       if (window.showToast) {
@@ -198,10 +206,10 @@ export default function LoginPage() {
       }
     } catch (err) {
       console.error('Lỗi gửi lại mã OTP MFA:', err);
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể gửi lại mã OTP. Vui lòng thử lại sau giây lát.';
+      const msg = getFriendlyErrorMessage(
+        err,
+        'Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau giây lát.'
+      );
       setErrorMessage(msg);
 
       if (window.showToast) {

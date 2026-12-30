@@ -37,6 +37,7 @@ export default function Footer() {
           <div className="font-bold text-white mb-3.5 text-base">Khám phá</div>
           <Link to="/" className="block hover:text-white">Trang chủ</Link>
           <Link to="/courses" className="block hover:text-white">Khóa học</Link>
+          <Link to="/about" className="block hover:text-white">Về chúng tôi</Link>
           <Link to={dashboardPath} className="block hover:text-white">Góc học tập</Link>
         </div>
 

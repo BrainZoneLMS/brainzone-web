@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks';
 import { userController, resolveAvatarUrl } from '../../api/auth-service';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { tokenStorage } from '../../api/axiosClientApi';
 
 /**
@@ -228,15 +229,12 @@ export default function ProfileModal({
       }
     } catch (err) {
       console.error('Lỗi upload avatar lên MinIO:', err);
-      const serverMessage =
-        err?.response?.data?.message ||
-        err?.response?.data?.error ||
-        err?.message ||
-        'Có lỗi xảy ra khi tải ảnh lên.';
-
-      setInfoError(
-        `Không thể tải ảnh đại diện lúc này (${serverMessage}). Vui lòng kiểm tra kết nối mạng và thử lại sau ít phút.`
+      const serverMessage = getFriendlyErrorMessage(
+        err,
+        'Không thể tải ảnh đại diện lúc này. Vui lòng kiểm tra kết nối mạng và thử lại sau ít phút.'
       );
+
+      setInfoError(serverMessage);
       // Khôi phục avatar cũ nếu upload thất bại
       setAvatarUrl(currentUser?.avatarUrl || '');
       setAvatarObjectKey(currentUser?.avatarObjectKey || '');
@@ -323,7 +321,7 @@ export default function ProfileModal({
       if (window.showToast) {
         window.showToast(
           'Cập nhật thành công',
-          'Hồ sơ cá nhân và ảnh đại diện đã được lưu vào hệ thống qua PATCH /user/me.',
+          'Hồ sơ cá nhân và ảnh đại diện của bạn đã được lưu.',
           'success'
         );
       }
@@ -332,7 +330,7 @@ export default function ProfileModal({
     } catch (err) {
       console.error('Lỗi cập nhật hồ sơ:', err);
       setInfoError(
-        err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi cập nhật hồ sơ cá nhân.'
+        getFriendlyErrorMessage(err, 'Có lỗi xảy ra khi cập nhật hồ sơ cá nhân. Vui lòng thử lại.')
       );
     } finally {
       setSaving(false);
@@ -375,16 +373,18 @@ export default function ProfileModal({
       if (window.showToast) {
         window.showToast(
           'Đổi mật khẩu thành công',
-          'Mật khẩu tài khoản đã được cập nhật an toàn qua POST /user/me/change-password.',
+          'Mật khẩu tài khoản của bạn đã được cập nhật an toàn.',
           'success'
         );
       }
     } catch (err) {
       console.error('Lỗi đổi mật khẩu:', err);
       setPwdError(
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+        getFriendlyErrorMessage(
+          err,
+          'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.',
+          { 400: 'Mật khẩu hiện tại không chính xác hoặc mật khẩu mới chưa hợp lệ.' }
+        )
       );
     } finally {
       setChangingPassword(false);

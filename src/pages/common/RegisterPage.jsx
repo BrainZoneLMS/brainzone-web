@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/register.css';
 import { useAuth } from '../../hooks';
 import { authController } from '../../api/auth-service';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -142,11 +143,13 @@ export default function RegisterPage() {
       }
     } catch (err) {
       console.error('Lỗi đăng ký tài khoản:', err);
-      const backendMessage =
-        err?.response?.data?.detail ||
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể hoàn tất đăng ký. Email có thể đã tồn tại trong hệ thống.';
+      const backendMessage = getFriendlyErrorMessage(
+        err,
+        'Không thể hoàn tất đăng ký lúc này. Vui lòng kiểm tra lại thông tin.',
+        {
+          409: 'Email này đã được đăng ký. Vui lòng dùng email khác hoặc đăng nhập.',
+        }
+      );
       setErrorMessage(backendMessage);
       loadCaptcha();
 
@@ -190,10 +193,10 @@ export default function RegisterPage() {
       }, 1800);
     } catch (err) {
       console.error('Lỗi xác thực kích hoạt tài khoản:', err);
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Mã OTP không hợp lệ hoặc đã hết thời hạn 15 phút. Vui lòng kiểm tra lại.';
+      const msg = getFriendlyErrorMessage(
+        err,
+        'Mã OTP không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại.'
+      );
       setErrorMessage(msg);
 
       if (window.showToast) {
@@ -220,10 +223,10 @@ export default function RegisterPage() {
       }
     } catch (err) {
       console.error('Lỗi gửi lại mã OTP đăng ký:', err);
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể gửi lại mã OTP. Vui lòng thử lại sau.';
+      const msg = getFriendlyErrorMessage(
+        err,
+        'Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau.'
+      );
       setErrorMessage(msg);
 
       if (window.showToast) {
