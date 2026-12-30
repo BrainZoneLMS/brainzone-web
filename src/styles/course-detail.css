@@ -24,8 +24,6 @@ header .wrap {
     .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
     .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
-    .navlink { font-size: 16px; font-weight: 600; color: #17171C; padding: 8px 6px; transition: color .15s; }
-    .navlink:hover, .navlink.active { color: #E5382E; }
 
 /* Đảm bảo html & body cho phép position: sticky hoạt động chuẩn xác */
 html, body {

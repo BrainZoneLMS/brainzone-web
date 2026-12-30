@@ -19,25 +19,27 @@ export default function CourseAnalyticsModal({ isOpen, course, onClose }) {
         <div className="p-6 overflow-y-auto space-y-4 text-xs">
           <div className="p-3.5 rounded-xl bg-slate-50 border border-[#EAECF0]">
             <div className="font-semibold text-sm text-[#101828]">{course.name || course.title}</div>
-            <div className="text-[11px] text-[#667085] mt-0.5">Giảng viên: {course.instructor} • Danh mục: {course.category || 'Công nghệ phần mềm'}</div>
+            <div className="text-[11px] text-[#667085] mt-0.5">
+              {course.instructor || 'Giảng viên'} • Danh mục: {course.category || 'Chưa phân loại'}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-xl border border-[#EAECF0] space-y-1">
               <span className="text-[#667085] text-[11px] block">Tổng lượt ghi danh</span>
-              <strong className="text-[#101828] font-semibold font-mono text-sm">{course.enrollments || '1,420'}</strong>
+              <strong className="text-[#101828] font-semibold font-mono text-sm">{course.enrollments ?? '0'}</strong>
             </div>
             <div className="p-3 rounded-xl border border-[#EAECF0] space-y-1">
               <span className="text-[#667085] text-[11px] block">Tỷ lệ hoàn thành khóa</span>
-              <strong className="text-emerald-700 font-semibold font-mono text-sm">{course.completion || '78.5%'}</strong>
+              <strong className="text-emerald-700 font-semibold font-mono text-sm">{course.completionRate || course.completion || '--'}</strong>
             </div>
             <div className="p-3 rounded-xl border border-[#EAECF0] space-y-1">
               <span className="text-[#667085] text-[11px] block">Đánh giá trung bình</span>
-              <strong className="text-amber-700 font-semibold font-mono text-sm">{course.rating || '4.9 ★ (320)'}</strong>
+              <strong className="text-amber-700 font-semibold font-mono text-sm">{course.ratingText || (course.rating ? `${course.rating} ★` : 'Chưa có')}</strong>
             </div>
             <div className="p-3 rounded-xl border border-[#EAECF0] space-y-1">
-              <span className="text-[#667085] text-[11px] block">Tỷ lệ đỗ bài kiểm tra</span>
-              <strong className="text-blue-700 font-semibold font-mono text-sm">{course.quizPass || '84.2%'}</strong>
+              <span className="text-[#667085] text-[11px] block">Doanh thu ước tính</span>
+              <strong className="text-blue-700 font-semibold font-mono text-sm">{course.estimatedRevenueFormatted || course.revenue || '0 đ'}</strong>
             </div>
           </div>
         </div>

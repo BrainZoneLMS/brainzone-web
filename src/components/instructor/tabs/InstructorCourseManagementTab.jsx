@@ -1,332 +1,632 @@
 import React, { useState, useMemo } from 'react';
 
+const LEVEL_LABELS = {
+  BEGINNER: 'Cơ bản',
+  INTERMEDIATE: 'Trung cấp',
+  ADVANCED: 'Chuyên sâu',
+  ALL_LEVELS: 'Mọi cấp độ'
+};
+
+const formatLevel = (level = '') => {
+  const upper = String(level).toUpperCase();
+  return LEVEL_LABELS[upper] || level || 'Cơ bản';
+};
+
+const formatCount = (value) => {
+  const num = Number(value) || 0;
+  return num >= 0 && num < 10 ? `0${num}` : num.toLocaleString('vi-VN');
+};
+
+const getStatusMeta = (status = '') => {
+  const st = String(status).toLowerCase();
+  if (st === 'live' || st === 'published') {
+    return {
+      key: 'live',
+      label: 'Đã xuất bản',
+      pillClass: 'bg-[#ECFDF3] text-[#067647]'
+    };
+  }
+  if (st === 'pending_review' || st === 'review') {
+    return {
+      key: 'pending_review',
+      label: 'Chờ duyệt',
+      pillClass: 'bg-[#EFF8FF] text-[#175CD3]'
+    };
+  }
+  if (st === 'rejected') {
+    return {
+      key: 'rejected',
+      label: 'Cần chỉnh sửa',
+      pillClass: 'bg-[#FEF3F2] text-[#B42318]'
+    };
+  }
+  return {
+    key: 'draft',
+    label: 'Bản nháp',
+    pillClass: 'bg-[#FEF8E7] text-[#B54708]'
+  };
+};
+
+function CourseThumbnail({ src, alt, className = '' }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`bg-[#1D2432] text-white/80 flex items-center justify-center shrink-0 ${className}`}
+      >
+        <span className="material-symbols-outlined text-[20px]">menu_book</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className={`object-cover bg-[#F2F4F7] shrink-0 ${className}`}
+    />
+  );
+}
+
 export default function InstructorCourseManagementTab({
-  instructorCourses,
+  instructorCourses = [],
   currentSelectedCourseId,
   handleSelectCourse,
   handleOpenCreateCourse,
   handleOpenEditCourse,
   handleDeleteDraftCourse,
   handleOpenSubmitReview,
-  setActiveTab,
-  addToast
+  setActiveTab
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'live' | 'draft' | 'pending_review' | 'review'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'live' | 'draft' | 'pending_review'
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'grid'
 
-  // Bộ lọc danh sách khóa học
+  const metrics = useMemo(() => {
+    let live = 0;
+    let draft = 0;
+    let review = 0;
+    instructorCourses.forEach((c) => {
+      const st = String(c.status || '').toLowerCase();
+      if (st === 'live' || st === 'published') live += 1;
+      else if (st === 'pending_review' || st === 'review') review += 1;
+      else draft += 1;
+    });
+    return {
+      total: instructorCourses.length,
+      live,
+      draft,
+      review
+    };
+  }, [instructorCourses]);
+
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return instructorCourses.filter((course) => {
-      const st = (course.status || '').toLowerCase();
+      const st = String(course.status || '').toLowerCase();
       const matchStatus =
         statusFilter === 'all' ||
         (statusFilter === 'live' && (st === 'live' || st === 'published')) ||
-        (statusFilter === 'draft' && st === 'draft') ||
+        (statusFilter === 'draft' && (st === 'draft' || st === 'rejected' || !st)) ||
         (statusFilter === 'pending_review' && (st === 'pending_review' || st === 'review'));
-      
+
       const matchQuery =
         !q ||
-        course.id?.toLowerCase().includes(q) ||
-        course.title?.toLowerCase().includes(q) ||
-        course.category?.toLowerCase().includes(q);
+        String(course.id || '').toLowerCase().includes(q) ||
+        String(course.title || '').toLowerCase().includes(q) ||
+        String(course.category || '').toLowerCase().includes(q);
 
       return matchStatus && matchQuery;
     });
   }, [instructorCourses, statusFilter, searchQuery]);
 
-  // Thống kê nhanh theo trạng thái
-  const metrics = useMemo(() => {
-    const total = instructorCourses.length;
-    const live = instructorCourses.filter((c) => c.status === 'live' || c.status === 'published').length;
-    const draft = instructorCourses.filter((c) => c.status === 'draft').length;
-    const review = instructorCourses.filter((c) => c.status === 'pending_review' || c.status === 'review').length;
-    return { total, live, draft, review };
-  }, [instructorCourses]);
+  const statCards = [
+    {
+      id: 'all',
+      icon: 'folder',
+      iconClass: 'bg-[#FEF3F2] text-[#A8241D]',
+      label: 'Tổng khóa học',
+      value: metrics.total
+    },
+    {
+      id: 'live',
+      icon: 'check_circle',
+      iconClass: 'bg-[#ECFDF3] text-[#067647]',
+      label: 'Đã xuất bản',
+      value: metrics.live
+    },
+    {
+      id: 'draft',
+      icon: 'edit_document',
+      iconClass: 'bg-[#FEF8E7] text-[#B54708]',
+      label: 'Bản nháp',
+      value: metrics.draft
+    },
+    {
+      id: 'pending_review',
+      icon: 'schedule',
+      iconClass: 'bg-[#EFF8FF] text-[#175CD3]',
+      label: 'Chờ duyệt',
+      value: metrics.review
+    }
+  ];
+
+  const filterTabs = [
+    { id: 'all', label: 'Tất cả', count: metrics.total },
+    { id: 'live', label: 'Đã xuất bản', count: metrics.live },
+    { id: 'draft', label: 'Bản nháp', count: metrics.draft },
+    { id: 'pending_review', label: 'Chờ duyệt', count: metrics.review }
+  ];
+
+  const hasActiveFilter = statusFilter !== 'all' || searchQuery.trim().length > 0;
 
   return (
-    <section className="space-y-6 animate-pop-in">
-      {/* 1. Header & Quick Action (Ghi trực tiếp xuống nền như Video & Tài Liệu) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <section className="space-y-5 sm:space-y-6 animate-pop-in">
+      {/* 1. Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap mb-1.5">
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-              Phân hệ Giảng viên
-            </span>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-50 text-[#D92D20]">
-              {metrics.total} khóa học
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#101828] tracking-tight">
-            Quản Lý Khóa Học
+          <h1 className="text-[24px] sm:text-[26px] font-bold text-[#101828] tracking-[-0.025em] leading-tight">
+            Quản lý khóa học
           </h1>
-          <p className="text-sm text-[#475467] mt-1">
-            Khởi tạo khóa học, tra cứu, hiệu đính metadata, xóa bản nháp và nộp duyệt xuất bản
+          <p className="text-[13.5px] text-[#667085] mt-1">
+            Khởi tạo, cập nhật thông tin và theo dõi trạng thái xuất bản của các khóa học.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenCreateCourse}
-            className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
-          >
-            <span className="material-symbols-outlined text-lg">add_circle</span>
-            <span>Tạo Khóa Học Mới</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleOpenCreateCourse}
+          className="h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-[0_1px_2px_rgba(16,24,40,0.08)] self-start sm:self-auto shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]">add</span>
+          <span>Tạo khóa học</span>
+        </button>
       </div>
 
-      {/* 2. Thống kê nhanh các nhóm trạng thái */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        {[
-          {
-            id: 'all',
-            label: 'Tổng Khóa Học',
-            value: metrics.total,
-            subtitle: 'Tất cả giáo trình'
-          },
-          {
-            id: 'live',
-            label: 'Đã Xuất Bản (Live)',
-            value: metrics.live,
-            subtitle: 'Đang phục vụ học viên'
-          },
-          {
-            id: 'draft',
-            label: 'Bản Nháp (Draft)',
-            value: metrics.draft,
-            subtitle: 'Đang soạn thảo đề cương'
-          },
-          {
-            id: 'pending_review',
-            label: 'Chờ Kiểm Duyệt',
-            value: metrics.review,
-            subtitle: 'Admin đang thẩm định'
-          }
-        ].map((card) => {
+      {/* 2. Summary Stat Strip (consistent with Studio Home KPI cards) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        {statCards.map((card) => {
           const isActive = statusFilter === card.id;
           return (
             <button
               key={card.id}
               type="button"
               onClick={() => setStatusFilter(card.id)}
-              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+              className={`bg-white rounded-2xl border p-4 sm:p-5 text-left cursor-pointer transition-all ${
                 isActive
-                  ? 'bg-[#101828] text-white border-[#101828] shadow-xs'
-                  : 'bg-white text-[#101828] border-[#EAECF0] hover:border-slate-300'
+                  ? 'border-[#A8241D]/45 shadow-[0_0_0_1px_rgba(168,36,29,0.14),0_4px_12px_-4px_rgba(16,24,40,0.06)]'
+                  : 'border-[#EAECF0] hover:border-[#D0D5DD] shadow-[0_1px_2px_rgba(16,24,40,0.03)]'
               }`}
             >
-              <div className={`text-[11px] font-bold uppercase tracking-wider ${isActive ? 'text-slate-300' : 'text-[#101828]'}`}>
+              <div className="flex items-center gap-3">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.iconClass}`}
+                >
+                  <span className="material-symbols-outlined text-[19px]">
+                    {card.icon}
+                  </span>
+                </span>
+                <span className="text-[24px] sm:text-[26px] font-bold text-[#101828] leading-none tabular-nums tracking-[-0.025em]">
+                  {formatCount(card.value)}
+                </span>
+              </div>
+              <div className="mt-3 text-[13px] font-semibold text-[#344054]">
                 {card.label}
-              </div>
-              <div className={`text-2xl font-bold font-mono mt-1 ${isActive ? 'text-white' : 'text-[#101828]'}`}>
-                {card.value}
-              </div>
-              <div className={`text-[11px] font-medium mt-0.5 ${isActive ? 'text-slate-300' : 'text-[#101828]'}`}>
-                {card.subtitle}
               </div>
             </button>
           );
         })}
       </div>
 
-      {/* 3. Thanh Tìm Kiếm & Lọc Khóa Học (UML: Tìm kiếm khóa học) */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#EAECF0] shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="relative flex-1">
-            <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[#98A2B3] text-base">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm khóa học theo tiêu đề, mã #CRS-..., hoặc danh mục..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#EAECF0] text-xs bg-white text-[#101828] focus:outline-none focus:border-[#D92D20] shadow-2xs font-medium"
-            />
+      {/* 3. Main Course Catalog Card (Unified Toolbar + List / Grid) */}
+      <div className="studio-card overflow-hidden">
+        {/* Toolbar */}
+        <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[#F2F4F7] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Segmented Status Tabs */}
+          <div
+            className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[#F2F4F7] overflow-x-auto max-w-full"
+            role="tablist"
+            aria-label="Lọc theo trạng thái"
+          >
+            {filterTabs.map((tab) => {
+              const isActive = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                    isActive
+                      ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                      : 'text-[#667085] font-medium hover:text-[#101828]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      isActive ? 'text-[#A8241D] font-semibold' : 'text-[#98A2B3]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[
-              { id: 'all', label: 'Tất cả' },
-              { id: 'live', label: 'Đã xuất bản' },
-              { id: 'draft', label: 'Bản nháp' },
-              { id: 'pending_review', label: 'Chờ duyệt' }
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setStatusFilter(f.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  statusFilter === f.id
-                    ? 'bg-[#101828] text-white shadow-2xs'
-                    : 'bg-white border border-[#EAECF0] text-[#475467] hover:bg-slate-50'
-                }`}
+          {/* Search & View Toggle */}
+          <div className="flex items-center gap-2.5 w-full lg:w-auto">
+            <div className="relative flex-1 lg:w-[272px]">
+              <span
+                className="material-symbols-outlined text-[18px] text-[#98A2B3] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
               >
-                {f.label}
+                search
+              </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm theo tên, danh mục..."
+                className="w-full h-9 pl-9 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] text-[#101828] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#98A2B3] hover:text-[#475467] cursor-pointer"
+                  aria-label="Xóa từ khóa"
+                >
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center p-0.5 rounded-xl border border-[#EAECF0] bg-[#FAFBFD] shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`w-8 h-8 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-white text-[#101828] shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                    : 'text-[#98A2B3] hover:text-[#475467]'
+                }`}
+                aria-label="Dạng bảng"
+                title="Dạng bảng"
+              >
+                <span className="material-symbols-outlined text-[18px]">view_list</span>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`w-8 h-8 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white text-[#101828] shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                    : 'text-[#98A2B3] hover:text-[#475467]'
+                }`}
+                aria-label="Dạng thẻ"
+                title="Dạng thẻ"
+              >
+                <span className="material-symbols-outlined text-[18px]">grid_view</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* 4. Danh Sách Các Khóa Học (Grid View) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Empty State */}
         {filteredCourses.length === 0 ? (
-          <div className="col-span-full bg-white rounded-2xl border border-dashed border-[#EAECF0] p-12 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-2xl">search_off</span>
+          <div className="px-6 py-14 text-center space-y-3">
+            <span className="w-12 h-12 rounded-2xl bg-[#F2F4F7] text-[#667085] inline-flex items-center justify-center">
+              <span className="material-symbols-outlined text-[24px]">
+                {hasActiveFilter ? 'search_off' : 'folder_open'}
+              </span>
+            </span>
+            <div className="space-y-1">
+              <div className="text-[15px] font-bold text-[#101828]">
+                {hasActiveFilter
+                  ? 'Không tìm thấy khóa học phù hợp'
+                  : 'Bạn chưa có khóa học nào'}
+              </div>
+              <p className="text-[13px] text-[#667085] max-w-sm mx-auto">
+                {hasActiveFilter
+                  ? 'Thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc trạng thái.'
+                  : 'Bắt đầu tạo khóa học đầu tiên để xây dựng đề cương và xuất bản.'}
+              </p>
             </div>
-            <div className="font-bold text-sm text-[#101828]">Không tìm thấy khóa học nào phù hợp</div>
-            <p className="text-xs text-[#667085] max-w-md mx-auto">
-              Thử thay đổi từ khóa tìm kiếm hoặc bấm nút "Tạo Mới Khóa Học" để thêm giáo trình mới.
-            </p>
-            <button
-              type="button"
-              onClick={handleOpenCreateCourse}
-              className="px-4 py-2 rounded-xl bg-[#D92D20] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-base">add</span>
-              <span>Tạo Mới Khóa Học</span>
-            </button>
+            <div className="pt-1 flex items-center justify-center gap-2.5">
+              {hasActiveFilter ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                  }}
+                  className="h-9 px-4 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#344054] text-[13px] font-semibold cursor-pointer transition-colors"
+                >
+                  Đặt lại bộ lọc
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateCourse}
+                  className="h-9 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[17px]">add</span>
+                  <span>Tạo khóa học</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : viewMode === 'list' ? (
+          /* List / Table View (Default) */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[780px]">
+              <thead>
+                <tr className="bg-[#FAFBFD] border-b border-[#F2F4F7] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#667085]">
+                  <th className="py-3 pl-5 pr-4">Khóa học</th>
+                  <th className="py-3 px-4 w-[140px]">Trạng thái</th>
+                  <th className="py-3 px-4 w-[150px]">Quy mô</th>
+                  <th className="py-3 px-4 w-[125px]">Cập nhật</th>
+                  <th className="py-3 pl-4 pr-5 text-right w-[230px]">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]">
+                {filteredCourses.map((c) => {
+                  const isSelected = c.id === currentSelectedCourseId;
+                  const statusMeta = getStatusMeta(c.status);
+                  const isDraft = statusMeta.key === 'draft' || statusMeta.key === 'rejected';
+                  const canSubmit = isDraft || Boolean(c.hasDraftEdits);
+
+                  return (
+                    <tr
+                      key={c.id}
+                      className={`transition-colors ${
+                        isSelected ? 'bg-[#FEF3F2]/35' : 'hover:bg-[#FAFBFD]'
+                      }`}
+                    >
+                      {/* Course Info */}
+                      <td className="py-3.5 pl-5 pr-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <CourseThumbnail
+                            src={c.thumbnail}
+                            alt={c.title}
+                            className="w-16 h-11 rounded-lg border border-[#EAECF0]"
+                          />
+                          <div className="min-w-0 max-w-[380px]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleSelectCourse(c.id);
+                                  setActiveTab('curriculum');
+                                }}
+                                className="text-[14px] font-semibold text-[#101828] hover:text-[#A8241D] truncate text-left cursor-pointer transition-colors"
+                                title={c.title}
+                              >
+                                {c.title}
+                              </button>
+                              {isSelected && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FEE4E2] text-[#A8241D] shrink-0 whitespace-nowrap">
+                                  Đang chọn
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[12px] text-[#667085] mt-0.5 truncate">
+                              {c.category || 'Chuyên đề công nghệ'} · {formatLevel(c.level)}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex px-2.5 py-1 rounded-full text-[11.5px] font-semibold ${statusMeta.pillClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </td>
+
+                      {/* Scale */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <div className="text-[13px] font-semibold text-[#101828] tabular-nums">
+                          {c.modules || 0} chương
+                        </div>
+                        <div className="text-[12px] text-[#667085] tabular-nums">
+                          {(c.studentsCount || 0).toLocaleString('vi-VN')} học viên
+                        </div>
+                      </td>
+
+                      {/* Last updated */}
+                      <td className="py-3.5 px-4 text-[13px] text-[#667085] whitespace-nowrap tabular-nums">
+                        {c.updatedAt || 'Gần đây'}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3.5 pl-4 pr-5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectCourse(c.id);
+                              setActiveTab('curriculum');
+                            }}
+                            className="h-8 px-3 rounded-lg bg-white hover:bg-[#FEF3F2] border border-[#D0D5DD] hover:border-[#FECDCA] text-[#344054] hover:text-[#A8241D] text-[12.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            Mở đề cương
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditCourse(c)}
+                            className="w-8 h-8 rounded-lg text-[#667085] hover:text-[#101828] hover:bg-[#F2F4F7] inline-flex items-center justify-center cursor-pointer transition-colors"
+                            aria-label="Sửa thông tin khóa học"
+                            title="Sửa thông tin"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              edit
+                            </span>
+                          </button>
+
+                          {canSubmit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectCourse(c.id);
+                                handleOpenSubmitReview();
+                              }}
+                              className="w-8 h-8 rounded-lg text-[#A8241D] hover:bg-[#FEF3F2] inline-flex items-center justify-center cursor-pointer transition-colors"
+                              aria-label="Gửi kiểm duyệt"
+                              title="Gửi duyệt"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">
+                                send
+                              </span>
+                            </button>
+                          )}
+
+                          {statusMeta.key === 'draft' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDraftCourse(c.id)}
+                              className="w-8 h-8 rounded-lg text-[#98A2B3] hover:text-[#B42318] hover:bg-[#FEF3F2] inline-flex items-center justify-center cursor-pointer transition-colors"
+                              aria-label="Xóa bản nháp"
+                              title="Xóa bản nháp"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">
+                                delete
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         ) : (
-          filteredCourses.map((c) => {
-            const isCurrentlySelected = c.id === currentSelectedCourseId;
-            const isDraft = c.status === 'draft';
-            const isReview = c.status === 'pending_review' || c.status === 'review';
-            const isLive = c.status === 'live' || c.status === 'published';
+          /* Clean Grid View */
+          <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+            {filteredCourses.map((c) => {
+              const isSelected = c.id === currentSelectedCourseId;
+              const statusMeta = getStatusMeta(c.status);
+              const isDraft = statusMeta.key === 'draft' || statusMeta.key === 'rejected';
+              const canSubmit = isDraft || Boolean(c.hasDraftEdits);
 
-            return (
-              <div
-                key={c.id}
-                className={`bg-white rounded-3xl border transition-all p-5 sm:p-6 flex flex-col justify-between gap-5 relative overflow-hidden ${
-                  isCurrentlySelected
-                    ? 'border-[#D92D20] ring-2 ring-red-500/10 shadow-md'
-                    : 'border-[#EAECF0] hover:border-slate-300 shadow-xs'
-                }`}
-              >
-                {/* Status Bar Top */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="text-xs font-mono font-bold text-[#667085] hover:text-[#101828] cursor-help transition-colors"
-                      title={`UUID Khóa học: ${c.id}`}
-                    >
-                      #{String(c.id).length > 12 ? String(c.id).slice(0, 8).toUpperCase() : c.id}
-                    </span>
-                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${c.badgeClass || 'bg-slate-100 text-slate-700'}`}>
-                      {c.statusText || (isLive ? 'ĐÃ XUẤT BẢN' : isDraft ? 'BẢN NHÁP' : 'CHỜ DUYỆT')}
-                    </span>
-                    {isCurrentlySelected && (
-                      <span className="text-[10px] font-bold text-[#D92D20] bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
-                        Đang chọn quản trị
+              return (
+                <article
+                  key={c.id}
+                  className={`rounded-2xl border bg-white overflow-hidden flex flex-col transition-all ${
+                    isSelected
+                      ? 'border-[#A8241D]/45 shadow-[0_0_0_1px_rgba(168,36,29,0.12),0_6px_16px_-6px_rgba(16,24,40,0.08)]'
+                      : 'border-[#EAECF0] hover:border-[#D0D5DD] shadow-[0_1px_2px_rgba(16,24,40,0.03)]'
+                  }`}
+                >
+                  <div className="relative aspect-[16/9] w-full bg-[#F2F4F7] overflow-hidden">
+                    <CourseThumbnail
+                      src={c.thumbnail}
+                      alt={c.title}
+                      className="w-full h-full"
+                    />
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-sm ${statusMeta.pillClass}`}
+                      >
+                        {statusMeta.label}
                       </span>
-                    )}
+                      {isSelected && (
+                        <span className="px-2 py-1 rounded-full text-[10.5px] font-semibold bg-[#101828]/80 text-white backdrop-blur-sm">
+                          Đang chọn
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-xs text-[#98A2B3] font-mono">{c.updatedAt || 'Gần đây'}</span>
-                </div>
 
-                {/* Main Content Body */}
-                <div className="space-y-3">
-                  <div className="flex items-start gap-4">
-                    {c.thumbnail && (
-                      <img
-                        src={c.thumbnail}
-                        alt="Course Thumbnail"
-                        className="w-20 h-16 sm:w-24 sm:h-18 rounded-xl object-cover shrink-0 border border-[#EAECF0]"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-base font-bold text-[#101828] leading-snug line-clamp-2">
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-4">
+                    <div>
+                      <div className="text-[12px] text-[#667085] truncate">
+                        {c.category || 'Chuyên đề công nghệ'} · {formatLevel(c.level)}
+                      </div>
+                      <h3 className="mt-1 text-[15px] font-bold text-[#101828] leading-snug line-clamp-2">
                         {c.title}
                       </h3>
-                      <div className="text-xs text-[#667085] mt-1 flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-[#344054]">{c.category || 'Công nghệ phần mềm'}</span>
-                        <span>•</span>
-                        <span>{c.level || 'Chuyên sâu'}</span>
+                      <div className="mt-2.5 flex items-center gap-2 text-[12.5px] text-[#667085] tabular-nums">
+                        <span>{c.modules || 0} chương</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{(c.studentsCount || 0).toLocaleString('vi-VN')} học viên</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{c.updatedAt || 'Gần đây'}</span>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Badges Metrics Row */}
-                  <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-slate-50/70 border border-[#EAECF0] text-center text-xs">
-                    <div>
-                      <div className="font-mono font-bold text-[#101828]">{c.modules || 0}</div>
-                      <div className="text-[10px] text-[#667085] uppercase">Chương mục</div>
-                    </div>
-                    <div>
-                      <div className="font-mono font-bold text-[#101828]">{c.students || 0}</div>
-                      <div className="text-[10px] text-[#667085] uppercase">Học viên</div>
-                    </div>
-                    <div>
-                      <div className="font-mono font-bold text-emerald-700">{c.completion || '0%'}</div>
-                      <div className="text-[10px] text-[#667085] uppercase">Hoàn thành</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5 Actions Tương Ứng Với Các Use Case Trong Ảnh */}
-                <div className="pt-4 border-t border-[#F2F4F7] flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* Action 1: Chọn Quản Trị & Soạn Đề Cương (UC-INS-02) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleSelectCourse(c.id);
-                        setActiveTab('curriculum');
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-[#101828] hover:bg-[#1E293B] text-white text-xs font-bold cursor-pointer transition-colors flex items-center gap-1 shadow-2xs"
-                      title="Mở đề cương bài giảng để thêm bớt bài học (UC-INS-02)"
-                    >
-                      <span className="material-symbols-outlined text-sm">account_tree</span>
-                      <span>Soạn Đề Cương</span>
-                    </button>
-
-                    {/* Action 2: Cập Nhật Thông Tin Khóa Học (UML: Cập nhật thông tin khóa học) */}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditCourse(c)}
-                      className="px-3 py-1.5 rounded-xl bg-white border border-[#EAECF0] hover:bg-slate-50 text-[#344054] text-xs font-bold cursor-pointer transition-colors flex items-center gap-1 shadow-2xs"
-                      title="Chỉnh sửa tiêu đề, mô tả và metadata khóa học (UC-INS-01 / UC-INS-11)"
-                    >
-                      <span className="material-symbols-outlined text-sm text-blue-600">edit</span>
-                      <span>Sửa Thông Tin</span>
-                    </button>
-
-                    {/* Action 3: Gửi Yêu Cầu Kiểm Duyệt (UML: Gửi yêu cầu kiểm duyệt) */}
-                    {(isDraft || c.hasDraftEdits) && (
+                    <div className="pt-3 border-t border-[#F2F4F7] flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           handleSelectCourse(c.id);
-                          handleOpenSubmitReview();
+                          setActiveTab('curriculum');
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[#D92D20] text-xs font-bold cursor-pointer transition-colors flex items-center gap-1 shadow-2xs"
-                        title="Nộp khóa học lên Ban Quản Trị thẩm định xuất bản (UC-INS-07 / UC-INS-11)"
+                        className="h-9 px-3.5 rounded-xl bg-white hover:bg-[#FEF3F2] border border-[#D0D5DD] hover:border-[#FECDCA] text-[#344054] hover:text-[#A8241D] text-[12.5px] font-semibold cursor-pointer transition-colors"
                       >
-                        <span className="material-symbols-outlined text-sm">send</span>
-                        <span>Gửi Duyệt</span>
+                        Mở đề cương
                       </button>
-                    )}
-                  </div>
 
-                  {/* Action 4: Xóa Khóa Học Nháp (UML: Xóa khóa học nháp) */}
-                  {isDraft && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDraftCourse(c.id)}
-                      className="p-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer shadow-2xs transition-colors"
-                      title="Xóa vĩnh viễn khóa học nháp này (Xóa khóa học nháp)"
-                    >
-                      <span className="material-symbols-outlined text-base">delete</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditCourse(c)}
+                          className="w-8 h-8 rounded-lg text-[#667085] hover:text-[#101828] hover:bg-[#F2F4F7] inline-flex items-center justify-center cursor-pointer transition-colors"
+                          aria-label="Sửa thông tin khóa học"
+                          title="Sửa thông tin"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">
+                            edit
+                          </span>
+                        </button>
+
+                        {canSubmit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectCourse(c.id);
+                              handleOpenSubmitReview();
+                            }}
+                            className="w-8 h-8 rounded-lg text-[#A8241D] hover:bg-[#FEF3F2] inline-flex items-center justify-center cursor-pointer transition-colors"
+                            aria-label="Gửi kiểm duyệt"
+                            title="Gửi duyệt"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              send
+                            </span>
+                          </button>
+                        )}
+
+                        {statusMeta.key === 'draft' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDraftCourse(c.id)}
+                            className="w-8 h-8 rounded-lg text-[#98A2B3] hover:text-[#B42318] hover:bg-[#FEF3F2] inline-flex items-center justify-center cursor-pointer transition-colors"
+                            aria-label="Xóa bản nháp"
+                            title="Xóa bản nháp"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              delete
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         )}
       </div>
     </section>

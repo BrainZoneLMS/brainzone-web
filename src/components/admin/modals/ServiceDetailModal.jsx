@@ -7,23 +7,39 @@ export default function ServiceDetailModal({ isOpen, service, onClose, onRestart
   const [cacheCleared, setCacheCleared] = useState(false);
   const [copiedLog, setCopiedLog] = useState(false);
 
-  // Generate realistic logs based on service
+  const isUp = String(service?.status || '').toUpperCase() === 'UP';
+  const healthProbePath = service?.serviceKey === 'recommendation-service' ? '/health' : '/actuator/health';
+
   const logsData = useMemo(() => {
-    const sName = service?.name || 'Microservice';
-    const sPort = service?.port?.replace(':', '') || '8080';
-    return [
-      { id: 1, time: '11:28:40.102', level: 'INFO', logger: 'c.b.lms.ServiceApplication', message: `Spring Boot 3.2.4 started application on port ${sPort} (JVM running for 142.4h)` },
-      { id: 2, time: '11:28:42.310', level: 'INFO', logger: 'o.s.b.w.e.t.TomcatWebServer', message: `Tomcat initialized with port(s): ${sPort} (http) [maxThreads: 200, minSpare: 20]` },
-      { id: 3, time: '11:29:10.518', level: 'INFO', logger: 'c.z.h.HikariDataSource', message: `HikariPool-1 - Starting... Database PostgreSQL connection pool established [size: 30]` },
-      { id: 4, time: '11:29:15.890', level: 'INFO', logger: 'o.a.k.c.c.ConsumerConfig', message: `Kafka consumer group 'lms-${sName.toLowerCase()}-v1' assigned partitions [0, 1, 2]` },
-      { id: 5, time: '11:30:02.140', level: 'DEBUG', logger: 'c.b.security.JwtAuthFilter', message: `Token validation successful for user: u-4 [ROLE_ADMIN], cache hit: Redis` },
-      { id: 6, time: '11:31:45.620', level: 'INFO', logger: 'c.b.metrics.ActuatorEndpoint', message: `Health check probe executed from K8s kubelet: status=UP, diskSpace=142GB free` },
-      { id: 7, time: '11:32:18.405', level: 'WARN', logger: 'o.s.w.s.m.m.a.ExceptionHandler', message: `Slow query alert: SELECT * FROM courses WHERE status = 'PUBLISHED' completed in 42ms (threshold: 30ms)` },
-      { id: 8, time: '11:33:04.912', level: 'INFO', logger: 'c.b.events.EventPublisher', message: `Published domain event: 'CourseStatusChangedEvent' to topic 'brainzone.course.events'` },
-      { id: 9, time: '11:34:21.050', level: 'DEBUG', logger: 'io.lettuce.core.RedisClient', message: `Redis connection keep-alive heartbeat: ping-pong latency 1.1ms` },
-      { id: 10, time: '11:35:00.001', level: 'INFO', logger: 'c.b.scheduler.CleanupJob', message: `Scheduled ephemeral cache eviction completed: 0 expired keys purged` }
+    if (!service) return [];
+    const nowTime = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+    const rows = [
+      {
+        id: 1,
+        time: nowTime,
+        level: isUp ? 'INFO' : 'ERROR',
+        logger: 'GatewayServicesSummaryController',
+        message: `HTTP GET http://localhost:${service.port || '8080'}${healthProbePath} -> status=${service.status || 'DOWN'} (latency=${service.latencyMs ?? 0}ms)`
+      },
+      {
+        id: 2,
+        time: nowTime,
+        level: 'INFO',
+        logger: 'ServiceMetadata',
+        message: `serviceKey=${service.serviceKey || 'unknown'}, role=${service.optional ? 'optional-ai' : 'core'}, stack=${service.stack || 'N/A'}`
+      }
     ];
-  }, [service]);
+    if (service.error) {
+      rows.push({
+        id: 3,
+        time: nowTime,
+        level: 'WARN',
+        logger: 'ProbeDiagnostics',
+        message: String(service.error)
+      });
+    }
+    return rows;
+  }, [service, isUp, healthProbePath]);
 
   if (!isOpen || !service) return null;
 
@@ -67,8 +83,12 @@ export default function ServiceDetailModal({ isOpen, service, onClose, onRestart
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="badge badge-green text-[10px]">UP (100% HEALTHY)</span>
-                <span className="text-xs text-[#667085] font-mono">{service.serviceKey || 'srv-node'} • {service.port || ':8080'}</span>
+                <span className={`badge text-[10px] ${isUp ? 'badge-green' : 'badge-red'}`}>
+                  {isUp ? 'UP (ONLINE)' : `${service.status || 'DOWN'}`}
+                </span>
+                <span className="text-xs text-[#667085] font-mono">
+                  {service.serviceKey || 'srv-node'} • :{service.port || '8080'}
+                </span>
               </div>
               <h3 className="font-bold text-base text-[#101828] truncate mt-0.5">{service.name}</h3>
             </div>
@@ -124,85 +144,71 @@ export default function ServiceDetailModal({ isOpen, service, onClose, onRestart
           {activeTab === 'telemetry' && (
             <div className="space-y-4">
               {/* Quick Health Status */}
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+              <div className={`p-3.5 rounded-xl border flex items-center justify-between ${
+                isUp ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'
+              }`}>
                 <div className="flex items-center gap-2.5">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span className={`w-3 h-3 rounded-full ${isUp ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`}></span>
                   <div>
-                    <span className="font-bold text-xs text-emerald-900 block">Spring Boot Actuator: UP</span>
-                    <span className="text-[11px] text-emerald-700">Tất cả sub-components (Database, Redis, DiskSpace, Liveness/Readiness) đều phản hồi 200 OK.</span>
+                    <span className={`font-bold text-xs block ${isUp ? 'text-emerald-900' : 'text-rose-900'}`}>
+                      Trạng thái Probe: {service.status || 'DOWN'}
+                    </span>
+                    <span className={`text-[11px] ${isUp ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {isUp
+                        ? `Endpoint ${healthProbePath} phản hồi hợp lệ qua API Gateway.`
+                        : `Dịch vụ chưa sẵn sàng hoặc không thể kết nối tới cổng ${service.port || '--'}.`}
+                    </span>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono font-semibold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded">
-                  P99: {service.latency || '14ms'}
+                <span className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded ${
+                  isUp ? 'text-emerald-800 bg-emerald-100/80' : 'text-rose-800 bg-rose-100/80'
+                }`}>
+                  {service.latencyMs ?? 0}ms
                 </span>
               </div>
 
-              {/* 4 Metric Cards */}
+              {/* Real Probe Metric Cards */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/50 space-y-1">
                   <div className="text-[11px] text-[#667085] flex items-center justify-between">
-                    <span>Độ Trễ P99 / P95 / P50</span>
+                    <span>Độ trễ HTTP Probe</span>
                     <span className="material-symbols-outlined text-sm text-emerald-600">timer</span>
                   </div>
-                  <strong className="text-emerald-700 font-bold font-mono text-base block">{service.latency || '14ms'}</strong>
-                  <p className="text-[10px] text-[#667085]">P95: 11ms • P50: 6ms</p>
+                  <strong className={`font-bold font-mono text-base block ${isUp ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {service.latencyMs ?? 0}ms
+                  </strong>
+                  <p className="text-[10px] text-[#667085]">Đo từ Gateway tới localhost:{service.port || '--'}</p>
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/50 space-y-1">
                   <div className="text-[11px] text-[#667085] flex items-center justify-between">
-                    <span>Bộ Nhớ JVM Heap / Non-Heap</span>
-                    <span className="material-symbols-outlined text-sm text-blue-600">memory</span>
+                    <span>Cổng lắng nghe (Port)</span>
+                    <span className="material-symbols-outlined text-sm text-blue-600">lan</span>
                   </div>
-                  <strong className="text-[#101828] font-bold font-mono text-base block">{service.resources || '18% / 512MB'}</strong>
-                  <p className="text-[10px] text-[#667085]">Max Heap Limit: 2,048MB (G1GC)</p>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/50 space-y-1">
-                  <div className="text-[11px] text-[#667085] flex items-center justify-between">
-                    <span>Tomcat Thread Pool</span>
-                    <span className="material-symbols-outlined text-sm text-amber-600">account_tree</span>
-                  </div>
-                  <strong className="text-[#101828] font-bold font-mono text-base block">{service.threadPool || '24 / 200 luồng'}</strong>
-                  <p className="text-[10px] text-[#667085]">Active: 24 • Idle: 176 • Queued: 0</p>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-[#EAECF0] bg-slate-50/50 space-y-1">
-                  <div className="text-[11px] text-[#667085] flex items-center justify-between">
-                    <span>HikariCP Database Pool</span>
-                    <span className="material-symbols-outlined text-sm text-indigo-600">database</span>
-                  </div>
-                  <strong className="text-[#101828] font-bold font-mono text-base block">{service.dbPool || '12 / 30 kết nối'}</strong>
-                  <p className="text-[10px] text-[#667085]">Active: 12 • Idle: 18 • Wait Time: 0.2ms</p>
+                  <strong className="text-[#101828] font-bold font-mono text-base block">:{service.port || '--'}</strong>
+                  <p className="text-[10px] text-[#667085]">Health check: {healthProbePath}</p>
                 </div>
               </div>
 
-              {/* Endpoint Telemetry Table */}
+              {/* Endpoint Probe Info Table */}
               <div className="space-y-2">
-                <span className="font-bold text-xs text-[#101828] block">Actuator Endpoints Sẵn Sàng</span>
+                <span className="font-bold text-xs text-[#101828] block">Thông tin Kiểm tra Sức khỏe</span>
                 <div className="border border-[#EAECF0] rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="bg-[#F8F9FC] border-b border-[#EAECF0] text-[#475467] font-medium font-sans">
                       <tr>
-                        <th className="py-2 px-3">Path</th>
-                        <th className="py-2 px-3">Mô tả</th>
-                        <th className="py-2 px-3">Status</th>
+                        <th className="py-2 px-3">Endpoint</th>
+                        <th className="py-2 px-3">Loại dịch vụ</th>
+                        <th className="py-2 px-3">Trạng thái</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F2F4F7]">
                       <tr>
-                        <td className="py-2 px-3 font-semibold text-blue-700">/actuator/health</td>
-                        <td className="py-2 px-3 font-sans text-[#475467]">Liveness &amp; Readiness Probes</td>
-                        <td className="py-2 px-3"><span className="badge badge-green text-[10px]">UP 200</span></td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 font-semibold text-blue-700">/actuator/metrics</td>
-                        <td className="py-2 px-3 font-sans text-[#475467]">Micrometer Prometheus Metrics</td>
-                        <td className="py-2 px-3"><span className="badge badge-green text-[10px]">ACTIVE</span></td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-3 font-semibold text-blue-700">/actuator/prometheus</td>
-                        <td className="py-2 px-3 font-sans text-[#475467]">Scrape target cho Prometheus Server</td>
-                        <td className="py-2 px-3"><span className="badge badge-green text-[10px]">READY</span></td>
+                        <td className="py-2 px-3 font-semibold text-blue-700">{healthProbePath}</td>
+                        <td className="py-2 px-3 font-sans text-[#475467]">{service.optional ? 'Optional AI Service' : 'Core Microservice'}</td>
+                        <td className="py-2 px-3">
+                          <span className={`badge text-[10px] ${isUp ? 'badge-green' : 'badge-red'}`}>{service.status || 'DOWN'}</span>
+                        </td>
                       </tr>
                     </tbody>
                   </table>
@@ -273,23 +279,15 @@ export default function ServiceDetailModal({ isOpen, service, onClose, onRestart
           {activeTab === 'env' && (
             <div className="space-y-3">
               <div className="p-3 rounded-xl border border-[#EAECF0] space-y-2">
-                <span className="text-[11px] text-[#667085] font-medium block">Thông Tin Cụm Triển Khai</span>
+                <span className="text-[11px] text-[#667085] font-medium block">Thông Tin Dịch Vụ (Local / Gateway)</span>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <span className="text-[#98A2B3] text-[10px] block">Cluster:</span>
-                    <strong className="text-[#101828] font-mono">PROD-VN01 (Bare-Metal)</strong>
+                    <span className="text-[#98A2B3] text-[10px] block">Service Key:</span>
+                    <strong className="text-[#101828] font-mono">{service.serviceKey || '--'}</strong>
                   </div>
                   <div>
-                    <span className="text-[#98A2B3] text-[10px] block">Namespace:</span>
-                    <strong className="text-[#101828] font-mono">brainzone-production</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#98A2B3] text-[10px] block">K8s Pod IP:</span>
-                    <strong className="text-[#101828] font-mono">10.244.3.18</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#98A2B3] text-[10px] block">Docker Image:</span>
-                    <strong className="text-[#101828] font-mono">registry.brainzone.vn/{service.serviceKey || 'srv'}:v2.4.0</strong>
+                    <span className="text-[#98A2B3] text-[10px] block">Local Endpoint:</span>
+                    <strong className="text-[#101828] font-mono">http://localhost:{service.port || '--'}</strong>
                   </div>
                 </div>
               </div>
@@ -297,7 +295,7 @@ export default function ServiceDetailModal({ isOpen, service, onClose, onRestart
               <div className="p-3 rounded-xl border border-[#EAECF0] space-y-1">
                 <span className="text-[11px] text-[#667085] font-medium block">Công nghệ &amp; Thư viện chính</span>
                 <p className="text-xs text-[#344054] font-mono">
-                  {service.stack || 'Spring Boot 3.2.4, Java 21 LTS, Spring Security, Redis JWT, PostgreSQL 16'}
+                  {service.stack || '--'}
                 </p>
               </div>
             </div>

@@ -8,7 +8,10 @@ export default function AdminHomeTab({
   approvalNewCourses = [],
   approvalUpdateCourses = [],
   violationsList = [],
-  metrics = null
+  metrics = null,
+  courseMetrics = null,
+  enrollmentMetrics = null,
+  servicesSummary = null
 }) {
   const urgentTasks = useMemo(() => {
     const list = [];
@@ -78,17 +81,58 @@ export default function AdminHomeTab({
   }, [approvalNewCourses, approvalUpdateCourses, violationsList, handleNavTab, setActiveTab]);
 
   const publishedCount = useMemo(() => {
+    if (courseMetrics && courseMetrics.publishedCourses !== undefined && courseMetrics.publishedCourses !== null) {
+      return Number(courseMetrics.publishedCourses) || 0;
+    }
     return (violationsList || []).filter((v) => v && v.status === 'PUBLISHED').length;
-  }, [violationsList]);
+  }, [courseMetrics, violationsList]);
+
+  const pendingNewCount = useMemo(() => {
+    if (courseMetrics && courseMetrics.pendingReviewCourses !== undefined && courseMetrics.pendingReviewCourses !== null) {
+      return Number(courseMetrics.pendingReviewCourses) || 0;
+    }
+    return approvalNewCourses.length;
+  }, [courseMetrics, approvalNewCourses.length]);
+
+  const pendingUpdateCount = useMemo(() => {
+    if (courseMetrics && courseMetrics.pendingUpdateCourses !== undefined && courseMetrics.pendingUpdateCourses !== null) {
+      return Number(courseMetrics.pendingUpdateCourses) || 0;
+    }
+    return approvalUpdateCourses.length;
+  }, [courseMetrics, approvalUpdateCourses.length]);
 
   const suspendedCount = useMemo(() => {
+    if (courseMetrics && (courseMetrics.suspendedCourses !== undefined || courseMetrics.rejectedCourses !== undefined)) {
+      return (Number(courseMetrics.suspendedCourses) || 0) + (Number(courseMetrics.rejectedCourses) || 0);
+    }
     return (violationsList || []).filter((v) => v && (v.status === 'HIDDEN' || v.reports > 0)).length;
-  }, [violationsList]);
+  }, [courseMetrics, violationsList]);
 
   const totalCoursesCount = useMemo(() => {
-    const total = publishedCount + (approvalNewCourses?.length || 0) + (approvalUpdateCourses?.length || 0) + suspendedCount;
-    return total > 0 ? `${total} Khóa` : '0 Khóa';
-  }, [publishedCount, approvalNewCourses?.length, approvalUpdateCourses?.length, suspendedCount]);
+    const total = courseMetrics?.totalCourses !== undefined && courseMetrics?.totalCourses !== null
+      ? Number(courseMetrics.totalCourses)
+      : (publishedCount + pendingNewCount + pendingUpdateCount + suspendedCount);
+    return `${total.toLocaleString('vi-VN')} Khóa`;
+  }, [courseMetrics, publishedCount, pendingNewCount, pendingUpdateCount, suspendedCount]);
+
+  const liveServices = useMemo(() => {
+    return Array.isArray(servicesSummary?.services) ? servicesSummary.services : [];
+  }, [servicesSummary]);
+
+  const healthyCoreCount = servicesSummary?.healthyCoreCount ?? liveServices.filter((s) => !s.optional && s.status === 'UP').length;
+  const totalCoreServices = servicesSummary?.totalCoreServices ?? liveServices.filter((s) => !s.optional).length;
+
+  const avgServiceLatency = useMemo(() => {
+    const latencies = liveServices.map((s) => Number(s.latencyMs)).filter((n) => Number.isFinite(n) && n >= 0);
+    if (latencies.length === 0) return null;
+    return Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length);
+  }, [liveServices]);
+
+  const overviewPeak = useMemo(() => {
+    const pts = Array.isArray(enrollmentMetrics?.timeSeries) ? enrollmentMetrics.timeSeries : [];
+    if (pts.length === 0) return 0;
+    return Math.max(...pts.map((p) => Number(p?.activeUsers || 0) + Number(p?.enrollments || 0)));
+  }, [enrollmentMetrics]);
 
   return (
     <section id="paneHome" className="space-y-6">
@@ -155,24 +199,38 @@ export default function AdminHomeTab({
               <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-xl">dns</span>
               </div>
-              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-50 text-emerald-700 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                100% Healthy
+              <span className={`px-2 py-0.5 text-xs font-medium rounded-full flex items-center gap-1.5 ${
+                !servicesSummary
+                  ? 'bg-slate-100 text-[#667085]'
+                  : healthyCoreCount === totalCoreServices && totalCoreServices > 0
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-700'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  !servicesSummary ? 'bg-slate-400' : healthyCoreCount === totalCoreServices ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}></span>
+                {servicesSummary ? (healthyCoreCount === totalCoreServices ? 'Tất cả UP' : 'Cảnh báo') : 'Chờ kiểm tra'}
               </span>
             </div>
             <div className="mt-4">
               <div className="text-xs text-[#475467] font-medium">Dịch vụ sống</div>
-              <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatHealthyServices">6 / 6</div>
-              <p className="text-xs text-[#667085] mt-1">P99 Latency &lt; 45ms • Zero Downtime</p>
+              <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatHealthyServices">
+                {servicesSummary ? `${healthyCoreCount} / ${totalCoreServices}` : '-- / --'}
+              </div>
+              <p className="text-xs text-[#667085] mt-1">
+                {avgServiceLatency !== null
+                  ? `Độ trễ TB: ${avgServiceLatency}ms • ${liveServices.length} dịch vụ theo dõi`
+                  : 'Truy vấn trực tiếp từ API Gateway Actuator'}
+              </p>
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-emerald-700">
-            <span>Giám sát 6 Microservices</span>
+            <span>Giám sát Microservices</span>
             <span className="material-symbols-outlined text-base group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
           </div>
         </div>
 
-        {/* Card 4: Học Viên Online */}
+        {/* Card 4: Người dùng hoạt động */}
         <div onClick={() => (handleNavTab ? handleNavTab('users') : setActiveTab('users'))} className="group bg-white rounded-2xl border border-[#EAECF0] p-5 shadow-xs hover:border-[#D0D5DD] hover:shadow-sm transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
@@ -180,13 +238,17 @@ export default function AdminHomeTab({
                 <span className="material-symbols-outlined text-xl">group</span>
               </div>
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-50 text-blue-700">
-                Realtime
+                Thực tế (DB)
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[#475467] font-medium">Học viên online</div>
-              <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatOnlineUsers">{metrics?.totalUsers ? Number(metrics.totalUsers).toLocaleString('vi-VN') : '1,842'}</div>
-              <p className="text-xs text-[#667085] mt-1">+14.2% so với hôm qua • Đang học tập</p>
+              <div className="text-xs text-[#475467] font-medium">Tài khoản hoạt động</div>
+              <div className="text-2xl font-bold text-[#101828] mt-1" id="homeStatOnlineUsers">
+                {metrics ? Number(metrics.active ?? metrics.total ?? 0).toLocaleString('vi-VN') : '0'}
+              </div>
+              <p className="text-xs text-[#667085] mt-1">
+                Tổng {Number(metrics?.total ?? 0).toLocaleString('vi-VN')} tài khoản • Mới ({metrics?.period || '24h'}): +{Number(metrics?.newUsers ?? 0).toLocaleString('vi-VN')}
+              </p>
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-[#F2F4F7] flex items-center justify-between text-xs font-medium text-blue-700">
@@ -209,7 +271,7 @@ export default function AdminHomeTab({
             </div>
             <div className="flex items-center gap-3">
               <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-[#EAECF0] text-xs font-medium text-[#344054]">
-                Đỉnh: 2,100 lượt
+                Đỉnh: {overviewPeak.toLocaleString('vi-VN')} lượt
               </span>
               <button onClick={() => (handleNavTab ? handleNavTab('dashboard') : setActiveTab('dashboard'))} className="text-xs font-medium text-[#D92D20] hover:underline flex items-center gap-1 cursor-pointer">
                 Báo cáo chi tiết →
@@ -217,7 +279,7 @@ export default function AdminHomeTab({
             </div>
           </div>
           <div className="h-64 sm:h-72 w-full relative pt-2">
-            <HomeOverviewChart />
+            <HomeOverviewChart timeSeries={enrollmentMetrics?.timeSeries || []} />
           </div>
         </div>
 
@@ -230,7 +292,12 @@ export default function AdminHomeTab({
             </div>
             <p className="text-xs text-[#475467] mt-0.5">Tỷ lệ theo trạng thái vòng đời xuất bản.</p>
             <div className="h-48 w-full relative mt-4 flex items-center justify-center">
-              <HomeDistributionChart />
+              <HomeDistributionChart
+                published={publishedCount}
+                pendingNew={pendingNewCount}
+                pendingUpdate={pendingUpdateCount}
+                suspended={suspendedCount}
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#F2F4F7] text-xs">
@@ -242,12 +309,12 @@ export default function AdminHomeTab({
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-[#D92D20]"></span>
               <span className="text-[#475467]">Chờ duyệt:</span>
-              <strong className="text-[#D92D20] font-semibold">{approvalNewCourses.length}</strong>
+              <strong className="text-[#D92D20] font-semibold">{pendingNewCount}</strong>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
               <span className="text-[#475467]">Cập nhật:</span>
-              <strong className="text-amber-700 font-semibold">{approvalUpdateCourses.length}</strong>
+              <strong className="text-amber-700 font-semibold">{pendingUpdateCount}</strong>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
@@ -320,60 +387,45 @@ export default function AdminHomeTab({
           </div>
         </div>
 
-        {/* Right (1 col): Sức khỏe 6 Microservices tóm tắt */}
+        {/* Right (1 col): Sức khỏe Microservices tóm tắt */}
         <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-base text-[#101828]">Sức khỏe Microservices</h3>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
-                6 UP
+              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                !servicesSummary
+                  ? 'bg-slate-100 text-[#667085]'
+                  : healthyCoreCount === totalCoreServices
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-700'
+              }`}>
+                {servicesSummary ? `${healthyCoreCount}/${totalCoreServices} UP` : '--'}
               </span>
             </div>
-            <p className="text-xs text-[#475467] mt-0.5">Độ trễ phản hồi từ Spring Boot Actuator</p>
+            <p className="text-xs text-[#475467] mt-0.5">Độ trễ phản hồi trực tiếp từ API Gateway</p>
 
-            <div className="space-y-2.5 mt-4 text-xs">
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Auth Service</span>
+            <div className="space-y-2 mt-4 text-xs">
+              {liveServices.length === 0 ? (
+                <div className="py-6 text-center text-[#667085] bg-slate-50 rounded-xl border border-dashed border-[#EAECF0]">
+                  <p className="font-medium text-[#344054]">Chưa tải được trạng thái dịch vụ</p>
+                  <p className="text-[11px] mt-1">Nhấn nút bên dưới để mở trung tâm viễn trắc.</p>
                 </div>
-                <span className="text-emerald-700 font-semibold font-mono">28ms</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Course Service</span>
-                </div>
-                <span className="text-emerald-700 font-semibold font-mono">45ms</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Media Service</span>
-                </div>
-                <span className="text-emerald-700 font-semibold font-mono">62ms</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Quiz Service</span>
-                </div>
-                <span className="text-emerald-700 font-semibold font-mono">34ms</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Notification Service</span>
-                </div>
-                <span className="text-emerald-700 font-semibold font-mono">18ms</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span className="font-medium text-[#101828]">Analytics Service</span>
-                </div>
-                <span className="text-emerald-700 font-semibold font-mono">55ms</span>
-              </div>
+              ) : (
+                liveServices.slice(0, 6).map((srv) => {
+                  const isUp = String(srv.status || '').toUpperCase() === 'UP';
+                  return (
+                    <div key={srv.serviceKey} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-[#F2F4F7]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${isUp ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                        <span className="font-medium text-[#101828] truncate">{srv.name}</span>
+                      </div>
+                      <span className={`font-semibold font-mono shrink-0 ${isUp ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {isUp ? `${srv.latencyMs ?? 0}ms` : srv.status || 'DOWN'}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 

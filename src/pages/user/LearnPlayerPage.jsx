@@ -10,6 +10,7 @@ import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import VideoPlayerEmbed from '../../components/common/VideoPlayerEmbed';
 import { getRoleRedirectPath, SYSTEM_ROLES } from '../../utils/roleRouting';
+import { formatChapterTitle } from '../../utils/curriculumFormatters';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -21,6 +22,19 @@ function formatTime(secs) {
   const m = Math.floor(secs / 60);
   const s = Math.floor(secs % 60);
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatAnnouncementDate(value) {
+  if (!value) return 'Gần đây';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Gần đây';
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 }
 
 export default function LearnPlayerPage() {
@@ -48,12 +62,25 @@ export default function LearnPlayerPage() {
   const [unlockedLessonIds, setUnlockedLessonIds] = useState(new Set());
   const [lessonProgressMap, setLessonProgressMap] = useState({});
 
-  // Refs chống loop re-render
+  // Refs chống loop re-render và cache theo lessonId
   const hasLoadedCourseIdRef = useRef(null);
   const hasAttemptedResolutionRef = useRef(false);
   const hasAttemptedAutoEnrollRef = useRef({});
   const completedLessonsSentRef = useRef(new Set());
   const lastFetchedLessonIdRef = useRef(null);
+  const lastFetchedQaKeyRef = useRef(null);
+  const qaThreadsCacheRef = useRef(new Map());
+  const announcementsFetchedCourseIdRef = useRef(null);
+  const announcementDetailCacheRef = useRef(new Map());
+  const activeAnnouncementIdRef = useRef(null);
+  const lessonVideoCacheRef = useRef(new Map());
+  const activeLessonIdRef = useRef(
+    searchParams.get('lessonId') && UUID_REGEX.test(searchParams.get('lessonId'))
+      ? searchParams.get('lessonId')
+      : null
+  );
+  const userRef = useRef(user);
+  userRef.current = user;
   const currentTimeRef = useRef(0);
 
   // Video & Playback State
@@ -99,7 +126,7 @@ export default function LearnPlayerPage() {
   const [lockedLessonModal, setLockedLessonModal] = useState({ isOpen: false, title: '' });
 
   // Interactive Tabs State
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments' | 'community'
 
   // Notes State
   const [notes, setNotes] = useState([]);
@@ -111,6 +138,21 @@ export default function LearnPlayerPage() {
   const [newQuestionForm, setNewQuestionForm] = useState({ title: '', body: '', timestamp: '00:00' });
   const [activeReplyId, setActiveReplyId] = useState(null);
   const [replyInput, setReplyInput] = useState('');
+
+  // Community Announcements State (GET /api/v1/courses/{courseId}/announcements & /{id})
+  const [announcements, setAnnouncements] = useState([]);
+  const [announcementsMeta, setAnnouncementsMeta] = useState({
+    totalElements: 0,
+    totalPages: 0,
+    page: 0,
+    isLast: true
+  });
+  const [announcementsLoading, setAnnouncementsLoading] = useState(false);
+  const [announcementsLoadingMore, setAnnouncementsLoadingMore] = useState(false);
+  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState(null);
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
+  const [announcementDetailLoading, setAnnouncementDetailLoading] = useState(false);
+  const [announcementDetailError, setAnnouncementDetailError] = useState('');
 
   // Video Scrubber
   const handleScrubberClick = (e) => {
@@ -438,6 +480,11 @@ export default function LearnPlayerPage() {
         return;
       }
       const isReading = String(nextLes.lessonType || nextLes.type || '').toLowerCase() === 'reading';
+      const rawNextUrl = nextLes.videoUrl || nextLes.video_url || nextLes.mediaUrl || nextLes.media_url || '';
+      const resolvedNextUrl = rawNextUrl || (nextId ? lessonVideoCacheRef.current.get(String(nextId)) || '' : '');
+      activeLessonIdRef.current = nextId || null;
+      setVideoError(false);
+      setVideoLoading(!isReading && !resolvedNextUrl);
       setCurrentLesson({
         id: nextId,
         title: nextLes.title,
@@ -445,7 +492,7 @@ export default function LearnPlayerPage() {
         duration: nextLes.durationSeconds ? formatTime(nextLes.durationSeconds) : (nextLes.duration || '25:00'),
         readingContent: nextLes.readingContent || nextLes.content || '',
         attachments: nextLes.attachments || [],
-        videoUrl: nextLes.videoUrl || nextLes.video_url || nextLes.mediaUrl || nextLes.media_url || '',
+        videoUrl: resolvedNextUrl,
         isFreePreview: nextIsFreePreview
       });
       setLessonMode(isReading ? 'reading' : 'video');
@@ -631,12 +678,21 @@ export default function LearnPlayerPage() {
     }
     lastFetchedLessonIdRef.current = fetchKey;
 
+    const cachedVideoUrl = lessonVideoCacheRef.current.get(String(currentLesson.id)) || '';
+    const hasImmediateUrl = Boolean(currentLesson?.videoUrl || cachedVideoUrl);
+    if (!currentLesson?.videoUrl && cachedVideoUrl) {
+      setCurrentLesson((prev) => (prev.videoUrl === cachedVideoUrl ? prev : { ...prev, videoUrl: cachedVideoUrl }));
+    }
+
     setVideoError(false);
-    setVideoLoading(true);
+    if (!hasImmediateUrl) {
+      setVideoLoading(true);
+    }
     fetchRealLessonVideo(currentLesson.id, courseId)
       .then((result) => {
         if (!isSubscribed) return;
         if (result?.videoUrl) {
+          lessonVideoCacheRef.current.set(String(currentLesson.id), result.videoUrl);
           setVideoError(false);
           setCurrentLesson((prev) => {
             if (prev.videoUrl === result.videoUrl) return prev;
@@ -1054,6 +1110,7 @@ export default function LearnPlayerPage() {
           if (activeLes) {
             const activeId = activeLes.id || activeLes.lessonId;
             const isReading = String(activeLes.lessonType || activeLes.type || '').toLowerCase() === 'reading';
+            activeLessonIdRef.current = activeId || null;
             setCurrentLesson({
               id: activeId,
               title: activeLes.title || 'Bài giảng',
@@ -1085,16 +1142,23 @@ export default function LearnPlayerPage() {
   }, [courseId]);
 
   // Đồng bộ bài học khi tham số lessonId trên URL thay đổi (Back / Forward / Link)
+  // Chỉ phụ thuộc [urlLessonId, curriculumModules] và kiểm tra activeLessonIdRef
+  // để tránh ping-pong về bài cũ trong nhịp render giữa setCurrentLesson và navigate().
   const urlLessonId = searchParams.get('lessonId');
   useEffect(() => {
     if (!urlLessonId || !curriculumModules.length) return;
-    if (String(currentLesson?.id) === String(urlLessonId)) return;
+    if (String(activeLessonIdRef.current) === String(urlLessonId)) return;
 
     for (const m of curriculumModules) {
       const found = (m.lessons || []).find((l) => String(l.id || l.lessonId) === String(urlLessonId));
       if (found) {
         const isReading = String(found.lessonType || found.type || '').toLowerCase() === 'reading';
         const foundId = found.id || found.lessonId;
+        const rawUrl = found.videoUrl || found.video_url || found.mediaUrl || found.media_url || '';
+        const resolvedUrl = rawUrl || (foundId ? lessonVideoCacheRef.current.get(String(foundId)) || '' : '');
+        activeLessonIdRef.current = foundId || null;
+        setVideoError(false);
+        setVideoLoading(!isReading && !resolvedUrl);
         setCurrentLesson({
           id: foundId,
           title: found.title || 'Bài giảng',
@@ -1102,14 +1166,14 @@ export default function LearnPlayerPage() {
           duration: found.durationSeconds ? formatTime(found.durationSeconds) : (found.duration || '25:00'),
           readingContent: found.readingContent || found.content || '',
           attachments: found.attachments || [],
-          videoUrl: found.videoUrl || found.video_url || found.mediaUrl || found.media_url || '',
+          videoUrl: resolvedUrl,
           isFreePreview: Boolean(found.isFreePreview || found.freePreview || found.isPreview)
         });
         setLessonMode(isReading ? 'reading' : 'video');
         break;
       }
     }
-  }, [urlLessonId, curriculumModules, currentLesson?.id]);
+  }, [urlLessonId, curriculumModules]);
 
   // 2. Tải tiến độ học tập toàn diện từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/progress)
   const applyCourseProgressPayload = useCallback((res) => {
@@ -1228,52 +1292,87 @@ export default function LearnPlayerPage() {
     }
   };
 
+  // Đồng bộ danh sách Q&A với state và bộ nhớ đệm theo lessonId
+  const updateQaThreadsWithCache = useCallback((lessonId, updater) => {
+    setQaThreads((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (lessonId && UUID_REGEX.test(String(lessonId))) {
+        qaThreadsCacheRef.current.set(String(lessonId), next);
+      }
+      return next;
+    });
+  }, []);
+
   // Tải danh sách câu hỏi Q&A từ Community Service (mục 5.1 GET /api/v1/lessons/{id}/qa/threads)
   useEffect(() => {
     let isMounted = true;
-    if (authInitialized && currentLesson?.id && UUID_REGEX.test(currentLesson.id)) {
-      communityService.getLessonQaThreads(currentLesson.id, {}, { includeAnswers: true })
-        .then((res) => {
-          const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
-          if (isMounted) {
-            if (Array.isArray(list)) {
-              if (list.length > 0) {
-                const mapped = list.map((t) => ({
-                  id: t.id || t.threadId,
-                  isPinned: Boolean(t.isPinned),
-                  author: t.authorName || t.studentName || (user?.userId && t.studentId === user.userId ? (user.fullName || 'Bạn') : 'Học viên'),
-                  authorRole: t.authorRole || 'Học viên',
-                  avatarBg: 'bg-[#E5382E]',
-                  avatarText: (t.authorName || t.studentName || 'HV').slice(0, 2).toUpperCase(),
-                  time: t.createdAt ? new Date(t.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
-                  title: t.title || 'Câu hỏi thảo luận',
-                  body: t.content || '',
-                  timestamp: t.videoTimestampSeconds ? formatTime(t.videoTimestampSeconds) : '00:00',
-                  status: t.isResolved ? 'resolved' : 'unresolved',
-                  isMine: user?.userId ? t.studentId === user.userId : false,
-                  replies: (t.answers || []).map((a) => ({
-                    id: a.id || a.answerId,
-                    author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Thành viên'),
-                    role: a.authorRole || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
-                    time: a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
-                    body: a.content || ''
-                  }))
-                }));
-                setQaThreads(mapped);
-              } else if (!isDemo) {
-                setQaThreads([]);
-              }
-            }
-          }
-        })
-        .catch((err) => {
-          console.warn(`[LearnPlayer] getLessonQaThreads(${currentLesson.id}) notice:`, err.message);
-        });
+    const lessonId = currentLesson?.id ? String(currentLesson.id) : '';
+    activeLessonIdRef.current = lessonId || null;
+
+    if (!authInitialized || !lessonId || !UUID_REGEX.test(lessonId)) {
+      return undefined;
     }
+
+    const qaFetchKey = `${lessonId}:${user?.userId || 'anon'}`;
+    if (qaThreadsCacheRef.current.has(lessonId)) {
+      setQaThreads(qaThreadsCacheRef.current.get(lessonId));
+      lastFetchedQaKeyRef.current = qaFetchKey;
+      return undefined;
+    }
+
+    if (lastFetchedQaKeyRef.current === qaFetchKey) {
+      return undefined;
+    }
+    lastFetchedQaKeyRef.current = qaFetchKey;
+
+    communityService.getLessonQaThreads(lessonId, {}, { includeAnswers: true })
+      .then((res) => {
+        const list = res?.content || res?.data || (Array.isArray(res) ? res : null);
+        if (!isMounted || activeLessonIdRef.current !== lessonId) return;
+
+        if (Array.isArray(list)) {
+          const currentUser = userRef.current;
+          const mapped = list.length > 0
+            ? list.map((t) => ({
+                id: t.id || t.threadId,
+                isPinned: Boolean(t.isPinned),
+                author: t.authorName || t.studentName || (currentUser?.userId && t.studentId === currentUser.userId ? (currentUser.fullName || 'Bạn') : 'Học viên'),
+                authorRole: t.authorRole || 'Học viên',
+                avatarBg: 'bg-[#E5382E]',
+                avatarText: (t.authorName || t.studentName || 'HV').slice(0, 2).toUpperCase(),
+                time: t.createdAt ? new Date(t.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
+                title: t.title || 'Câu hỏi thảo luận',
+                body: t.content || '',
+                timestamp: t.videoTimestampSeconds ? formatTime(t.videoTimestampSeconds) : '00:00',
+                status: t.isResolved ? 'resolved' : 'unresolved',
+                isMine: currentUser?.userId ? t.studentId === currentUser.userId : false,
+                replies: (t.answers || []).map((a) => ({
+                  id: a.id || a.answerId,
+                  author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Thành viên'),
+                  role: a.authorRole || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
+                  time: a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN') : 'Vừa xong',
+                  body: a.content || ''
+                }))
+              }))
+            : (!isDemo ? [] : null);
+
+          if (mapped !== null) {
+            qaThreadsCacheRef.current.set(lessonId, mapped);
+            setQaThreads(mapped);
+          }
+        }
+      })
+      .catch((err) => {
+        if (lastFetchedQaKeyRef.current === qaFetchKey) {
+          lastFetchedQaKeyRef.current = null;
+        }
+        console.warn(`[LearnPlayer] getLessonQaThreads(${lessonId}) notice:`, err.message);
+      });
+
     return () => {
       isMounted = false;
     };
-  }, [authInitialized, currentLesson?.id, user, formatTime, isDemo]);
+  }, [authInitialized, currentLesson?.id, user?.userId, isDemo]);
 
   // Handle QA Submit (mục 5.1 POST /api/v1/lessons/{lessonId}/qa/threads)
   const handleAskQuestion = async (e) => {
@@ -1326,7 +1425,7 @@ export default function LearnPlayerPage() {
         isMine: true,
         replies: []
       };
-      setQaThreads(prev => [newThread, ...prev]);
+      updateQaThreadsWithCache(lessonId, prev => [newThread, ...prev]);
       if (typeof window.showToast === 'function') {
         window.showToast('Đã đăng thảo luận', 'Câu hỏi của bạn đã được gửi lên diễn đàn bài giảng.', 'success');
       }
@@ -1363,7 +1462,7 @@ export default function LearnPlayerPage() {
             isMine: true,
             replies: []
           };
-          setQaThreads(prev => [newThread, ...prev]);
+          updateQaThreadsWithCache(lessonId, prev => [newThread, ...prev]);
           if (typeof window.showToast === 'function') {
             window.showToast('Đã đăng thảo luận', 'Đã kích hoạt ghi danh và đăng câu hỏi thảo luận thành công!', 'success');
           }
@@ -1396,7 +1495,7 @@ export default function LearnPlayerPage() {
         time: 'Vừa xong',
         body: created?.content || contentText
       };
-      setQaThreads(prev => prev.map(t => t.id === threadId ? {
+      updateQaThreadsWithCache(currentLesson?.id, prev => prev.map(t => t.id === threadId ? {
         ...t,
         replies: [...(t.replies || []), newRep]
       } : t));
@@ -1418,7 +1517,7 @@ export default function LearnPlayerPage() {
   const handleDeleteQa = async (id) => {
     try {
       await communityService.deleteQaThread(id);
-      setQaThreads(prev => prev.filter(t => t.id !== id));
+      updateQaThreadsWithCache(currentLesson?.id, prev => prev.filter(t => t.id !== id));
       if (typeof window.showToast === 'function') {
         window.showToast('Đã xóa', 'Thảo luận đã được gỡ bỏ.', 'info');
       }
@@ -1435,7 +1534,7 @@ export default function LearnPlayerPage() {
   const handleResolveQa = async (threadId) => {
     try {
       await communityService.resolveQaThread(threadId, { isResolved: true });
-      setQaThreads(prev => prev.map(t => t.id === threadId ? { ...t, status: 'resolved' } : t));
+      updateQaThreadsWithCache(currentLesson?.id, prev => prev.map(t => t.id === threadId ? { ...t, status: 'resolved' } : t));
       if (typeof window.showToast === 'function') {
         window.showToast('Đã giải quyết', 'Chủ đề thảo luận đã được đánh dấu hoàn tất.', 'success');
       }
@@ -1458,29 +1557,141 @@ export default function LearnPlayerPage() {
     });
   }, [qaThreads, qaFilter]);
 
-  const handleLessonClick = async (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false) => {
+  const resolvedCommunityCourseId = useMemo(() => {
+    const candidate = courseId || currentLesson?.courseId || courseDetail?.id || '';
+    return candidate && UUID_REGEX.test(String(candidate)) ? String(candidate) : '';
+  }, [courseId, currentLesson?.courseId, courseDetail?.id]);
+
+  // Tải danh sách bản tin thông báo khóa học (GET /api/v1/courses/{courseId}/announcements)
+  const fetchCourseAnnouncementsList = useCallback(async (targetCourseId, page = 0, append = false) => {
+    if (!targetCourseId || !UUID_REGEX.test(String(targetCourseId))) return;
+    if (append) {
+      setAnnouncementsLoadingMore(true);
+    } else {
+      setAnnouncementsLoading(true);
+    }
+
+    try {
+      const res = await communityService.getCourseAnnouncements(targetCourseId, { page, size: 10 });
+      const items = Array.isArray(res?.content) ? res.content : [];
+      setAnnouncements((prev) => {
+        if (!append) return items;
+        const existingIds = new Set(prev.map((item) => String(item.id || item.announcementId)));
+        const uniqueNext = items.filter((item) => !existingIds.has(String(item.id || item.announcementId)));
+        return [...prev, ...uniqueNext];
+      });
+      setAnnouncementsMeta({
+        totalElements: typeof res?.totalElements === 'number' ? res.totalElements : items.length,
+        totalPages: typeof res?.totalPages === 'number' ? res.totalPages : (items.length > 0 ? 1 : 0),
+        page: typeof res?.page === 'number' ? res.page : page,
+        isLast: Boolean(res?.isLast ?? true)
+      });
+    } finally {
+      if (append) {
+        setAnnouncementsLoadingMore(false);
+      } else {
+        setAnnouncementsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authInitialized || !resolvedCommunityCourseId) return;
+    if (announcementsFetchedCourseIdRef.current === resolvedCommunityCourseId) return;
+
+    announcementsFetchedCourseIdRef.current = resolvedCommunityCourseId;
+    announcementDetailCacheRef.current.clear();
+    activeAnnouncementIdRef.current = null;
+    setSelectedAnnouncementId(null);
+    setSelectedAnnouncement(null);
+    setAnnouncementDetailError('');
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, 0, false);
+  }, [authInitialized, resolvedCommunityCourseId, fetchCourseAnnouncementsList]);
+
+  // Xem chi tiết 1 bản tin thông báo (GET /api/v1/courses/{courseId}/announcements/{id})
+  const handleSelectAnnouncement = useCallback(async (item) => {
+    const annId = String(item?.id || item?.announcementId || '');
+    if (!annId || !resolvedCommunityCourseId) return;
+
+    activeAnnouncementIdRef.current = annId;
+    setSelectedAnnouncementId(annId);
+    setAnnouncementDetailError('');
+
+    const cached = announcementDetailCacheRef.current.get(annId);
+    setSelectedAnnouncement(cached || item);
+    setAnnouncementDetailLoading(!cached);
+
+    try {
+      const detail = await communityService.getAnnouncementById(resolvedCommunityCourseId, annId);
+      if (activeAnnouncementIdRef.current !== annId) return;
+      const merged = detail ? { ...item, ...detail } : item;
+      announcementDetailCacheRef.current.set(annId, merged);
+      setSelectedAnnouncement(merged);
+      setAnnouncements((prev) =>
+        prev.map((row) => (String(row.id || row.announcementId) === annId ? { ...row, ...merged } : row))
+      );
+    } catch (err) {
+      if (activeAnnouncementIdRef.current !== annId) return;
+      const msg = extractProblemMessage(err, 'Không thể tải chi tiết thông báo.');
+      setAnnouncementDetailError(msg);
+    } finally {
+      if (activeAnnouncementIdRef.current === annId) {
+        setAnnouncementDetailLoading(false);
+      }
+    }
+  }, [resolvedCommunityCourseId]);
+
+  const handleBackToAnnouncements = useCallback(() => {
+    activeAnnouncementIdRef.current = null;
+    setSelectedAnnouncementId(null);
+    setSelectedAnnouncement(null);
+    setAnnouncementDetailError('');
+    setAnnouncementDetailLoading(false);
+  }, []);
+
+  const handleLoadMoreAnnouncements = useCallback(() => {
+    if (!resolvedCommunityCourseId || announcementsLoadingMore || announcementsMeta.isLast) return;
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, announcementsMeta.page + 1, true);
+  }, [resolvedCommunityCourseId, announcementsLoadingMore, announcementsMeta.isLast, announcementsMeta.page, fetchCourseAnnouncementsList]);
+
+  const handleRefreshAnnouncements = useCallback(() => {
+    if (!resolvedCommunityCourseId || announcementsLoading) return;
+    announcementDetailCacheRef.current.clear();
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, 0, false);
+  }, [resolvedCommunityCourseId, announcementsLoading, fetchCourseAnnouncementsList]);
+
+  const handleLessonClick = (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false) => {
     if (isLocked) {
       setLockedLessonModal({ isOpen: true, title });
       return;
     }
     const targetId = lessonId || `les-${Date.now()}`;
+    const nextType = type || 'video';
+    const isReading = nextType === 'reading';
+    const resolvedVideoUrl = videoUrl || (lessonId ? lessonVideoCacheRef.current.get(String(lessonId)) || '' : '');
+    if (String(currentLesson?.id) === String(targetId)) {
+      return;
+    }
+
+    activeLessonIdRef.current = targetId;
     setIsPreviewOnlyPlayback(Boolean(isPreviewMode || isPreviewAccess || isCourseEnrolled !== true));
+    setVideoError(false);
+    setVideoLoading(!isReading && !resolvedVideoUrl);
     setCurrentLesson({
       id: targetId,
       title,
-      type: type || 'video',
+      type: nextType,
       duration: '25:00',
       readingContent: readingContent || '',
       attachments: attachments || [],
-      videoUrl: videoUrl || '',
+      videoUrl: resolvedVideoUrl,
       isFreePreview: Boolean(isFreePreview)
     });
-    setLessonMode(type || 'video');
+    setLessonMode(nextType);
     setCurrentTime(0);
     setSeekState({ seconds: 0, trigger: 0 });
-    setAutoPlayVideo(type === 'video');
-    setVideoError(false);
-    setIsPlaying(type === 'video');
+    setAutoPlayVideo(nextType === 'video');
+    setIsPlaying(nextType === 'video');
     if (targetId) {
       const params = new URLSearchParams(searchParams);
       if (params.get('lessonId') !== targetId) {
@@ -1523,35 +1734,57 @@ export default function LearnPlayerPage() {
                 Ngoại tuyến — lưu cục bộ
               </span>
             )}
-            <div className="hidden md:flex items-center gap-3 text-xs sm:text-sm font-mono">
-              <span className="text-[#6E6E7A]">Tiến độ khóa học:</span>
-              <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
-                <div
-                  className="h-full bg-[#E5382E] rounded-full transition-all duration-500"
-                  style={{ width: `${displayCourseProgress}%` }}
-                ></div>
+            {isAuthenticated && (
+              <div className="hidden md:flex items-center gap-3 text-xs sm:text-sm font-mono">
+                <span className="text-[#6E6E7A]">Tiến độ khóa học:</span>
+                <div className="w-32 lg:w-44 h-2.5 rounded-full bg-slate-100 border border-[#ECECF1] overflow-hidden">
+                  <div
+                    className="h-full bg-[#E5382E] rounded-full transition-all duration-500"
+                    style={{ width: `${displayCourseProgress}%` }}
+                  ></div>
+                </div>
+                <span className="text-[#E5382E] font-bold text-sm sm:text-base">{displayCourseProgress}%</span>
               </div>
-              <span className="text-[#E5382E] font-bold text-sm sm:text-base">{displayCourseProgress}%</span>
-            </div>
+            )}
 
-            <NotificationCenter
-              variant="default"
-              buttonClassName="tactile-btn relative w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
-              iconClassName="text-2xl text-[#6E6E7A]"
-              badgeSizeClassName="min-w-[20px] h-[20px] text-[11px]"
-            />
+            {isAuthenticated ? (
+              <>
+                <NotificationCenter
+                  variant="default"
+                  buttonClassName="tactile-btn relative w-11 h-11 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer flex items-center justify-center"
+                  iconClassName="text-2xl text-[#6E6E7A]"
+                  badgeSizeClassName="min-w-[20px] h-[20px] text-[11px]"
+                />
 
-            <RoleSwitcher
-              currentRole={SYSTEM_ROLES.STUDENT}
-              buttonLabel="Học viên"
-              buttonClassName="tactile-btn flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
-            />
+                <RoleSwitcher
+                  currentRole={SYSTEM_ROLES.STUDENT}
+                  displayName={user?.fullName || user?.userName || 'Học viên'}
+                  subtitle="Học viên"
+                  buttonClassName="tactile-btn flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border border-[#ECECF1] bg-[#F7F7F9] hover:bg-slate-100 text-[#17171C] transition-colors cursor-pointer"
+                />
+              </>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/login"
+                  className="tactile-btn px-3.5 py-2 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] font-bold text-xs sm:text-sm transition-colors"
+                >
+                  Đăng nhập
+                </Link>
+                <Link
+                  to="/register"
+                  className="hidden sm:inline-flex tactile-btn px-3.5 py-2 rounded-xl bg-[#0B4B52] hover:bg-[#093A40] text-white font-bold text-xs sm:text-sm transition-colors"
+                >
+                  Đăng ký miễn phí
+                </Link>
+              </div>
+            )}
 
             <Link
               to={backHomePath}
               className="tactile-btn px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-xs sm:text-sm shadow-md transition-all"
             >
-              Rời Studio
+              Quay lại
             </Link>
           </div>
         </div>
@@ -1646,6 +1879,7 @@ export default function LearnPlayerPage() {
                 <VideoPlayerEmbed
                   url={currentLesson?.videoUrl || ''}
                   title={currentLesson?.title || 'Video bài giảng'}
+                  isLoading={videoLoading}
                   autoPlay={autoPlayVideo}
                   playbackRate={playbackSpeed}
                   startAtSeconds={seekState.seconds}
@@ -1771,7 +2005,10 @@ export default function LearnPlayerPage() {
             </div>
           ) : (
             /* Mode Reading */
-            <div className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6 animate-pop-in">
+            <div
+              key={currentLesson?.id || 'reading'}
+              className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6 transition-opacity duration-150"
+            >
               <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1]">
                 <div className="flex items-center gap-2.5 text-blue-600">
                   <span className="material-symbols-outlined text-2xl sm:text-3xl">article</span>
@@ -1849,6 +2086,15 @@ export default function LearnPlayerPage() {
                 }`}
               >
                 Tài liệu kèm theo
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('community')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'community' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Cộng đồng ({announcementsMeta.totalElements || announcements.length})
               </button>
             </div>
 
@@ -2094,6 +2340,200 @@ export default function LearnPlayerPage() {
                 )}
               </div>
             )}
+
+            {/* TAB 5: COMMUNITY ANNOUNCEMENTS */}
+            {activeTab === 'community' && (
+              <div className="space-y-5">
+                {selectedAnnouncementId ? (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={handleBackToAnnouncements}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-2 -ml-2 rounded-lg text-xs sm:text-sm font-semibold text-[#3F3F49] hover:text-[#0E1424] hover:bg-slate-100 transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-lg">arrow_back</span>
+                        <span>Quay lại danh sách</span>
+                      </button>
+                      {announcementDetailLoading && (
+                        <span className="text-xs text-[#6E6E7A]">Đang đồng bộ chi tiết...</span>
+                      )}
+                    </div>
+
+                    {announcementDetailError && (
+                      <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs sm:text-sm text-rose-800">{announcementDetailError}</p>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAnnouncement(selectedAnnouncement || { id: selectedAnnouncementId })}
+                          className="px-3.5 py-2 rounded-lg bg-white border border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer self-start sm:self-auto"
+                        >
+                          Thử lại
+                        </button>
+                      </div>
+                    )}
+
+                    {announcementDetailLoading && !selectedAnnouncement?.content ? (
+                      <div className="space-y-3 py-4 animate-pulse" aria-busy="true">
+                        <div className="h-6 bg-slate-100 rounded w-3/4" />
+                        <div className="h-4 bg-slate-100 rounded w-1/3" />
+                        <div className="pt-4 space-y-2.5 border-t border-[#ECECF1]">
+                          <div className="h-4 bg-slate-100 rounded w-full" />
+                          <div className="h-4 bg-slate-100 rounded w-11/12" />
+                          <div className="h-4 bg-slate-100 rounded w-4/5" />
+                        </div>
+                      </div>
+                    ) : selectedAnnouncement ? (
+                      <article className="space-y-4">
+                        <header className="space-y-2 pb-4 border-b border-[#ECECF1]">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424] leading-snug tracking-tight [text-wrap:balance]">
+                              {selectedAnnouncement.title || 'Thông báo khóa học'}
+                            </h3>
+                            {selectedAnnouncement.updatedAt &&
+                              selectedAnnouncement.createdAt &&
+                              selectedAnnouncement.updatedAt !== selectedAnnouncement.createdAt && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-slate-100 text-[#475467]">
+                                  Đã chỉnh sửa
+                                </span>
+                              )}
+                          </div>
+                          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#6E6E7A]">
+                            <span className="font-semibold text-[#3F3F49]">
+                              {selectedAnnouncement.authorName || selectedAnnouncement.instructorName || 'Giảng viên khóa học'}
+                            </span>
+                            <span aria-hidden="true">•</span>
+                            <span>{formatAnnouncementDate(selectedAnnouncement.createdAt || selectedAnnouncement.publishedAt)}</span>
+                            {selectedAnnouncement.updatedAt &&
+                              selectedAnnouncement.createdAt &&
+                              selectedAnnouncement.updatedAt !== selectedAnnouncement.createdAt && (
+                                <>
+                                  <span aria-hidden="true">•</span>
+                                  <span>Cập nhật {formatAnnouncementDate(selectedAnnouncement.updatedAt)}</span>
+                                </>
+                              )}
+                          </div>
+                        </header>
+
+                        <div className="text-sm sm:text-base text-[#3F3F49] leading-relaxed whitespace-pre-line max-w-[65ch] [text-wrap:pretty]">
+                          {selectedAnnouncement.content || 'Thông báo này chưa có nội dung chi tiết.'}
+                        </div>
+                      </article>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#ECECF1]">
+                      <div className="space-y-1">
+                        <h3 className="font-extrabold text-base sm:text-lg text-[#0E1424] tracking-tight">
+                          Thông báo cộng đồng
+                        </h3>
+                        <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-[65ch]">
+                          Bản tin mới nhất, lịch học và tài liệu bổ sung từ giảng viên cho khóa học này.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRefreshAnnouncements}
+                        disabled={announcementsLoading || !resolvedCommunityCourseId}
+                        aria-label="Làm mới danh sách thông báo"
+                        title="Làm mới"
+                        className="w-10 h-10 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#3F3F49] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <span className={`material-symbols-outlined text-lg ${announcementsLoading ? 'animate-spin' : ''}`}>
+                          refresh
+                        </span>
+                      </button>
+                    </div>
+
+                    {!resolvedCommunityCourseId ? (
+                      <div className="py-10 text-center text-xs sm:text-sm text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
+                        Không xác định được mã khóa học để tải thông báo cộng đồng.
+                      </div>
+                    ) : announcementsLoading ? (
+                      <div className="divide-y divide-[#ECECF1] animate-pulse" aria-busy="true">
+                        {[0, 1, 2].map((i) => (
+                          <div key={i} className="py-4 space-y-2.5">
+                            <div className="h-4 bg-slate-100 rounded w-2/3" />
+                            <div className="h-3.5 bg-slate-100 rounded w-full" />
+                            <div className="h-3 bg-slate-100 rounded w-1/4" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : announcements.length === 0 ? (
+                      <div className="py-10 text-center text-xs sm:text-sm text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
+                        Chưa có thông báo nào từ cộng đồng khóa học này.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="divide-y divide-[#ECECF1]">
+                          {announcements.map((item) => {
+                            const annId = item.id || item.announcementId;
+                            const isEdited = Boolean(
+                              item.updatedAt && item.createdAt && item.updatedAt !== item.createdAt
+                            );
+                            return (
+                              <button
+                                key={annId}
+                                type="button"
+                                onClick={() => handleSelectAnnouncement(item)}
+                                className="w-full py-4 px-2 -mx-2 rounded-xl text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer group flex items-start justify-between gap-4"
+                              >
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <h4 className="font-bold text-sm sm:text-base text-[#0E1424] group-hover:text-[#E5382E] transition-colors">
+                                      {item.title || 'Thông báo khóa học'}
+                                    </h4>
+                                    {isEdited && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-[#475467]">
+                                        Đã sửa
+                                      </span>
+                                    )}
+                                  </div>
+                                  {item.content && (
+                                    <p className="text-xs sm:text-sm text-[#3F3F49] leading-relaxed line-clamp-2 max-w-[65ch]">
+                                      {item.content}
+                                    </p>
+                                  )}
+                                  <div className="flex items-center gap-2 text-xs text-[#6E6E7A] pt-0.5">
+                                    {(item.authorName || item.instructorName) && (
+                                      <>
+                                        <span className="font-medium text-[#3F3F49]">
+                                          {item.authorName || item.instructorName}
+                                        </span>
+                                        <span aria-hidden="true">•</span>
+                                      </>
+                                    )}
+                                    <span>{formatAnnouncementDate(item.createdAt || item.publishedAt)}</span>
+                                  </div>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#6E6E7A] group-hover:text-[#E5382E] shrink-0 pt-1 transition-colors">
+                                  <span className="hidden sm:inline">Chi tiết</span>
+                                  <span className="material-symbols-outlined text-base">chevron_right</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {!announcementsMeta.isLast && (
+                          <div className="pt-2 flex justify-center">
+                            <button
+                              type="button"
+                              onClick={handleLoadMoreAnnouncements}
+                              disabled={announcementsLoadingMore}
+                              className="px-5 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                              {announcementsLoadingMore ? 'Đang tải thêm...' : 'Xem thêm thông báo'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -2137,7 +2577,7 @@ export default function LearnPlayerPage() {
                       }`}
                     >
                       <div className="font-extrabold text-sm sm:text-base text-[#0E1424] flex items-center justify-between">
-                        <span>{mod.title || `Chương ${mIdx + 1}`}</span>
+                        <span>{formatChapterTitle(mod.title, mIdx)}</span>
                         <span
                           className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             hasActiveLesson
@@ -2195,12 +2635,12 @@ export default function LearnPlayerPage() {
                                   isPreviewOnlyItem
                                 )
                               }
-                              className={`flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer transition-colors ${
+                              className={`flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer border transition-colors ${
                                 isActive
-                                  ? 'bg-white rounded-xl border border-[#FBD8D6] font-bold text-[#E5382E] shadow-xs'
+                                  ? 'bg-white border-[#FBD8D6] font-bold text-[#E5382E] shadow-xs'
                                   : isLocked
-                                  ? 'text-[#6E6E7A] opacity-60 hover:opacity-100'
-                                  : 'hover:text-[#E5382E]'
+                                  ? 'border-transparent text-[#6E6E7A] opacity-60 hover:opacity-100'
+                                  : 'border-transparent hover:text-[#E5382E]'
                               }`}
                             >
                               <span className="flex items-center gap-1.5 truncate">

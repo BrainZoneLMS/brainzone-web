@@ -170,14 +170,26 @@ export function useNotifications(options = {}) {
       setActionLoading(true);
       try {
         const res = await notificationService.markAsRead(id);
-        const updated = normalizeNotification(res?.data ?? res);
+        const rawPayload = res?.data ?? res;
+        const hasBody =
+          rawPayload && typeof rawPayload === 'object' && Object.keys(rawPayload).length > 0;
+        const updated = hasBody ? normalizeNotification(rawPayload) : null;
+        const readAtFallback = updated?.readAt || new Date().toISOString();
 
         let wasUnread = false;
         setNotifications((prev) => {
           const existing = prev.find((item) => item.id === id);
           wasUnread = existing ? !existing.isRead : true;
           const mapped = prev.map((item) =>
-            item.id === id ? { ...item, ...updated, isRead: true, read: true } : item
+            item.id === id
+              ? {
+                  ...item,
+                  ...(updated && updated.id ? updated : {}),
+                  isRead: true,
+                  read: true,
+                  readAt: updated?.readAt || item.readAt || readAtFallback
+                }
+              : item
           );
           if (filtersRef.current.isRead === false) {
             return mapped.filter((item) => !item.isRead);
@@ -185,9 +197,17 @@ export function useNotifications(options = {}) {
           return mapped;
         });
         setUnreadCount((prev) => (wasUnread ? Math.max(0, prev - 1) : prev));
-        if (selectedNotification?.id === id) {
-          setSelectedNotification((prev) => ({ ...prev, ...updated, isRead: true, read: true }));
-        }
+        setSelectedNotification((prev) =>
+          prev?.id === id
+            ? {
+                ...prev,
+                ...(updated && updated.id ? updated : {}),
+                isRead: true,
+                read: true,
+                readAt: updated?.readAt || prev.readAt || readAtFallback
+              }
+            : prev
+        );
         fetchUnreadCount();
         return updated;
       } catch (err) {
@@ -198,7 +218,7 @@ export function useNotifications(options = {}) {
         setActionLoading(false);
       }
     },
-    [selectedNotification, fetchUnreadCount]
+    [fetchUnreadCount]
   );
 
   /**

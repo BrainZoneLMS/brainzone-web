@@ -21,7 +21,7 @@ export default function InstructorAnnouncementsTab({
                   <button
                     type="button"
                     onClick={handleOpenCreateAnnouncement}
-                    className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto transition-colors"
+                    className="h-9 sm:h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">campaign</span>
                     <span>Tạo Bản Tin Mới</span>
@@ -42,7 +42,7 @@ export default function InstructorAnnouncementsTab({
                       <button
                         type="button"
                         onClick={handleOpenCreateAnnouncement}
-                        className="px-4 py-2 rounded-xl bg-[#D92D20] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#A8241D] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-base">campaign</span>
                         <span>Tạo Bản Tin Đầu Tiên</span>

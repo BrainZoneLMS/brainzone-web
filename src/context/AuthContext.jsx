@@ -100,12 +100,18 @@ export function AuthProvider({ children }) {
     const handleTokenRefreshed = (e) => {
       const nextToken = e?.detail?.accessToken || tokenStorage.getAccessToken();
       if (nextToken) {
-        setAccessToken(nextToken);
+        setAccessToken((prevToken) => (prevToken === nextToken ? prevToken : nextToken));
         const tokenRoles = extractRolesFromToken(nextToken, tokenStorage.getCurrentUser());
         if (tokenRoles.length > 0) {
           setUser((prev) => {
-            const nextUser = prev ? { ...prev, roles: tokenRoles } : prev;
-            if (nextUser) tokenStorage.setCurrentUser(nextUser);
+            if (!prev) return prev;
+            const prevRoles = Array.isArray(prev.roles) ? prev.roles : [];
+            const sameRoles =
+              prevRoles.length === tokenRoles.length &&
+              prevRoles.every((role, idx) => role === tokenRoles[idx]);
+            if (sameRoles) return prev;
+            const nextUser = { ...prev, roles: tokenRoles };
+            tokenStorage.setCurrentUser(nextUser);
             return nextUser;
           });
         }
@@ -212,14 +218,16 @@ export function AuthProvider({ children }) {
    * Đăng ký tài khoản học viên mới
    * POST /api/v1/auth/register
    */
-  const register = async ({ fullName, email, password, confirmPassword }) => {
+  const register = async ({ fullName, email, password, confirmPassword, captchaId, captchaAnswer }) => {
     setLoading(true);
     try {
       const res = await authController.register({
         fullName,
         email,
         password,
-        confirmPassword
+        confirmPassword,
+        captchaId,
+        captchaAnswer
       });
       return res?.data || res;
     } finally {

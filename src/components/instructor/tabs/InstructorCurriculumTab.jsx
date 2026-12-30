@@ -54,7 +54,7 @@ export default function InstructorCurriculumTab({
                       type="button"
                       disabled={isCourseLocked}
                       onClick={handleOpenAddModule}
-                      className="h-9 sm:h-10 px-4 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      className="h-9 sm:h-10 px-4 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       <span className="material-symbols-outlined text-base">add</span>
                       <span>Thêm Module</span>
@@ -77,7 +77,7 @@ export default function InstructorCurriculumTab({
                         type="button"
                         disabled={isCourseLocked}
                         onClick={handleOpenAddModule}
-                        className="px-4 py-2 rounded-xl bg-[#D92D20] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="px-4 py-2 rounded-xl bg-[#A8241D] text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <span className="material-symbols-outlined text-base">add</span>
                         <span>Thêm Module Mới</span>
@@ -102,7 +102,7 @@ export default function InstructorCurriculumTab({
                             </span>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-bold text-[#D92D20]">
+                                <span className="text-xs font-bold text-[#A8241D]">
                                   Module {modIdx + 1}
                                 </span>
                                 {mod.hasDraftEdits && (
@@ -152,7 +152,7 @@ export default function InstructorCurriculumTab({
                               onClick={() => handleOpenAddLesson(modIdx)}
                               className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAECF0] hover:bg-slate-50 text-xs font-bold text-[#344054] flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                             >
-                              <span className="material-symbols-outlined text-sm text-[#D92D20]">add</span>
+                              <span className="material-symbols-outlined text-sm text-[#A8241D]">add</span>
                               <span>Bài học</span>
                             </button>
                             <button
@@ -225,7 +225,7 @@ export default function InstructorCurriculumTab({
                                           disabled={isCourseLocked}
                                           checked={Boolean(les.freePreview)}
                                           onChange={(e) => handleToggleLessonFreePreview(modIdx, lesIdx, e.target.checked)}
-                                          className="rounded text-[#D92D20] focus:ring-[#D92D20] disabled:cursor-not-allowed"
+                                          className="rounded text-[#A8241D] focus:ring-[#A8241D] disabled:cursor-not-allowed"
                                         />
                                         <span>Xem thử</span>
                                       </label>

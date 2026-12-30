@@ -67,11 +67,11 @@ export default function InstructorPerformanceChart({
             {
               label: 'Số lượt nộp bài',
               data: counts,
-              backgroundColor: 'rgba(217, 45, 32, 0.82)',
-              borderColor: '#D92D20',
-              borderWidth: 1,
-              borderRadius: 8,
-              maxBarThickness: 48
+              backgroundColor: 'rgba(168, 36, 29, 0.85)',
+              hoverBackgroundColor: '#881B15',
+              borderWidth: 0,
+              borderRadius: 6,
+              maxBarThickness: 44
             }
           ]
         },
@@ -82,29 +82,31 @@ export default function InstructorPerformanceChart({
             legend: { display: false },
             tooltip: {
               backgroundColor: '#101828',
-              titleFont: { family: 'Be Vietnam Pro', size: 12, weight: 'bold' },
-              bodyFont: { family: 'JetBrains Mono', size: 12 },
+              titleFont: { family: 'Be Vietnam Pro', size: 12, weight: '600' },
+              bodyFont: { family: 'Be Vietnam Pro', size: 12 },
               padding: 10,
               cornerRadius: 8,
               callbacks: {
-                label: (context) => ` ${context.parsed.y} lượt thi`
+                label: (context) => ` ${context.parsed.y} lượt nộp bài`
               }
             }
           },
           scales: {
             x: {
               grid: { display: false },
+              border: { display: false },
               ticks: {
-                font: { family: 'JetBrains Mono', size: 11 },
+                font: { family: 'Be Vietnam Pro', size: 11 },
                 color: '#667085'
               }
             },
             y: {
               beginAtZero: true,
-              grid: { color: 'rgba(0, 0, 0, 0.04)' },
+              border: { display: false },
+              grid: { color: 'rgba(16, 24, 40, 0.05)' },
               ticks: {
                 precision: 0,
-                font: { family: 'JetBrains Mono', size: 11 },
+                font: { family: 'Be Vietnam Pro', size: 11 },
                 color: '#667085'
               }
             }
@@ -128,39 +130,41 @@ export default function InstructorPerformanceChart({
               type: 'bar',
               label: 'Tổng lượt thi',
               data: attemptsData,
-              backgroundColor: 'rgba(217, 45, 32, 0.78)',
-              borderColor: '#D92D20',
-              borderWidth: 1,
-              borderRadius: 8,
-              maxBarThickness: 40,
+              backgroundColor: 'rgba(168, 36, 29, 0.82)',
+              hoverBackgroundColor: '#881B15',
+              borderWidth: 0,
+              borderRadius: 6,
+              maxBarThickness: 38,
               yAxisID: 'y'
             },
             {
               type: 'line',
               label: 'Tỷ lệ đạt (%)',
               data: passRateData,
-              borderColor: '#10B981',
-              backgroundColor: 'rgba(16, 185, 129, 0.08)',
-              tension: 0.3,
-              borderWidth: 2.5,
+              borderColor: '#067647',
+              backgroundColor: 'rgba(6, 118, 71, 0.08)',
+              tension: 0.35,
+              borderWidth: 2.25,
               pointRadius: 4,
+              pointHoverRadius: 5,
               pointBackgroundColor: '#FFFFFF',
-              pointBorderColor: '#10B981',
+              pointBorderColor: '#067647',
               pointBorderWidth: 2,
               yAxisID: 'y1'
             },
             {
               type: 'line',
-              label: 'Điểm trung bình (%)',
+              label: 'Điểm TB (%)',
               data: avgScoreData,
-              borderColor: '#2563EB',
+              borderColor: '#1D4ED8',
               backgroundColor: 'transparent',
               borderDash: [4, 4],
-              tension: 0.3,
+              tension: 0.35,
               borderWidth: 2,
               pointRadius: 3.5,
+              pointHoverRadius: 5,
               pointBackgroundColor: '#FFFFFF',
-              pointBorderColor: '#2563EB',
+              pointBorderColor: '#1D4ED8',
               pointBorderWidth: 2,
               yAxisID: 'y1'
             }
@@ -177,8 +181,8 @@ export default function InstructorPerformanceChart({
             legend: { display: false },
             tooltip: {
               backgroundColor: '#101828',
-              titleFont: { family: 'Be Vietnam Pro', size: 12, weight: 'bold' },
-              bodyFont: { family: 'JetBrains Mono', size: 12 },
+              titleFont: { family: 'Be Vietnam Pro', size: 12, weight: '600' },
+              bodyFont: { family: 'Be Vietnam Pro', size: 12 },
               padding: 10,
               cornerRadius: 8,
               boxPadding: 4
@@ -187,6 +191,7 @@ export default function InstructorPerformanceChart({
           scales: {
             x: {
               grid: { display: false },
+              border: { display: false },
               ticks: {
                 font: { family: 'Be Vietnam Pro', size: 11 },
                 color: '#667085'
@@ -197,10 +202,11 @@ export default function InstructorPerformanceChart({
               display: true,
               position: 'left',
               beginAtZero: true,
-              grid: { color: 'rgba(0, 0, 0, 0.04)' },
+              border: { display: false },
+              grid: { color: 'rgba(16, 24, 40, 0.05)' },
               ticks: {
                 precision: 0,
-                font: { family: 'JetBrains Mono', size: 11 },
+                font: { family: 'Be Vietnam Pro', size: 11 },
                 color: '#667085'
               }
             },
@@ -210,10 +216,11 @@ export default function InstructorPerformanceChart({
               position: 'right',
               min: 0,
               max: 100,
+              border: { display: false },
               grid: { drawOnChartArea: false },
               ticks: {
-                font: { family: 'JetBrains Mono', size: 11 },
-                color: '#10B981',
+                font: { family: 'Be Vietnam Pro', size: 11 },
+                color: '#067647',
                 callback: (val) => `${val}%`
               }
             }
@@ -232,25 +239,28 @@ export default function InstructorPerformanceChart({
 
   if (loading) {
     return (
-      <div className="bg-white rounded-2xl border border-[#EAECF0] p-10 shadow-xs flex flex-col items-center justify-center gap-2.5 text-xs text-[#667085]">
-        <span className="material-symbols-outlined text-2xl animate-spin text-[#D92D20]">progress_activity</span>
-        <span>Đang đồng bộ biểu đồ thống kê từ máy chủ...</span>
+      <div className="studio-card px-6 py-12 flex flex-col items-center justify-center gap-2.5 text-[13px] text-[#667085]">
+        <span className="material-symbols-outlined text-[24px] animate-spin text-[#A8241D]">
+          progress_activity
+        </span>
+        <span>Đang tải biểu đồ thống kê...</span>
       </div>
     );
   }
 
   if (!hasAnyChartData) {
     return (
-      <div className="bg-white rounded-2xl border border-[#EAECF0] p-8 shadow-xs text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-500 border border-slate-200 flex items-center justify-center mx-auto">
-          <span className="material-symbols-outlined text-2xl">monitoring</span>
-        </div>
-        <div>
-          <h4 className="text-sm font-bold text-[#101828]">
-            Chưa Có Dữ Liệu Lượt Thi Quiz Cho Khóa Học Này
+      <div className="studio-card px-6 py-10 text-center space-y-2.5">
+        <span className="w-11 h-11 rounded-2xl bg-[#F2F4F7] text-[#667085] inline-flex items-center justify-center">
+          <span className="material-symbols-outlined text-[22px]">monitoring</span>
+        </span>
+        <div className="space-y-1">
+          <h4 className="text-[14.5px] font-bold text-[#101828]">
+            Chưa có dữ liệu lượt thi
           </h4>
-          <p className="text-xs text-[#667085] max-w-md mx-auto mt-1 leading-relaxed">
-            Khóa học <strong>"{courseTitle}"</strong> hiện có {enrolledStudents.toLocaleString('vi-VN')} học viên ghi danh nhưng chưa phát sinh lượt làm bài kiểm tra nào. Biểu đồ phổ điểm và tỷ lệ đạt sẽ tự động cập nhật khi có bài thi được nộp.
+          <p className="text-[13px] text-[#667085] max-w-md mx-auto leading-relaxed">
+            Khóa học <strong className="font-semibold text-[#344054]">{courseTitle}</strong> hiện có{' '}
+            {enrolledStudents.toLocaleString('vi-VN')} học viên ghi danh nhưng chưa phát sinh bài nộp kiểm tra. Biểu đồ sẽ tự động hiển thị khi có lượt thi.
           </p>
         </div>
       </div>
@@ -258,42 +268,42 @@ export default function InstructorPerformanceChart({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F2F4F7] pb-3">
+    <div className="studio-card overflow-hidden">
+      <div className="px-6 py-4 border-b border-[#F2F4F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold text-[#101828]">
+          <h3 className="text-[16px] font-bold text-[#101828] tracking-[-0.02em]">
             {effectiveMode === 'distribution'
-              ? 'Phổ Điểm Thực Tế Các Bài Kiểm Tra (Score Distribution)'
-              : 'Hiệu Suất & Tỷ Lệ Đạt Quiz Theo Chương Mục'}
+              ? 'Phổ điểm các bài kiểm tra'
+              : 'Hiệu suất kiểm tra theo chương'}
           </h3>
-          <p className="text-xs text-[#667085] mt-0.5">
+          <p className="text-[12.5px] text-[#667085] mt-0.5">
             {effectiveMode === 'distribution'
-              ? 'Số lượng lượt nộp bài phân bổ theo từng khoảng điểm phần trăm'
-              : 'Dữ liệu thực tế từ hệ thống khảo thí (Assessment Service)'}
+              ? 'Số lượng lượt nộp bài theo từng khoảng điểm phần trăm.'
+              : 'So sánh lượt thi, tỷ lệ đạt và điểm trung bình giữa các chương có bài kiểm tra.'}
           </p>
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
           {hasModuleAttempts && hasDistributionData && (
-            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-[#EAECF0] text-[11px] font-semibold">
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-[#F2F4F7] text-[12px]">
               <button
                 type="button"
                 onClick={() => setChartMode('modules')}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                   effectiveMode === 'modules'
-                    ? 'bg-white text-[#101828] shadow-2xs'
-                    : 'text-[#667085] hover:text-[#101828]'
+                    ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                    : 'text-[#667085] font-medium hover:text-[#101828]'
                 }`}
               >
-                Theo module
+                Theo chương
               </button>
               <button
                 type="button"
                 onClick={() => setChartMode('distribution')}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                   effectiveMode === 'distribution'
-                    ? 'bg-white text-[#101828] shadow-2xs'
-                    : 'text-[#667085] hover:text-[#101828]'
+                    ? 'bg-white text-[#101828] font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
+                    : 'text-[#667085] font-medium hover:text-[#101828]'
                 }`}
               >
                 Phổ điểm
@@ -302,31 +312,33 @@ export default function InstructorPerformanceChart({
           )}
 
           {effectiveMode === 'modules' ? (
-            <div className="flex items-center gap-3 text-xs font-semibold">
-              <div className="flex items-center gap-1.5 text-[#D92D20]">
-                <span className="w-2.5 h-2.5 bg-[#D92D20]/80 rounded-xs inline-block" />
+            <div className="flex items-center gap-3 text-[12px] font-medium text-[#475467]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 bg-[#A8241D] rounded-xs inline-block" />
                 <span>Lượt thi</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-emerald-700">
-                <span className="w-3 h-0.5 bg-emerald-500 rounded-full inline-block" />
-                <span>Tỷ lệ đạt (%)</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-blue-700">
-                <span className="w-3 h-0.5 border-b-2 border-dashed border-blue-600 inline-block" />
-                <span>Điểm TB (%)</span>
-              </div>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-[#067647] rounded-full inline-block" />
+                <span>Tỷ lệ đạt</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 border-b-2 border-dashed border-[#1D4ED8] inline-block" />
+                <span>Điểm TB</span>
+              </span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#D92D20]">
-              <span className="w-2.5 h-2.5 bg-[#D92D20]/80 rounded-xs inline-block" />
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475467]">
+              <span className="w-2.5 h-2.5 bg-[#A8241D] rounded-xs inline-block" />
               <span>Số lượt nộp bài</span>
-            </div>
+            </span>
           )}
         </div>
       </div>
 
-      <div className="h-72 w-full relative">
-        <canvas ref={canvasRef} />
+      <div className="p-5 sm:p-6">
+        <div className="h-[280px] w-full relative">
+          <canvas ref={canvasRef} />
+        </div>
       </div>
     </div>
   );

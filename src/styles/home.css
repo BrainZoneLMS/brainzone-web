@@ -175,8 +175,6 @@ main h1,main h2,main h3,main p,main a,main span{overflow-wrap:anywhere}
 .ph{background:linear-gradient(135deg,#E9EEF3,#DCE6E6);overflow:hidden;position:relative}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
 img.is-broken{opacity:0}
-.navlink{font-size:15px;font-weight:600;color:#17171C;padding:8px 4px;transition:color .15s}
-.navlink:hover,.navlink.active{color:#E5382E}
 .card{background:#fff;border:1px solid #ECECF1;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-subtle);transition:.2s}
 .card:hover{transform:translateY(-3px);box-shadow:var(--shadow-elevated)}
 #courseGrid.list{grid-template-columns:1fr}

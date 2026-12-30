@@ -17,6 +17,7 @@ import {
   hasRequiredRole,
   SYSTEM_ROLES,
 } from '../../utils/roleRouting';
+import { stripChapterPrefix } from '../../utils/curriculumFormatters';
 
 // Subcomponents & Tabs
 import InstructorHomeTab from '../../components/instructor/tabs/InstructorHomeTab';
@@ -43,15 +44,16 @@ import ChangeLogModal from '../../components/instructor/modals/ChangeLogModal';
 import ConfirmModal from '../../components/instructor/modals/ConfirmModal';
 
 
-// Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories
+// Danh mục thực thể mặc định khớp chuẩn Database PostgreSQL course_db.categories (V2__seed_categories.sql)
 export const DEFAULT_BACKEND_CATEGORIES = [
-  { id: '8ced8ac8-983e-4f01-a377-8b122a22afa2', name: 'Công nghệ thông tin', slug: 'cong-nghe-thong-tin' },
-  { id: '536e8215-495c-4c2c-8973-50384dc6986c', name: 'Khóa học lập trình Python', slug: 'khoa-hoc-lap-trinh-python' },
-  { id: '6b0f3e6d-a1ce-422e-a3c9-632e97994333', name: 'Khóa học Merching Learning', slug: 'khoa-hoc-merching-learning' },
-  { id: 'b7c89f95-5ee2-48dd-b15f-1535a8ccbda1', name: 'Khóa học Security', slug: 'khoa-hoc-security' },
-  { id: '4a82aef4-0d13-4d7f-aea4-96eb299a94e1', name: 'Khóa học DevOps', slug: 'khoa-hoc-devops' },
-  { id: '8693bc50-8c19-43d8-8557-78f28c300f5e', name: 'Khóa học lập trình Website', slug: 'khoa-hoc-lap-trinh-website' },
-  { id: '547fcb43-3013-428b-9b5d-2a0612042799', name: 'Khóa học Data Science', slug: 'khoa-hoc-data-science' }
+  { id: 'b0000000-0000-0000-0000-000000000001', name: 'Backend Engineering', slug: 'backend-engineering' },
+  { id: 'b0000000-0000-0000-0000-000000000002', name: 'Frontend Development', slug: 'frontend-development' },
+  { id: 'b0000000-0000-0000-0000-000000000003', name: 'Cơ sở dữ liệu', slug: 'co-so-du-lieu' },
+  { id: 'b0000000-0000-0000-0000-000000000004', name: 'Trí tuệ nhân tạo', slug: 'tri-tue-nhan-tao' },
+  { id: 'b0000000-0000-0000-0000-000000000005', name: 'DevOps & Hạ tầng', slug: 'devops-ha-tang' },
+  { id: 'b0000000-0000-0000-0000-000000000006', name: 'Kiến trúc Phần mềm', slug: 'kien-truc-phan-mem' },
+  { id: 'b0000000-0000-0000-0000-000000000007', name: 'Lập trình Di động', slug: 'lap-trinh-di-dong' },
+  { id: 'b0000000-0000-0000-0000-000000000008', name: 'An toàn thông tin & Kiểm thử', slug: 'an-toan-thong-tin-kiem-thu' }
 ];
 
 export const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -136,8 +138,6 @@ export default function InstructorStudioPage() {
 
   // Thông tin Giảng viên
   const instructorName = user?.fullName || 'Nam Master';
-  const instructorEmail = user?.email || 'hoangphi160105@gmail.com';
-  const instructorCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#18639F08';
   const instructorBio = user?.bio || 'Developer Engineering • Giảng viên BrainZone';
   const instructorInitials = instructorName.split(' ').filter(Boolean).map((w) => w[0]).slice(-2).join('').toUpperCase() || 'NM';
 
@@ -666,7 +666,7 @@ export default function InstructorStudioPage() {
 
   // 3. Đồng bộ Danh sách Thảo luận Q&A từ Community Service (mục 5.1)
   useEffect(() => {
-    if (activeTab === 'qa' && currentSelectedCourseId && currentSelectedCourseId !== 'NONE') {
+    if ((activeTab === 'qa' || activeTab === 'home') && currentSelectedCourseId && currentSelectedCourseId !== 'NONE') {
       communityService.getCourseDiscussions(currentSelectedCourseId, { modules: courseData.modules })
         .then((list) => {
           if (Array.isArray(list)) {
@@ -683,8 +683,8 @@ export default function InstructorStudioPage() {
                 videoTimestamp: t.videoTimestampSeconds
                   ? `${Math.floor(t.videoTimestampSeconds / 60)}:${String(t.videoTimestampSeconds % 60).padStart(2, '0')}`
                   : '00:00',
-                isResolved: Boolean(t.isResolved),
-                isPinned: Boolean(t.isPinned),
+                isResolved: Boolean(t.isResolved ?? t.resolved),
+                isPinned: Boolean(t.isPinned ?? t.pinned),
                 replies: (t.answers || []).map((a) => ({
                   id: a.id || a.answerId,
                   author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
@@ -732,7 +732,8 @@ export default function InstructorStudioPage() {
 
   // 5. Đồng bộ Ngân hàng câu hỏi từ Assessment Service (GET /api/v1/instructor/question-banks)
   useEffect(() => {
-    if (activeTab === 'quizbank' || activeTab === 'quizBank') {
+    const isQuizBankTab = activeTab === 'quizbank' || activeTab === 'quizBank';
+    if (isQuizBankTab || activeTab === 'home') {
       assessmentService.getQuestionBanks()
         .then(async (res) => {
           const pageData = res?.data || res;
@@ -764,8 +765,8 @@ export default function InstructorStudioPage() {
               }))
             }));
             setQuestionBank(mapped);
-          } else {
-            // Khởi tạo ngân hàng mặc định nếu chưa có
+          } else if (isQuizBankTab) {
+            // Chỉ khởi tạo ngân hàng mặc định khi giảng viên mở trực tiếp tab Ngân Hàng Đề Thi
             const newBankRes = await assessmentService.createQuestionBank({
               name: 'Ngân Hàng Đề Thi Chính',
               description: 'Ngân hàng lưu trữ câu hỏi khảo thí của giảng viên'
@@ -936,7 +937,7 @@ export default function InstructorStudioPage() {
   const formatShadowDraftPayload = useCallback((modules, extraCourseData = {}) => {
     const formattedChapters = (modules || []).map((m, mIdx) => ({
       chapterId: (m.chapterId && isValidBackendId(m.chapterId)) ? m.chapterId : null,
-      title: m.title || `Chương ${mIdx + 1}`,
+      title: stripChapterPrefix(m.title) || m.title || `Nội dung phần ${mIdx + 1}`,
       description: m.description || '',
       sortOrder: mIdx + 1,
       lessons: (m.lessons || []).map((l, lIdx) => ({
@@ -1003,7 +1004,9 @@ export default function InstructorStudioPage() {
   const handleSaveModule = useCallback(async (e) => {
     e.preventDefault();
     if (guardPendingReviewLock()) return;
-    if (!moduleTitleInput.trim()) return;
+    const rawInput = moduleTitleInput.trim();
+    if (!rawInput) return;
+    const normalizedTitle = stripChapterPrefix(rawInput) || rawInput;
 
     if (!currentSelectedCourseId || !isValidBackendId(currentSelectedCourseId)) {
       addToast('Lỗi Khóa Học', 'Vui lòng chọn khóa học hợp lệ từ backend trước khi thêm module.', 'error');
@@ -1017,7 +1020,7 @@ export default function InstructorStudioPage() {
       if (editingModuleIndex !== null) {
         newModules[editingModuleIndex] = {
           ...newModules[editingModuleIndex],
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           hasDraftEdits: true
         };
       } else {
@@ -1025,7 +1028,7 @@ export default function InstructorStudioPage() {
         newModules.push({
           id: newChapterId,
           chapterId: newChapterId,
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           isLive: false,
           hasDraftEdits: true,
           lessons: [],
@@ -1041,7 +1044,7 @@ export default function InstructorStudioPage() {
       syncPublishedShadowDraft(newModules);
       addToast(
         'Bản nháp song song (Shadow Draft)',
-        `Đã lưu chương "${moduleTitleInput.trim()}" vào bản nháp song song trong CSDL.`,
+        `Đã lưu chương "${normalizedTitle}" vào bản nháp song song trong CSDL.`,
         'success'
       );
       return;
@@ -1055,7 +1058,7 @@ export default function InstructorStudioPage() {
         if (chapterId && isValidBackendId(chapterId)) {
           // PUT /api/v1/instructor/chapters/{id} (mục 5.1 course-service)
           const res = await courseService.updateChapter(chapterId, {
-            title: moduleTitleInput.trim(),
+            title: normalizedTitle,
             description: ''
           });
           savedChapter = res?.data || res;
@@ -1063,7 +1066,7 @@ export default function InstructorStudioPage() {
       } else {
         // POST /api/v1/instructor/courses/{id}/chapters (mục 5.1 course-service)
         const res = await courseService.addChapter(currentSelectedCourseId, {
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           sortOrder: courseData.modules.length + 1
         });
         savedChapter = res?.data || res;
@@ -1082,7 +1085,7 @@ export default function InstructorStudioPage() {
       if (editingModuleIndex !== null) {
         newModules[editingModuleIndex] = {
           ...newModules[editingModuleIndex],
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           chapterId: realChapterId || newModules[editingModuleIndex].chapterId,
           hasDraftEdits: true
         };
@@ -1091,7 +1094,7 @@ export default function InstructorStudioPage() {
         newModules.push({
           id: newId,
           chapterId: realChapterId || newId,
-          title: moduleTitleInput.trim(),
+          title: normalizedTitle,
           isLive: false,
           hasDraftEdits: true,
           lessons: [],
@@ -1105,7 +1108,7 @@ export default function InstructorStudioPage() {
     setIsAddModuleModalOpen(false);
     addToast(
       editingModuleIndex !== null ? 'Cập nhật Module' : 'Thêm Module mới',
-      `Đã lưu chương mục vào database: ${moduleTitleInput.trim()}`,
+      `Đã lưu chương mục vào database: ${normalizedTitle}`,
       'success'
     );
   }, [moduleTitleInput, editingModuleIndex, currentSelectedCourseId, courseData, currentCourseStatus, syncPublishedShadowDraft, guardPendingReviewLock, addToast]);
@@ -2015,22 +2018,22 @@ export default function InstructorStudioPage() {
     setIsQuestionModalOpen(true);
   }, [activeBankId, questionBanks]);
 
-  const handleSaveQuestion = useCallback(async (e) => {
-    e.preventDefault();
+  const handleSaveQuestion = useCallback(async (e, { keepOpen = false } = {}) => {
+    e?.preventDefault?.();
     if (!questionForm.content.trim()) {
       addToast('Thiếu thông tin', 'Nội dung câu hỏi (questionText) không được để trống.', 'warning');
-      return;
+      return false;
     }
 
     if (!questionForm.options || questionForm.options.length < 2) {
       addToast('Thiếu thông tin', 'Câu hỏi phải có tối thiểu 2 phương án trả lời.', 'warning');
-      return;
+      return false;
     }
 
     const hasEmptyOption = questionForm.options.some((opt) => !opt.text.trim());
     if (hasEmptyOption) {
       addToast('Thiếu thông tin', 'Nội dung các phương án trả lời không được để trống.', 'warning');
-      return;
+      return false;
     }
 
     const correctCount = questionForm.options.filter((opt) => Boolean(opt.isCorrect)).length;
@@ -2042,12 +2045,12 @@ export default function InstructorStudioPage() {
     if (questionType === 'SINGLE_CHOICE' || questionType === 'TRUE_FALSE') {
       if (correctCount !== 1) {
         addToast('Phương án không hợp lệ', 'Câu hỏi một đáp án / Đúng-Sai phải có chính xác 01 đáp án đúng.', 'warning');
-        return;
+        return false;
       }
     } else if (questionType === 'MULTIPLE_CHOICE') {
       if (correctCount < 1 || correctCount === questionForm.options.length) {
         addToast('Phương án không hợp lệ', 'Câu hỏi nhiều đáp án phải có ít nhất 01 đáp án đúng và 01 đáp án sai.', 'warning');
-        return;
+        return false;
       }
     }
 
@@ -2133,8 +2136,149 @@ export default function InstructorStudioPage() {
       setQuestionBank((prev) => [newQuestionObj, ...prev]);
       addToast('Thêm câu hỏi mới', `Đã tạo câu hỏi #${createdId} vào Ngân hàng đề thi`, 'success');
     }
+
+    if (keepOpen && !editingQuestionId) {
+      setQuestionForm((prev) => ({
+        ...prev,
+        bankId: targetBankId || prev.bankId,
+        content: '',
+        explanation: '',
+        options:
+          prev.type === 'boolean'
+            ? [
+                { text: 'Đúng', isCorrect: true },
+                { text: 'Sai', isCorrect: false }
+              ]
+            : [
+                { text: '', isCorrect: true },
+                { text: '', isCorrect: false },
+                { text: '', isCorrect: false },
+                { text: '', isCorrect: false }
+              ]
+      }));
+      return true;
+    }
+
     setIsQuestionModalOpen(false);
+    return true;
   }, [questionForm, editingQuestionId, activeBankId, questionBanks, addToast]);
+
+  const handleSaveQuestionBatch = useCallback(async (drafts = [], sharedConfig = {}) => {
+    if (!Array.isArray(drafts) || drafts.length === 0) return false;
+
+    const cfg = {
+      bankId: sharedConfig.bankId || questionForm.bankId || activeBankId || (questionBanks[0]?.id || null),
+      type: sharedConfig.type || questionForm.type || 'single',
+      difficulty: sharedConfig.difficulty || questionForm.difficulty || 'medium',
+      defaultPoints: Number(sharedConfig.defaultPoints ?? questionForm.defaultPoints) >= 0.25
+        ? Number(sharedConfig.defaultPoints ?? questionForm.defaultPoints)
+        : 1.0,
+      module: sharedConfig.module || questionForm.module || 'Module 1'
+    };
+
+    const questionType = cfg.type === 'multiple'
+      ? 'MULTIPLE_CHOICE'
+      : (cfg.type === 'boolean' || cfg.type === 'true_false' ? 'TRUE_FALSE' : 'SINGLE_CHOICE');
+
+    // Validate toàn bộ các câu hỏi trước khi gọi API
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
+      const label = `Câu ${i + 1}`;
+      if (!String(d.content || '').trim()) {
+        addToast('Thiếu thông tin', `${label}: Nội dung câu hỏi không được để trống.`, 'warning');
+        return false;
+      }
+      if (!Array.isArray(d.options) || d.options.length < 2) {
+        addToast('Thiếu thông tin', `${label}: Cần tối thiểu 2 phương án trả lời.`, 'warning');
+        return false;
+      }
+      if (d.options.some((opt) => !String(opt.text || '').trim())) {
+        addToast('Thiếu thông tin', `${label}: Nội dung các phương án trả lời không được để trống.`, 'warning');
+        return false;
+      }
+      const correctCount = d.options.filter((opt) => Boolean(opt.isCorrect)).length;
+      if (questionType === 'SINGLE_CHOICE' || questionType === 'TRUE_FALSE') {
+        if (correctCount !== 1) {
+          addToast('Phương án không hợp lệ', `${label}: Phải chọn chính xác 1 đáp án đúng.`, 'warning');
+          return false;
+        }
+      } else if (questionType === 'MULTIPLE_CHOICE') {
+        if (correctCount < 1 || correctCount === d.options.length) {
+          addToast('Phương án không hợp lệ', `${label}: Phải có ít nhất 1 đáp án đúng và 1 đáp án sai.`, 'warning');
+          return false;
+        }
+      }
+    }
+
+    // Đảm bảo có bankId hợp lệ
+    let targetBankId = cfg.bankId;
+    if (!targetBankId || !isValidBackendId(targetBankId)) {
+      try {
+        const newBankRes = await assessmentService.createQuestionBank({
+          name: 'Ngân Hàng Đề Thi Chính',
+          description: 'Ngân hàng lưu trữ câu hỏi khảo thí của giảng viên'
+        });
+        const createdBank = newBankRes?.data || newBankRes;
+        if (createdBank?.id) {
+          targetBankId = createdBank.id;
+          setQuestionBanks((prev) => [createdBank, ...prev]);
+          setActiveBankId(createdBank.id);
+        }
+      } catch (bankErr) {
+        console.warn('[handleSaveQuestionBatch] Auto create bank failed:', bankErr.message);
+      }
+    }
+
+    const createdItems = [];
+    for (const d of drafts) {
+      const backendPayload = {
+        bankId: targetBankId,
+        questionText: String(d.content).trim(),
+        questionType,
+        defaultPoints: cfg.defaultPoints,
+        explanation: String(d.explanation || '').trim(),
+        answers: d.options.map((opt, idx) => ({
+          answerText: String(opt.text).trim(),
+          isCorrect: Boolean(opt.isCorrect),
+          displayOrder: idx + 1
+        }))
+      };
+
+      let createdId = `Q-${Math.floor(100 + Math.random() * 900)}`;
+      try {
+        const res = await assessmentService.createQuestion(backendPayload);
+        const data = res?.data || res;
+        if (data?.questionId || data?.id) {
+          createdId = data.questionId || data.id;
+        }
+      } catch (err) {
+        console.warn('[assessmentService.createQuestion] fallback local:', err.message);
+      }
+
+      createdItems.push({
+        id: createdId,
+        bankId: targetBankId,
+        module: cfg.module,
+        type: cfg.type,
+        difficulty: cfg.difficulty,
+        defaultPoints: cfg.defaultPoints,
+        content: backendPayload.questionText,
+        explanation: backendPayload.explanation,
+        options: backendPayload.answers.map((a) => ({ text: a.answerText, isCorrect: a.isCorrect }))
+      });
+    }
+
+    setQuestionBank((prev) => [...createdItems.reverse(), ...prev]);
+    addToast(
+      'Thêm câu hỏi thành công',
+      createdItems.length > 1
+        ? `Đã tạo ${createdItems.length} câu hỏi mới vào Ngân hàng đề thi.`
+        : `Đã tạo câu hỏi #${createdItems[0].id} vào Ngân hàng đề thi.`,
+      'success'
+    );
+    setIsQuestionModalOpen(false);
+    return true;
+  }, [questionForm, activeBankId, questionBanks, addToast]);
 
   const handleDeleteQuestion = useCallback((qId) => {
     setConfirmModal({
@@ -2242,12 +2386,27 @@ export default function InstructorStudioPage() {
     const text = qaReplyInputs[threadId]?.trim();
     if (!text) return;
 
+    const currentThread = qaThreads.find((t) => t.id === threadId);
     let savedAnswer = null;
+    let shouldMarkResolved = Boolean(currentThread?.isResolved);
+    let resolveFailed = false;
+
     try {
       // POST /api/v1/qa/threads/{threadId}/answers (mục 5.1 community-service)
       savedAnswer = await communityService.addQaAnswer(threadId, { content: text });
+      if (!shouldMarkResolved) {
+        try {
+          // PATCH /api/v1/qa/threads/{threadId}/resolve để lưu trạng thái đã giải quyết xuống backend
+          await communityService.resolveQaThread(threadId, { isResolved: true });
+          shouldMarkResolved = true;
+        } catch (resolveErr) {
+          resolveFailed = true;
+          console.warn('[handleSubmitQaReply] resolveQaThread failed:', resolveErr.message);
+        }
+      }
     } catch (err) {
       console.warn('[handleSubmitQaReply] Fallback local answer:', err.message);
+      shouldMarkResolved = true;
     }
 
     const newReply = {
@@ -2261,14 +2420,22 @@ export default function InstructorStudioPage() {
     setQaThreads((prev) =>
       prev.map((t) =>
         t.id === threadId
-          ? { ...t, isResolved: true, replies: [...t.replies, newReply] }
+          ? { ...t, isResolved: shouldMarkResolved ? true : t.isResolved, replies: [...t.replies, newReply] }
           : t
       )
     );
 
     setQaReplyInputs((prev) => ({ ...prev, [threadId]: '' }));
-    addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo phản hồi của bạn.', 'success');
-  }, [qaReplyInputs, instructorName, addToast]);
+    if (resolveFailed) {
+      addToast(
+        'Đã gửi phản hồi',
+        'Câu trả lời đã lưu nhưng chưa đồng bộ được trạng thái. Bạn có thể bấm "Đánh dấu xong".',
+        'warning'
+      );
+    } else {
+      addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo phản hồi của bạn.', 'success');
+    }
+  }, [qaReplyInputs, qaThreads, instructorName, addToast]);
 
   // Announcements Handlers (mục 5.1 community-service: create, update, delete)
   const handleOpenCreateAnnouncement = useCallback(() => {
@@ -2829,7 +2996,7 @@ export default function InstructorStudioPage() {
   }, [instructorCourses, currentSelectedCourseId, addToast]);
 
   return (
-    <div className="instructorstudiopage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col font-sans antialiased text-[#101828] overflow-hidden bg-[#F8FAFC]">
+    <div className="instructorstudiopage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col font-sans antialiased text-[#101828] overflow-hidden bg-[#F5F6F8]">
       
       {/* Toast Notifications Overlay */}
       <div className="fixed top-20 right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-sm w-full">
@@ -2849,7 +3016,7 @@ export default function InstructorStudioPage() {
             <span className={`material-symbols-outlined text-xl shrink-0 mt-0.5 ${
               toast.type === 'success' ? 'text-emerald-600' :
               toast.type === 'warning' ? 'text-amber-600' :
-              toast.type === 'error' ? 'text-rose-600' : 'text-[#D92D20]'
+              toast.type === 'error' ? 'text-rose-600' : 'text-[#A8241D]'
             }`}>
               {toast.type === 'success' ? 'check_circle' :
                toast.type === 'warning' ? 'warning' :
@@ -2877,7 +3044,7 @@ export default function InstructorStudioPage() {
       />
 
       {/* ================= TOP GLOBAL / STUDIO NAVIGATION HEADER ================= */}
-      <header className="shrink-0 h-20 bg-white/95 backdrop-blur border-b border-[#EAECF0] shadow-xs flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full">
+      <header className="shrink-0 h-[72px] bg-white/95 backdrop-blur border-b border-[#EAECF0] flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4 z-50 w-full">
         {/* Left: Mobile Menu Toggle, Brand Logo & Course Selector Dropdown */}
         <div className="flex items-center gap-4 sm:gap-6 min-w-0">
           <div className="flex items-center gap-3 shrink-0">
@@ -2896,7 +3063,7 @@ export default function InstructorStudioPage() {
               <img
                 src="https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/icon-header.png"
                 alt="BrainZone LMS"
-                className="h-12 sm:h-14 w-auto object-contain"
+                className="h-10 sm:h-12 w-auto object-contain"
               />
             </Link>
           </div>
@@ -2916,7 +3083,7 @@ export default function InstructorStudioPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
-                  <h1 className="text-sm font-bold text-[#101828] truncate tracking-tight group-hover:text-[#D92D20] transition-colors max-w-[150px] sm:max-w-[220px] lg:max-w-[280px]">
+                  <h1 className="text-sm font-bold text-[#101828] truncate tracking-tight group-hover:text-[#A8241D] transition-colors max-w-[150px] sm:max-w-[220px] lg:max-w-[280px]">
                     {currentCourse?.title || 'Khóa học của bạn'}
                   </h1>
                   <span className={`material-symbols-outlined text-base text-[#667085] transition-transform duration-200 shrink-0 ${isCourseDropdownOpen ? 'rotate-180 text-[#101828]' : ''}`}>
@@ -2931,7 +3098,7 @@ export default function InstructorStudioPage() {
               <div className="absolute left-0 mt-3 w-[340px] sm:w-[400px] bg-white border border-[#EAECF0] rounded-2xl shadow-xl p-4 z-50 animate-pop-in space-y-3">
                 <div className="px-1 py-1 flex items-center justify-between border-b border-[#F2F4F7]">
                   <div className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-sm text-[#D92D20]">history</span>
+                    <span className="material-symbols-outlined text-sm text-[#A8241D]">history</span>
                     <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">3 Khóa học gần đây</span>
                   </div>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 font-mono">
@@ -2954,22 +3121,20 @@ export default function InstructorStudioPage() {
                             : 'bg-white border-transparent hover:border-[#EAECF0] hover:bg-slate-50'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className={`text-xs font-mono font-semibold ${isActive ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                              #{c.id}
-                            </span>
-                            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.badgeClass}`}>
-                              {c.status === 'live' ? 'Live' : c.status === 'draft' ? 'Nháp' : 'Chờ duyệt'}
-                            </span>
-                            <span className="text-xs text-[#667085]">{c.updatedAt}</span>
-                          </div>
-                          <div className="text-xs font-bold text-[#101828] truncate mt-1 group-hover:text-[#D92D20]">
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-xs font-bold truncate group-hover:text-[#A8241D] ${
+                              isActive ? 'text-[#A8241D]' : 'text-[#101828]'
+                            }`}
+                          >
                             {c.title}
                           </div>
+                          {c.updatedAt && (
+                            <div className="text-xs text-[#667085] mt-0.5">{c.updatedAt}</div>
+                          )}
                         </div>
                         {isActive && (
-                          <span className="material-symbols-outlined text-lg text-[#D92D20] shrink-0">check_circle</span>
+                          <span className="material-symbols-outlined text-lg text-[#A8241D] shrink-0">check_circle</span>
                         )}
                       </button>
                     );
@@ -2983,7 +3148,7 @@ export default function InstructorStudioPage() {
                       setIsCourseDropdownOpen(false);
                       setIsAllCoursesModalOpen(true);
                     }}
-                    className="text-xs font-semibold text-[#344054] hover:text-[#D92D20] flex items-center gap-1 cursor-pointer transition-colors"
+                    className="text-xs font-semibold text-[#344054] hover:text-[#A8241D] flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">view_list</span>
                     <span>Tất cả {instructorCourses.length} khóa học</span>
@@ -2994,7 +3159,7 @@ export default function InstructorStudioPage() {
                       setIsCourseDropdownOpen(false);
                       setIsNewCourseModalOpen(true);
                     }}
-                    className="h-8 px-2.5 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1"
+                    className="h-8 px-2.5 rounded-lg bg-[#A8241D] hover:bg-[#881B15] text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1"
                   >
                     <span className="material-symbols-outlined text-sm">add</span>
                     <span>Tạo mới</span>
@@ -3078,10 +3243,10 @@ export default function InstructorStudioPage() {
             <button
               type="button"
               onClick={() => setIsSubmitReviewModalOpen(true)}
-              className="h-9 px-3.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="h-9 px-3.5 rounded-xl bg-[#A8241D] hover:bg-[#881B15] text-white font-semibold text-xs sm:text-[13px] shadow-[0_1px_2px_rgba(16,24,40,0.08)] flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <span className="material-symbols-outlined text-base">send</span>
-              <span className="hidden sm:inline">Gửi Duyệt</span>
+              <span className="material-symbols-outlined text-[16px]">send</span>
+              <span className="hidden sm:inline">Gửi duyệt</span>
               <span className="sm:hidden">Duyệt</span>
             </button>
           )}
@@ -3094,40 +3259,27 @@ export default function InstructorStudioPage() {
             badgeSizeClassName="min-w-[17px] h-[17px] text-[10px]"
           />
 
-          {/* Role Switcher */}
+          {/* Account & Portal Menu */}
           <RoleSwitcher
             currentRole={SYSTEM_ROLES.INSTRUCTOR}
-            buttonLabel="Giảng viên"
-            buttonClassName="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] transition-colors cursor-pointer shadow-2xs"
+            displayName={instructorName}
+            subtitle="Giảng viên"
+            avatarBgClass="bg-[#101828]"
+            buttonClassName="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
+            onOpenProfile={() => {
+              setProfileModalTab('info');
+              setIsProfileModalOpen(true);
+            }}
+            onOpenSecurity={() => {
+              setProfileModalTab('security');
+              setIsProfileModalOpen(true);
+            }}
             onLogout={() => {
               logout();
               navigate('/login');
             }}
-            logoutLabel="Đăng xuất Giảng viên"
+            logoutLabel="Đăng xuất"
           />
-
-          {/* User Profile Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setProfileModalTab('info');
-              setIsProfileModalOpen(true);
-            }}
-            className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-[#EAECF0] bg-white hover:bg-slate-50 text-[#101828] cursor-pointer transition-colors shadow-2xs"
-            title="Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
-          >
-            <div className="w-8 h-8 rounded-full bg-[#101828] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0 overflow-hidden">
-              {user?.avatarUrl ? (
-                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                instructorInitials
-              )}
-            </div>
-            <div className="hidden sm:flex flex-col text-left min-w-0">
-              <span className="text-sm font-bold text-[#101828] truncate leading-tight">{instructorName}</span>
-              <span className="text-xs text-[#667085] font-medium leading-none">{instructorCode}</span>
-            </div>
-          </button>
         </div>
       </header>
 
@@ -3136,267 +3288,248 @@ export default function InstructorStudioPage() {
         
         {/* ================= STUDIO SIDEBAR ================= */}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 w-[264px] shrink-0 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
             isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
           }`}
         >
-          {/* 1. Instructor Info Card */}
-          <div
-            onClick={() => {
-              setProfileModalTab('info');
-              setIsProfileModalOpen(true);
-            }}
-            className="p-3.5 border-b border-[#EAECF0] bg-white cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 shrink-0"
-            title="Mở Hồ Sơ Cá Nhân & Cài Đặt Bảo Mật"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden">
-                {user?.avatarUrl ? (
-                  <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-                ) : (
-                  instructorInitials
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-[#101828] truncate">{instructorName}</div>
-                <div className="text-xs text-[#667085] truncate">{instructorBio}</div>
-                <div className="text-xs text-[#98A2B3] font-mono truncate">{instructorCode} • {instructorEmail}</div>
-              </div>
-            </div>
+          {/* Mobile Sidebar Header */}
+          <div className="lg:hidden px-4 py-3 border-b border-[#EAECF0] flex items-center justify-between shrink-0">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[#667085]">
+              BrainZone Studio
+            </span>
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMobileSidebarOpen(false);
-              }}
-              className="lg:hidden p-1.5 text-[#98A2B3] hover:text-[#101828] rounded-lg cursor-pointer"
+              onClick={() => setIsMobileSidebarOpen(false)}
+              className="p-1.5 text-[#667085] hover:text-[#101828] hover:bg-[#F2F4F7] rounded-lg cursor-pointer transition-colors"
+              aria-label="Đóng menu"
               title="Đóng menu"
             >
               <span className="material-symbols-outlined text-lg">close</span>
             </button>
           </div>
 
-          {/* 2. Navigation Tabs */}
-          <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar" role="tablist">
-            
-            {/* Group 0: TỔNG QUAN STUDIO */}
-            <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-                Tổng Quan Studio
+          {/* Instructor Identity Card (static burgundy banner matching Hero) */}
+          <div className="px-3 pt-3.5 pb-1 shrink-0">
+            <div className="relative overflow-hidden rounded-2xl border border-[#6E1A22]/40 bg-gradient-to-br from-[#3A0E16] via-[#681820] to-[#8A2128] px-4 py-3.5 shadow-[0_6px_18px_-8px_rgba(62,15,23,0.42)]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 120 80"
+                fill="none"
+                className="pointer-events-none select-none absolute -right-4 -top-4 h-24 w-24 opacity-80"
+              >
+                <circle cx="80" cy="24" r="28" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+                <circle cx="80" cy="24" r="46" stroke="rgba(255,255,255,0.07)" strokeWidth="1" />
+                <circle cx="80" cy="24" r="64" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+              </svg>
+
+              <div className="relative z-10 min-w-0">
+                <div className="text-[14.5px] font-bold text-white leading-snug tracking-[-0.015em] truncate">
+                  {instructorName}
+                </div>
+                <p className="text-[12px] text-white/75 leading-[1.45] line-clamp-2 mt-1">
+                  {instructorBio}
+                </p>
               </div>
-              <div className="space-y-1">
-                {/* Tab 0: Home */}
+            </div>
+          </div>
+
+          {/* Navigation Tabs (3 clean groups) */}
+          <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto custom-scrollbar" role="tablist" aria-label="Điều hướng Studio">
+            {/* Group 1: TỔNG QUAN */}
+            <div>
+              <div className="px-3 pb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#98A2B3]">
+                Tổng quan
+              </div>
+              <div className="space-y-0.5">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'home'}
                   onClick={() => handleNavTab('home')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'home'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'home' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                      dashboard
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'home' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
+                      home
                     </span>
-                    <span className="truncate">Trang Chủ &amp; Ưu Tiên</span>
+                    <span className="truncate">Trang chủ</span>
                   </div>
-                  {pendingIssuesCount > 0 ? (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 font-mono shrink-0">
+                  {pendingIssuesCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold bg-[#FEE4E2] text-[#B42318] inline-flex items-center justify-center tabular-nums shrink-0">
                       {pendingIssuesCount}
                     </span>
-                  ) : (
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                   )}
                 </button>
-              </div>
-            </div>
 
-            {/* Group 1: QUẢN LÝ KHÓA HỌC */}
-            <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-                Khóa Học
-              </div>
-              <div className="space-y-1">
-                {/* Mục Quản Lý Khóa Học duy nhất trên Sidebar */}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'courses'}
                   onClick={() => handleNavTab('courses')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'courses'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'courses' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'courses' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       folder_managed
                     </span>
-                    <span className="truncate">Quản Lý Khóa Học</span>
+                    <span className="truncate">Quản lý khóa học</span>
                   </div>
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-[#475467] font-mono shrink-0">
+                  <span className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold inline-flex items-center justify-center tabular-nums shrink-0 ${
+                    activeTab === 'courses'
+                      ? 'bg-[#FEE4E2] text-[#B42318]'
+                      : 'bg-[#F2F4F7] text-[#475467]'
+                  }`}>
                     {instructorCourses.length}
                   </span>
                 </button>
               </div>
             </div>
 
-            {/* Group 2: NỘI DUNG & TÀI NGUYÊN */}
+            {/* Group 2: NỘI DUNG KHÓA HỌC */}
             <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-                Nội Dung &amp; Tài Nguyên
+              <div className="px-3 pb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#98A2B3]">
+                Nội dung khóa học
               </div>
-              <div className="space-y-1">
-                {/* Tab 1: Curriculum */}
+              <div className="space-y-0.5">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'curriculum'}
                   onClick={() => handleNavTab('curriculum')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'curriculum'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'curriculum' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'curriculum' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       account_tree
                     </span>
-                    <span className="truncate">Đề Cương &amp; Bài Học</span>
+                    <span className="truncate">Đề cương &amp; bài học</span>
                   </div>
                 </button>
 
-                {/* Tab 2: Media */}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'media'}
                   onClick={() => handleNavTab('media')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'media'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'media' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'media' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       video_library
                     </span>
-                    <span className="truncate">Video &amp; Tài Liệu</span>
+                    <span className="truncate">Video &amp; tài liệu</span>
                   </div>
                 </button>
 
-                {/* Tab 3: Quiz Bank */}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'quizbank'}
                   onClick={() => handleNavTab('quizbank')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'quizbank'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'quizbank' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'quizbank' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       quiz
                     </span>
-                    <span className="truncate">Ngân Hàng Đề Thi</span>
+                    <span className="truncate">Ngân hàng đề thi</span>
                   </div>
                 </button>
               </div>
             </div>
 
-            {/* Group 2: TƯƠNG TÁC & HỌC VIÊN */}
+            {/* Group 3: TƯƠNG TÁC & BÁO CÁO */}
             <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-                Tương Tác &amp; Học Viên
+              <div className="px-3 pb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#98A2B3]">
+                Tương tác &amp; báo cáo
               </div>
-              <div className="space-y-1">
-                {/* Tab 4: Q&A */}
+              <div className="space-y-0.5">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'qa'}
                   onClick={() => handleNavTab('qa')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'qa'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'qa' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'qa' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       question_answer
                     </span>
-                    <span className="truncate">Hỏi Đáp Học Viên</span>
+                    <span className="truncate">Hỏi đáp học viên</span>
                   </div>
                   {(() => {
                     const unreadQa = (qaThreads || []).filter((t) => !(t.isResolved ?? t.resolved)).length;
                     return unreadQa > 0 ? (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#D92D20] text-white text-[10px] font-bold font-mono shrink-0">
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#A8241D] text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums shrink-0">
                         {unreadQa}
                       </span>
                     ) : null;
                   })()}
                 </button>
 
-                {/* Tab 5: Announcements */}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'announcements'}
                   onClick={() => handleNavTab('announcements')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'announcements'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'announcements' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'announcements' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       campaign
                     </span>
-                    <span className="truncate">Bản Tin Khóa Học</span>
+                    <span className="truncate">Bản tin khóa học</span>
                   </div>
                 </button>
-              </div>
-            </div>
 
-            {/* Group 3: BÁO CÁO & HIỆU SUẤT */}
-            <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-                Báo Cáo &amp; Hiệu Suất
-              </div>
-              <div className="space-y-1">
-                {/* Tab 6: Analytics */}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'analytics'}
                   onClick={() => handleNavTab('analytics')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                     activeTab === 'analytics'
-                      ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                      : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
+                      ? 'bg-[#FEF3F2] text-[#A8241D] font-semibold'
+                      : 'text-[#475467] font-medium hover:bg-[#F5F6F8] hover:text-[#101828]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'analytics' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`material-symbols-outlined text-[20px] shrink-0 ${activeTab === 'analytics' ? 'text-[#A8241D]' : 'text-[#667085]'}`}>
                       analytics
                     </span>
-                    <span className="truncate">Báo Cáo &amp; Thống Kê</span>
+                    <span className="truncate">Báo cáo &amp; thống kê</span>
                   </div>
                 </button>
               </div>
             </div>
-
           </nav>
         </aside>
 
@@ -3412,7 +3545,7 @@ export default function InstructorStudioPage() {
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           
           {/* Dynamic Notice Banners */}
-          <div className="px-4 sm:px-6 lg:px-8 pt-4 w-full space-y-2.5">
+          <div className="px-4 sm:px-6 lg:px-8 pt-4 w-full max-w-[1440px] mx-auto space-y-2.5 empty:hidden">
             {currentCourseStatus === 'published' && currentVersionMode === 'draft' && !hasRejectedFeedback && (
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start justify-between gap-3 text-xs sm:text-sm text-amber-900 shadow-2xs">
                 <div className="flex items-start gap-3">
@@ -3469,17 +3602,21 @@ export default function InstructorStudioPage() {
           </div>
 
           {/* ================= MAIN SCROLLABLE CONTENT ================= */}
-          <main ref={mainContentRef} className="flex-1 p-4 sm:p-6 lg:p-8 w-full max-w-[1720px] mx-auto overflow-y-auto custom-scrollbar h-full space-y-6">
+          <main ref={mainContentRef} className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-7 w-full max-w-[1440px] mx-auto overflow-y-auto custom-scrollbar h-full space-y-6">
             {activeTab === 'home' && (
               <InstructorHomeTab
+                instructorName={instructorName}
+                instructorCourses={instructorCourses}
                 currentCourse={currentCourse}
                 courseData={courseData}
                 questionBank={questionBank}
                 qaThreads={qaThreads}
+                pendingIssuesCount={pendingIssuesCount}
                 setActiveTab={setActiveTab}
                 handleSetVersionMode={handleSetVersionMode}
                 setIsSubmitReviewModalOpen={setIsSubmitReviewModalOpen}
                 handleQuickManageMedia={handleQuickManageMedia}
+                handleOpenCreateCourse={handleOpenCreateCourse}
                 handleOpenAddModule={handleOpenAddModule}
                 handleOpenAddQuestion={handleOpenAddQuestion}
                 handleOpenCreateAnnouncement={handleOpenCreateAnnouncement}
@@ -3669,6 +3806,7 @@ export default function InstructorStudioPage() {
         questionForm={questionForm}
         setQuestionForm={setQuestionForm}
         handleSaveQuestion={handleSaveQuestion}
+        handleSaveQuestionBatch={handleSaveQuestionBatch}
         setIsCsvUploadModalOpen={setIsCsvUploadModalOpen}
         courseData={courseData}
         questionBanks={questionBanks}

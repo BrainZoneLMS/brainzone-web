@@ -31,7 +31,6 @@ function isSafeRelativeRoute(rawUrl) {
  */
 export default function NotificationCenter({
   variant = 'default',
-  allowDelete = variant !== 'admin',
   onNavigateTab,
   buttonClassName,
   iconClassName = 'text-xl text-[#6E6E7A]',
@@ -66,7 +65,6 @@ export default function NotificationCenter({
     fetchNotificationDetail,
     markAsRead,
     markAllAsRead,
-    deleteNotification,
     loadMore
   } = useNotifications({ variant, pageSize, autoFetch: true });
 
@@ -79,8 +77,8 @@ export default function NotificationCenter({
       dialog.showModal();
     }
     const activeTabConfig = modalTabs.find((t) => t.key === modalTab) || modalTabs[0];
-    fetchNotifications({ page: 0, isRead: activeTabConfig.isRead, type: activeTabConfig.type });
-  }, [fetchNotifications, modalTab, modalTabs]);
+    refreshNotifications({ page: 0, isRead: activeTabConfig.isRead, type: activeTabConfig.type });
+  }, [refreshNotifications, modalTab, modalTabs]);
 
   const closeModalDialog = useCallback(() => {
     const dialog = dialogRef.current;
@@ -217,17 +215,6 @@ export default function NotificationCenter({
       );
     } catch (err) {
       window.showToast?.('Lỗi thông báo', getNotificationErrorMessage(err), 'error');
-    }
-  };
-
-  const handleDelete = async (item, e) => {
-    if (e) e.stopPropagation();
-    if (!allowDelete || !item?.id) return;
-    try {
-      await deleteNotification(item.id);
-      window.showToast?.('Đã xóa thông báo', 'Thông báo đã được gỡ khỏi danh sách.', 'info');
-    } catch (err) {
-      window.showToast?.('Không thể xóa thông báo', getNotificationErrorMessage(err), 'error');
     }
   };
 
@@ -496,11 +483,13 @@ export default function NotificationCenter({
                   className={
                     isAdmin
                       ? `p-3 hover:bg-slate-50 transition-colors flex items-start gap-3 ${
-                          item.isRead ? 'bg-white opacity-80' : 'bg-[#FDECEB]/25'
+                          item.isRead ? 'bg-white' : 'bg-[#FDECEB]/30'
                         } cursor-pointer group`
                       : `p-3 rounded-xl transition-all border ${
-                          item.isRead ? 'bg-white border-[#ECECF1]' : 'bg-[#FDECEB]/30 border-[#FBD8D6]'
-                        } hover:border-[#E5382E]/40 flex items-start gap-3 group cursor-pointer`
+                          item.isRead
+                            ? 'bg-white border-[#ECECF1] hover:border-slate-300'
+                            : 'bg-[#FDECEB]/35 border-[#FBD8D6] hover:border-[#E5382E]/40'
+                        } flex items-start gap-3 group cursor-pointer`
                   }
                 >
                   <div className={`w-8 h-8 rounded-lg ${item.iconColor} flex items-center justify-center shrink-0 mt-0.5`}>
@@ -538,17 +527,6 @@ export default function NotificationCenter({
                             className="hover:text-[#E5382E] text-slate-500 cursor-pointer transition-colors font-semibold"
                           >
                             Đã đọc
-                          </button>
-                        )}
-                        {allowDelete && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleDelete(item, e)}
-                            className="hover:text-[#E5382E] text-slate-400 cursor-pointer transition-colors"
-                            title="Xóa thông báo"
-                            aria-label="Xóa thông báo"
-                          >
-                            <span className="material-symbols-outlined text-xs">delete</span>
                           </button>
                         )}
                       </div>
@@ -754,8 +732,10 @@ export default function NotificationCenter({
                   key={item.id}
                   onClick={() => handleInspectNotification(item)}
                   className={`p-3.5 sm:p-4 rounded-xl border ${
-                    item.isRead ? 'bg-white border-[#ECECF1]' : 'bg-rose-50/30 border-rose-200/70'
-                  } transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:border-[#FBD8D6] hover:shadow-xs cursor-pointer`}
+                    item.isRead
+                      ? 'bg-white border-[#ECECF1] hover:border-slate-300'
+                      : 'bg-rose-50/40 border-rose-200/80 hover:border-[#FBD8D6]'
+                  } transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:shadow-xs cursor-pointer`}
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div className={`w-9 h-9 rounded-xl ${item.iconColor} flex items-center justify-center shrink-0 mt-0.5 shadow-2xs`}>
@@ -763,7 +743,13 @@ export default function NotificationCenter({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-[#0E1424] group-hover:text-[#E5382E] transition-colors">
+                        <span
+                          className={`font-bold text-sm transition-colors ${
+                            item.isRead
+                              ? 'text-[#3F3F49] group-hover:text-[#0E1424]'
+                              : 'text-[#0E1424] group-hover:text-[#E5382E]'
+                          }`}
+                        >
                           {item.title}
                         </span>
                         <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border ${item.badgeClass}`}>
@@ -802,18 +788,6 @@ export default function NotificationCenter({
                       >
                         <span className="material-symbols-outlined text-sm">mark_email_read</span>
                         <span>Đã đọc</span>
-                      </button>
-                    )}
-
-                    {allowDelete && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleDelete(item, e)}
-                        className="tactile-btn px-2.5 py-1.5 text-xs text-slate-500 hover:text-[#E5382E] rounded-lg border border-[#ECECF1] bg-white hover:bg-rose-50 font-medium flex items-center gap-1 cursor-pointer"
-                        title="Xóa thông báo"
-                      >
-                        <span className="material-symbols-outlined text-sm">delete</span>
-                        <span>Xóa</span>
                       </button>
                     )}
 

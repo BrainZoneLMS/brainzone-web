@@ -221,8 +221,8 @@ export default function ProfileModal({
 
       if (window.showToast) {
         window.showToast(
-          'Tải ảnh lên MinIO thành công',
-          'Ảnh đại diện đã được lưu vào kho MinIO S3. Nhấn "Lưu Thay Đổi" để cập nhật hồ sơ.',
+          'Tải ảnh đại diện thành công',
+          'Ảnh đại diện mới đã sẵn sàng. Nhấn "Lưu Thay Đổi" để cập nhật hồ sơ của bạn.',
           'success'
         );
       }
@@ -232,10 +232,10 @@ export default function ProfileModal({
         err?.response?.data?.message ||
         err?.response?.data?.error ||
         err?.message ||
-        'Có lỗi xảy ra khi tải ảnh lên kho lưu trữ MinIO S3.';
+        'Có lỗi xảy ra khi tải ảnh lên.';
 
       setInfoError(
-        `Không thể tải ảnh (${serverMessage}). Vui lòng đảm bảo container MinIO S3 (port 9000, bucket lms-docs) và Auth Service đang hoạt động.`
+        `Không thể tải ảnh đại diện lúc này (${serverMessage}). Vui lòng kiểm tra kết nối mạng và thử lại sau ít phút.`
       );
       // Khôi phục avatar cũ nếu upload thất bại
       setAvatarUrl(currentUser?.avatarUrl || '');
@@ -630,7 +630,7 @@ export default function ProfileModal({
                         >
                           {uploadingAvatar ? 'sync' : 'upload_file'}
                         </span>
-                        <span>{uploadingAvatar ? 'Đang tải lên MinIO...' : 'Tải ảnh từ thư mục'}</span>
+                        <span>{uploadingAvatar ? 'Đang tải ảnh lên...' : 'Tải ảnh từ thư mục'}</span>
                       </button>
 
                       {avatarUrl && (
@@ -649,12 +649,12 @@ export default function ProfileModal({
                           type="button"
                           onClick={handleCopyUserId}
                           className="inline-flex items-center gap-1 text-[11px] text-[#667085] hover:text-[#101828] bg-white border border-[#D0D5DD] px-2 py-1 rounded-lg cursor-pointer transition-colors"
-                          title="Sao chép UUID tài khoản"
+                          title="Sao chép mã tài khoản"
                         >
                           <span className="material-symbols-outlined text-xs">
                             {copiedId ? 'check' : 'content_copy'}
                           </span>
-                          <span className="font-mono text-[10px]">{copiedId ? 'Đã chép UUID' : 'Copy ID'}</span>
+                          <span className="font-mono text-[10px]">{copiedId ? 'Đã sao chép' : 'Sao chép ID'}</span>
                         </button>
                       )}
                     </div>
@@ -665,13 +665,13 @@ export default function ProfileModal({
                 {uploadingAvatar ? (
                   <div className="flex items-center gap-2 px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-indigo-700 text-[11px] animate-fade-in">
                     <span className="material-symbols-outlined animate-spin text-sm text-indigo-600">sync</span>
-                    <span>Đang sinh Pre-signed URL và đẩy trực tiếp ảnh đại diện lên MinIO S3...</span>
+                    <span>Đang tải ảnh đại diện của bạn lên hệ thống...</span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5 text-[10px] text-[#667085] pt-0.5">
                     <span className="material-symbols-outlined text-xs text-[#98A2B3]">cloud_sync</span>
                     <span>
-                      Hỗ trợ JPG, PNG, WEBP, GIF (tối đa 5MB). Tải trực tiếp lên MinIO S3 qua Pre-signed PUT URL bảo mật.
+                      Hỗ trợ JPG, PNG, WEBP, GIF (tối đa 5MB). Ảnh được lưu trữ an toàn và bảo mật.
                     </span>
                   </div>
                 )}
@@ -761,8 +761,7 @@ export default function ProfileModal({
                 <div className="leading-relaxed">
                   <strong className="block font-semibold mb-0.5">Bảo vệ tài khoản {roleTitle}</strong>
                   <span>
-                    Mật khẩu cần tối thiểu 8 ký tự, bao gồm chữ cái và số. Cập nhật trực tiếp qua API{' '}
-                    <code>POST /api/v1/user/me/change-password</code>.
+                    Mật khẩu cần tối thiểu 8 ký tự, bao gồm chữ cái và số để giữ an toàn tối đa cho tài khoản của bạn.
                   </span>
                 </div>
               </div>

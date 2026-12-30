@@ -3,19 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import '../../styles/admin-console.css';
 import { useAuth, useAdminUsers, useAuditLogs, useInternalMetrics } from '../../hooks';
 import { tokenStorage } from '../../api/axiosClientApi';
-import { resolveAvatarUrl } from '../../api/auth-service';
 import courseService from '../../api/course-service';
 import ProfileModal from '../../components/common/ProfileModal';
 import NotificationCenter from '../../components/common/NotificationCenter';
 import RoleSwitcher from '../../components/common/RoleSwitcher';
 import AuditDetailModal from '../../components/admin/AuditDetailModal';
 import DateRangePicker from '../../components/admin/DateRangePicker';
-
-// Charts (Pure React with Virtual DOM Lifecycle)
-import HomeOverviewChart from '../../components/admin/charts/HomeOverviewChart';
-import HomeDistributionChart from '../../components/admin/charts/HomeDistributionChart';
-import GrowthTimeChart, { GROWTH_DATASETS } from '../../components/admin/charts/GrowthTimeChart';
-import LatencyStreamChart from '../../components/admin/charts/LatencyStreamChart';
 
 // Modals (Pure React with Virtual DOM Lifecycle)
 import DiffModal from '../../components/admin/modals/DiffModal';
@@ -60,7 +53,8 @@ import {
   formatDateVN,
 } from '../../components/admin/adminMockData';
 
-// Tabs
+// Tabs & Layout
+import AdminSidebar from '../../components/admin/AdminSidebar';
 import AdminHomeTab from '../../components/admin/tabs/AdminHomeTab';
 import AdminApprovalsNewTab from '../../components/admin/tabs/AdminApprovalsNewTab';
 import AdminApprovalsUpdateTab from '../../components/admin/tabs/AdminApprovalsUpdateTab';
@@ -174,8 +168,22 @@ export default function AdminConsolePage() {
     fetchAuditLogById
   } = useAuditLogs();
 
-  // Hook Giao tiếp Nội bộ & Số liệu Thống kê Hệ thống (UserMetricsController & NotificationMetricsController)
-  const { metrics, notificationMetrics, fetchMetrics, fetchNotificationMetrics } = useInternalMetrics();
+  // Hook Số liệu Thống kê Quản trị & Sức khỏe Microservices (Option 2B)
+  const {
+    metrics,
+    courseMetrics,
+    enrollmentMetrics,
+    servicesSummary,
+    notificationMetrics,
+    fetchMetrics,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchServicesSummary,
+    fetchNotificationMetrics
+  } = useInternalMetrics();
+
+  // Khung thời gian mặc định cho Dashboard (khai báo trước useEffect gọi API metrics)
+  const [dashboardTimeRange, setDashboardTimeRange] = useState('7d');
 
   // State quản lý bảng Người dùng & Phân quyền (Tải từ GET /api/v1/admin/users)
   const [demoUsers, setDemoUsers] = useState([]);
@@ -320,15 +328,27 @@ export default function AdminConsolePage() {
     fetchUsers(buildUserQueryParams()).catch(() => {});
   }, [isDemo, fetchUsers, buildUserQueryParams]);
 
-  // Tải thông tin Admin & danh sách số liệu khi vào trang
+  // Tải thông tin Admin & danh sách số liệu khi vào trang hoặc đổi khung thời gian
   useEffect(() => {
     if (!tokenStorage.getAccessToken()) return;
     fetchMe();
     if (!isDemo) {
-      fetchMetrics().catch(() => {});
+      fetchMetrics(dashboardTimeRange).catch(() => {});
+      fetchCourseMetrics().catch(() => {});
+      fetchEnrollmentMetrics(dashboardTimeRange).catch(() => {});
+      fetchServicesSummary().catch(() => {});
       fetchNotificationMetrics().catch(() => {});
     }
-  }, [isDemo, fetchMe, fetchMetrics, fetchNotificationMetrics]);
+  }, [
+    isDemo,
+    dashboardTimeRange,
+    fetchMe,
+    fetchMetrics,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchServicesSummary,
+    fetchNotificationMetrics
+  ]);
 
   // Đồng bộ Nhật ký Kiểm toán qua GET /api/v1/admin/audit-logs khi vào tab audit hoặc bộ lọc / phân trang thay đổi
   useEffect(() => {
@@ -929,11 +949,6 @@ export default function AdminConsolePage() {
   const handleRefreshAudit = handleRefreshAuditLogs;
   const handleViewAuditDetail = handleOpenAuditDetail;
 
-  const adminName = user?.fullName || 'Quản trị viên';
-  const adminEmail = user?.email || 'admin@brainzone.vn';
-  const adminCode = user?.userId ? '#' + user.userId.slice(0, 8).toUpperCase() : '#ADM-ROOT';
-  const adminInitials = adminName.split(' ').filter(Boolean).map(w => w[0]).slice(-2).join('').toUpperCase() || 'AD';
-
   useEffect(() => {
     const handleEsc = (e) => {
       if (e.key === 'Escape') {
@@ -958,7 +973,6 @@ export default function AdminConsolePage() {
   // =========================================================================
   const [globalSearchTerm, setGlobalSearchTerm] = useState('');
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
-  const [dashboardTimeRange, setDashboardTimeRange] = useState('7d');
 
   // Ctrl+K Command Palette Listener
   useEffect(() => {
@@ -1007,7 +1021,7 @@ export default function AdminConsolePage() {
     if (typeof c === 'object' && c !== null) {
       setDiffModalCourse(c);
     } else if (c) {
-      setDiffModalCourse({ id: 'diff', title: 'Thiết Kế Kiến Trúc Microservices v1.3' });
+      setDiffModalCourse({ id: String(c), title: 'Chi tiết cập nhật khóa học' });
     } else {
       setDiffModalCourse(null);
     }
@@ -1471,37 +1485,103 @@ export default function AdminConsolePage() {
   }, [addToast]);
 
   const [actuatorHealth, setActuatorHealth] = useState({ status: 'UNKNOWN', latencyMs: null, checkedAt: null });
+  const [servicesHistory, setServicesHistory] = useState([]);
 
-  const handleRefreshServices = useCallback(async () => {
+  const recordServicesSnapshot = useCallback((summary, fallbackLatencyMs) => {
+    if (!summary || !Array.isArray(summary.services)) return;
+    const latencies = summary.services
+      .map((s) => Number(s.latencyMs))
+      .filter((v) => Number.isFinite(v) && v >= 0);
+    const avgMs = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0;
+    const maxMs = latencies.length > 0 ? Math.max(...latencies) : 0;
+    const gwService = summary.services.find((s) => s.serviceKey === 'lms-api-gateway');
+    const gwLatency = gwService?.latencyMs ?? fallbackLatencyMs ?? avgMs;
+    const timeLabel = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+
+    setServicesHistory((prev) => [
+      ...prev.slice(-15),
+      {
+        time: timeLabel,
+        gatewayMs: gwLatency,
+        avgMs,
+        maxMs,
+        healthyCount: summary.healthyCoreCount ?? 0,
+        totalCount: summary.totalCoreServices ?? summary.services.length
+      }
+    ]);
+  }, []);
+
+  const handleRefreshServices = useCallback(async (silent = false) => {
     const started = performance.now();
     try {
-      const [healthRes] = await Promise.all([
-        fetch('/actuator/health').then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => null) })),
-        fetchMetrics().catch(() => null),
+      const [summaryRes] = await Promise.all([
+        fetchServicesSummary(),
+        fetchMetrics(dashboardTimeRange).catch(() => null),
+        fetchCourseMetrics().catch(() => null),
+        fetchEnrollmentMetrics(dashboardTimeRange).catch(() => null),
         fetchNotificationMetrics().catch(() => null)
       ]);
       const latencyMs = Math.round(performance.now() - started);
+      if (summaryRes) {
+        recordServicesSnapshot(summaryRes, latencyMs);
+        const statusText = summaryRes.gatewayStatus || 'UP';
+        setActuatorHealth({
+          status: statusText,
+          latencyMs,
+          checkedAt: new Date().toLocaleTimeString('vi-VN')
+        });
+        if (!silent) {
+          addToast(
+            'Làm mới viễn trắc',
+            `Đã kiểm tra ${summaryRes.healthyCoreCount}/${summaryRes.totalCoreServices} core services (${latencyMs}ms).`,
+            summaryRes.healthyCoreCount === summaryRes.totalCoreServices ? 'success' : 'warning'
+          );
+        }
+        return;
+      }
+
+      const healthRes = await fetch('/actuator/health').then(async (r) => ({
+        ok: r.ok,
+        status: r.status,
+        body: await r.json().catch(() => null)
+      }));
       const statusText = healthRes?.body?.status || (healthRes?.ok ? 'UP' : `HTTP_${healthRes?.status}`);
       setActuatorHealth({
         status: statusText,
         latencyMs,
         checkedAt: new Date().toLocaleTimeString('vi-VN')
       });
-      addToast(
-        'Làm mới viễn trắc',
-        `Gateway Actuator phản hồi ${statusText} (${latencyMs}ms).`,
-        healthRes?.ok ? 'success' : 'warning'
-      );
+      if (!silent) {
+        addToast(
+          'Làm mới viễn trắc',
+          `Gateway Actuator phản hồi ${statusText} (${latencyMs}ms).`,
+          healthRes?.ok ? 'success' : 'warning'
+        );
+      }
     } catch (err) {
       setActuatorHealth({ status: 'DOWN', latencyMs: null, checkedAt: new Date().toLocaleTimeString('vi-VN') });
-      addToast('Lỗi kết nối Actuator', err?.message || 'Không thể truy vấn /actuator/health từ API Gateway.', 'error');
+      if (!silent) {
+        addToast('Lỗi kết nối Actuator', err?.message || 'Không thể truy vấn /actuator/services-summary từ API Gateway.', 'error');
+      }
     }
-  }, [addToast, fetchMetrics, fetchNotificationMetrics]);
+  }, [
+    addToast,
+    dashboardTimeRange,
+    fetchCourseMetrics,
+    fetchEnrollmentMetrics,
+    fetchMetrics,
+    fetchNotificationMetrics,
+    fetchServicesSummary,
+    recordServicesSnapshot
+  ]);
 
   useEffect(() => {
-    if (activeTab === 'services') {
-      handleRefreshServices();
-    }
+    if (activeTab !== 'services') return undefined;
+    handleRefreshServices(true);
+    const intervalId = setInterval(() => {
+      handleRefreshServices(true);
+    }, 5000);
+    return () => clearInterval(intervalId);
   }, [activeTab, handleRefreshServices]);
 
   const handleAdminLogout = useCallback(async () => {
@@ -1745,310 +1825,35 @@ export default function AdminConsolePage() {
           )}
         </div>
 
-        {/* Role Switcher */}
-        <RoleSwitcher />
-
         {/* Notification Center */}
         <NotificationCenter onNavigateTab={(tab) => setActiveTab(tab)} />
 
-        
-
-        {/* Admin Profile */}
-        <button
-          onClick={() => setIsAdminProfileOpen(true)}
-          className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer"
-        >
-          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase overflow-hidden shrink-0">
-            {user?.avatarUrl ? (
-              <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-            ) : (
-              user?.fullName?.charAt(0) || 'A'
-            )}
-          </div>
-          <div className="hidden xl:block text-left">
-            <div className="text-xs font-semibold text-[#101828] leading-tight">
-              {user?.fullName || 'Administrator'}
-            </div>
-            <div className="text-[10px] text-[#667085]">Super Admin</div>
-          </div>
-        </button>
+        {/* Admin Account & Portal Menu */}
+        <RoleSwitcher
+          currentRole={SYSTEM_ROLES.ADMIN}
+          displayName={user?.fullName || 'Administrator'}
+          subtitle="Admin"
+          avatarBgClass="bg-slate-900"
+          buttonClassName="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-[#EAECF0] cursor-pointer transition-colors"
+          onOpenProfile={() => setIsAdminProfileOpen(true)}
+          onLogout={handleAdminLogout}
+        />
       </div>
     </header>
 
       <div className="flex-1 flex overflow-hidden relative">
         {/* Sidebar Navigation */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-[#EAECF0] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
-          isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
-      >
-        {/* Admin Identity Card in Sidebar */}
-        <div
-          onClick={() => setIsAdminProfileOpen(true)}
-          className="p-3.5 border-b border-[#EAECF0] bg-white cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 shrink-0"
-          title="Mở Thông Tin Cá Nhân Quản Trị Viên"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#101828] text-white flex items-center justify-center font-bold text-sm shadow-2xs overflow-hidden">
-              {user?.avatarUrl ? (
-                <img src={resolveAvatarUrl(user.avatarUrl)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                adminInitials
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-[#101828] truncate">{adminName}</div>
-              <div className="text-xs text-[#667085] truncate">Quản Trị Hệ Thống</div>
-              <div className="text-xs text-[#98A2B3] font-mono truncate">{adminCode} • {adminEmail}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsMobileSidebarOpen(false);
-            }}
-            className="lg:hidden p-1.5 text-[#98A2B3] hover:text-[#101828] rounded-lg cursor-pointer"
-            title="Đóng menu"
-          >
-            <span className="material-symbols-outlined text-lg">close</span>
-          </button>
-        </div>
-
-        {/* Navigation Categories & Tabs */}
-        <nav className="flex-1 p-3 space-y-4 overflow-y-auto custom-scrollbar" role="tablist">
-
-          {/* Group 0: TỔNG QUAN HỆ THỐNG */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Tổng Quan Hệ Thống
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'home'}
-                onClick={() => handleNavTab('home')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'home'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'home' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    dashboard
-                  </span>
-                  <span className="truncate">Trang chủ Dashboard</span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Trực tuyến"></span>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 1: VÒNG ĐỜI KHÓA HỌC */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Vòng Đời Khóa Học
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'approvalNew'}
-                onClick={() => handleNavTab('approvalNew')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'approvalNew'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalNew' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    fact_check
-                  </span>
-                  <span className="truncate">Kiểm duyệt khóa mới</span>
-                </div>
-                {approvalNewCourses.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                    {approvalNewCourses.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'approvalUpdate'}
-                onClick={() => handleNavTab('approvalUpdate')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'approvalUpdate'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'approvalUpdate' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    difference
-                  </span>
-                  <span className="truncate">Duyệt bản cập nhật</span>
-                </div>
-                {approvalUpdateCourses.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
-                    {approvalUpdateCourses.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'violations'}
-                onClick={() => handleNavTab('violations')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'violations'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'violations' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    gavel
-                  </span>
-                  <span className="truncate">Khóa học vi phạm</span>
-                </div>
-                {violationsList.filter(v => v && v.status === 'REPORTED').length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                    {violationsList.filter(v => v && v.status === 'REPORTED').length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'categories'}
-                onClick={() => handleNavTab('categories')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'categories'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'categories' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    category
-                  </span>
-                  <span className="truncate">Danh mục &amp; Chủ đề</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 2: NGƯỜI DÙNG & AN NINH */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Người Dùng &amp; An Ninh
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'users'}
-                onClick={() => handleNavTab('users')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'users'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'users' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    group
-                  </span>
-                  <span className="truncate">Người dùng &amp; Phân quyền</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'audit'}
-                onClick={() => handleNavTab('audit')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'audit'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'audit' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    history
-                  </span>
-                  <span className="truncate">Nhật ký kiểm toán</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Group 3: BÁO CÁO & HẠ TẦNG */}
-          <div>
-            <div className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085] font-mono">
-              Báo Cáo &amp; Hạ Tầng
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'dashboard'}
-                onClick={() => handleNavTab('dashboard')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'dashboard'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'dashboard' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    analytics
-                  </span>
-                  <span className="truncate">Báo cáo toàn sàn</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'services'}
-                onClick={() => handleNavTab('services')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === 'services'
-                    ? 'bg-[#D92D20]/8 text-[#D92D20] font-semibold'
-                    : 'text-[#475467] hover:bg-slate-50 hover:text-[#101828]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`material-symbols-outlined text-lg shrink-0 ${activeTab === 'services' ? 'text-[#D92D20]' : 'text-[#667085]'}`}>
-                    dns
-                  </span>
-                  <span className="truncate">Giám sát Microservices</span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Tất cả dịch vụ đang chạy ổn định"></span>
-              </button>
-            </div>
-          </div>
-
-        </nav>
-
-        {/* Sidebar Quick Footer */}
-        <div className="p-3 border-t border-[#EAECF0] text-xs text-[#667085] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-xs font-medium">Cụm: PROD-VN01</span>
-          </div>
-          <span className="text-[10px] font-mono">v2.4.0</span>
-        </div>
-      </aside>
+        <AdminSidebar
+          activeTab={activeTab}
+          onSelectTab={handleNavTab}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          adminName={user?.fullName || 'Quản trị viên'}
+          adminBio={user?.bio || ''}
+          pendingNewCount={approvalNewCourses.length}
+          pendingUpdateCount={approvalUpdateCourses.length}
+          reportedViolationsCount={violationsList.filter((v) => v && v.status === 'REPORTED').length}
+        />
 
       {/* Mobile Sidebar Backdrop */}
       {isMobileSidebarOpen && (
@@ -2066,6 +1871,9 @@ export default function AdminConsolePage() {
                 approvalUpdateCourses={approvalUpdateCourses}
                 violationsList={violationsList}
                 metrics={metrics}
+                courseMetrics={courseMetrics}
+                enrollmentMetrics={enrollmentMetrics}
+                servicesSummary={servicesSummary}
               />
             )}
 
@@ -2194,14 +2002,19 @@ export default function AdminConsolePage() {
                 dashboardTimeRange={dashboardTimeRange}
                 setDashboardTimeRange={setDashboardTimeRange}
                 setCourseAnalyticsData={setCourseAnalyticsData}
+                metrics={metrics}
+                courseMetrics={courseMetrics}
+                enrollmentMetrics={enrollmentMetrics}
               />
             )}
 
             {activeTab === 'services' && (
               <AdminServicesTab
                 setServiceDetailData={setServiceDetailData}
-                handleRefreshServices={handleRefreshServices}
+                handleRefreshServices={() => handleRefreshServices(false)}
                 actuatorHealth={actuatorHealth}
+                servicesSummary={servicesSummary}
+                servicesHistory={servicesHistory}
               />
             )}
 
