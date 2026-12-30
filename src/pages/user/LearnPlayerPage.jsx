@@ -24,6 +24,19 @@ function formatTime(secs) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function formatAnnouncementDate(value) {
+  if (!value) return 'Gần đây';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Gần đây';
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
 export default function LearnPlayerPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -57,6 +70,9 @@ export default function LearnPlayerPage() {
   const lastFetchedLessonIdRef = useRef(null);
   const lastFetchedQaKeyRef = useRef(null);
   const qaThreadsCacheRef = useRef(new Map());
+  const announcementsFetchedCourseIdRef = useRef(null);
+  const announcementDetailCacheRef = useRef(new Map());
+  const activeAnnouncementIdRef = useRef(null);
   const lessonVideoCacheRef = useRef(new Map());
   const activeLessonIdRef = useRef(
     searchParams.get('lessonId') && UUID_REGEX.test(searchParams.get('lessonId'))
@@ -110,7 +126,7 @@ export default function LearnPlayerPage() {
   const [lockedLessonModal, setLockedLessonModal] = useState({ isOpen: false, title: '' });
 
   // Interactive Tabs State
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments' | 'community'
 
   // Notes State
   const [notes, setNotes] = useState([]);
@@ -122,6 +138,21 @@ export default function LearnPlayerPage() {
   const [newQuestionForm, setNewQuestionForm] = useState({ title: '', body: '', timestamp: '00:00' });
   const [activeReplyId, setActiveReplyId] = useState(null);
   const [replyInput, setReplyInput] = useState('');
+
+  // Community Announcements State (GET /api/v1/courses/{courseId}/announcements & /{id})
+  const [announcements, setAnnouncements] = useState([]);
+  const [announcementsMeta, setAnnouncementsMeta] = useState({
+    totalElements: 0,
+    totalPages: 0,
+    page: 0,
+    isLast: true
+  });
+  const [announcementsLoading, setAnnouncementsLoading] = useState(false);
+  const [announcementsLoadingMore, setAnnouncementsLoadingMore] = useState(false);
+  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState(null);
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
+  const [announcementDetailLoading, setAnnouncementDetailLoading] = useState(false);
+  const [announcementDetailError, setAnnouncementDetailError] = useState('');
 
   // Video Scrubber
   const handleScrubberClick = (e) => {
@@ -1526,6 +1557,109 @@ export default function LearnPlayerPage() {
     });
   }, [qaThreads, qaFilter]);
 
+  const resolvedCommunityCourseId = useMemo(() => {
+    const candidate = courseId || currentLesson?.courseId || courseDetail?.id || '';
+    return candidate && UUID_REGEX.test(String(candidate)) ? String(candidate) : '';
+  }, [courseId, currentLesson?.courseId, courseDetail?.id]);
+
+  // Tải danh sách bản tin thông báo khóa học (GET /api/v1/courses/{courseId}/announcements)
+  const fetchCourseAnnouncementsList = useCallback(async (targetCourseId, page = 0, append = false) => {
+    if (!targetCourseId || !UUID_REGEX.test(String(targetCourseId))) return;
+    if (append) {
+      setAnnouncementsLoadingMore(true);
+    } else {
+      setAnnouncementsLoading(true);
+    }
+
+    try {
+      const res = await communityService.getCourseAnnouncements(targetCourseId, { page, size: 10 });
+      const items = Array.isArray(res?.content) ? res.content : [];
+      setAnnouncements((prev) => {
+        if (!append) return items;
+        const existingIds = new Set(prev.map((item) => String(item.id || item.announcementId)));
+        const uniqueNext = items.filter((item) => !existingIds.has(String(item.id || item.announcementId)));
+        return [...prev, ...uniqueNext];
+      });
+      setAnnouncementsMeta({
+        totalElements: typeof res?.totalElements === 'number' ? res.totalElements : items.length,
+        totalPages: typeof res?.totalPages === 'number' ? res.totalPages : (items.length > 0 ? 1 : 0),
+        page: typeof res?.page === 'number' ? res.page : page,
+        isLast: Boolean(res?.isLast ?? true)
+      });
+    } finally {
+      if (append) {
+        setAnnouncementsLoadingMore(false);
+      } else {
+        setAnnouncementsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authInitialized || !resolvedCommunityCourseId) return;
+    if (announcementsFetchedCourseIdRef.current === resolvedCommunityCourseId) return;
+
+    announcementsFetchedCourseIdRef.current = resolvedCommunityCourseId;
+    announcementDetailCacheRef.current.clear();
+    activeAnnouncementIdRef.current = null;
+    setSelectedAnnouncementId(null);
+    setSelectedAnnouncement(null);
+    setAnnouncementDetailError('');
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, 0, false);
+  }, [authInitialized, resolvedCommunityCourseId, fetchCourseAnnouncementsList]);
+
+  // Xem chi tiết 1 bản tin thông báo (GET /api/v1/courses/{courseId}/announcements/{id})
+  const handleSelectAnnouncement = useCallback(async (item) => {
+    const annId = String(item?.id || item?.announcementId || '');
+    if (!annId || !resolvedCommunityCourseId) return;
+
+    activeAnnouncementIdRef.current = annId;
+    setSelectedAnnouncementId(annId);
+    setAnnouncementDetailError('');
+
+    const cached = announcementDetailCacheRef.current.get(annId);
+    setSelectedAnnouncement(cached || item);
+    setAnnouncementDetailLoading(!cached);
+
+    try {
+      const detail = await communityService.getAnnouncementById(resolvedCommunityCourseId, annId);
+      if (activeAnnouncementIdRef.current !== annId) return;
+      const merged = detail ? { ...item, ...detail } : item;
+      announcementDetailCacheRef.current.set(annId, merged);
+      setSelectedAnnouncement(merged);
+      setAnnouncements((prev) =>
+        prev.map((row) => (String(row.id || row.announcementId) === annId ? { ...row, ...merged } : row))
+      );
+    } catch (err) {
+      if (activeAnnouncementIdRef.current !== annId) return;
+      const msg = extractProblemMessage(err, 'Không thể tải chi tiết thông báo.');
+      setAnnouncementDetailError(msg);
+    } finally {
+      if (activeAnnouncementIdRef.current === annId) {
+        setAnnouncementDetailLoading(false);
+      }
+    }
+  }, [resolvedCommunityCourseId]);
+
+  const handleBackToAnnouncements = useCallback(() => {
+    activeAnnouncementIdRef.current = null;
+    setSelectedAnnouncementId(null);
+    setSelectedAnnouncement(null);
+    setAnnouncementDetailError('');
+    setAnnouncementDetailLoading(false);
+  }, []);
+
+  const handleLoadMoreAnnouncements = useCallback(() => {
+    if (!resolvedCommunityCourseId || announcementsLoadingMore || announcementsMeta.isLast) return;
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, announcementsMeta.page + 1, true);
+  }, [resolvedCommunityCourseId, announcementsLoadingMore, announcementsMeta.isLast, announcementsMeta.page, fetchCourseAnnouncementsList]);
+
+  const handleRefreshAnnouncements = useCallback(() => {
+    if (!resolvedCommunityCourseId || announcementsLoading) return;
+    announcementDetailCacheRef.current.clear();
+    fetchCourseAnnouncementsList(resolvedCommunityCourseId, 0, false);
+  }, [resolvedCommunityCourseId, announcementsLoading, fetchCourseAnnouncementsList]);
+
   const handleLessonClick = (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false) => {
     if (isLocked) {
       setLockedLessonModal({ isOpen: true, title });
@@ -1953,6 +2087,15 @@ export default function LearnPlayerPage() {
               >
                 Tài liệu kèm theo
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('community')}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                  activeTab === 'community' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
+                }`}
+              >
+                Cộng đồng ({announcementsMeta.totalElements || announcements.length})
+              </button>
             </div>
 
             {/* TAB 1: OVERVIEW */}
@@ -2193,6 +2336,200 @@ export default function LearnPlayerPage() {
                 ) : (
                   <div className="py-8 text-center text-xs text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
                     Không có tài liệu đính kèm cho bài học này.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 5: COMMUNITY ANNOUNCEMENTS */}
+            {activeTab === 'community' && (
+              <div className="space-y-5">
+                {selectedAnnouncementId ? (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={handleBackToAnnouncements}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-2 -ml-2 rounded-lg text-xs sm:text-sm font-semibold text-[#3F3F49] hover:text-[#0E1424] hover:bg-slate-100 transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-lg">arrow_back</span>
+                        <span>Quay lại danh sách</span>
+                      </button>
+                      {announcementDetailLoading && (
+                        <span className="text-xs text-[#6E6E7A]">Đang đồng bộ chi tiết...</span>
+                      )}
+                    </div>
+
+                    {announcementDetailError && (
+                      <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs sm:text-sm text-rose-800">{announcementDetailError}</p>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAnnouncement(selectedAnnouncement || { id: selectedAnnouncementId })}
+                          className="px-3.5 py-2 rounded-lg bg-white border border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer self-start sm:self-auto"
+                        >
+                          Thử lại
+                        </button>
+                      </div>
+                    )}
+
+                    {announcementDetailLoading && !selectedAnnouncement?.content ? (
+                      <div className="space-y-3 py-4 animate-pulse" aria-busy="true">
+                        <div className="h-6 bg-slate-100 rounded w-3/4" />
+                        <div className="h-4 bg-slate-100 rounded w-1/3" />
+                        <div className="pt-4 space-y-2.5 border-t border-[#ECECF1]">
+                          <div className="h-4 bg-slate-100 rounded w-full" />
+                          <div className="h-4 bg-slate-100 rounded w-11/12" />
+                          <div className="h-4 bg-slate-100 rounded w-4/5" />
+                        </div>
+                      </div>
+                    ) : selectedAnnouncement ? (
+                      <article className="space-y-4">
+                        <header className="space-y-2 pb-4 border-b border-[#ECECF1]">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-lg sm:text-xl font-extrabold text-[#0E1424] leading-snug tracking-tight [text-wrap:balance]">
+                              {selectedAnnouncement.title || 'Thông báo khóa học'}
+                            </h3>
+                            {selectedAnnouncement.updatedAt &&
+                              selectedAnnouncement.createdAt &&
+                              selectedAnnouncement.updatedAt !== selectedAnnouncement.createdAt && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-slate-100 text-[#475467]">
+                                  Đã chỉnh sửa
+                                </span>
+                              )}
+                          </div>
+                          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#6E6E7A]">
+                            <span className="font-semibold text-[#3F3F49]">
+                              {selectedAnnouncement.authorName || selectedAnnouncement.instructorName || 'Giảng viên khóa học'}
+                            </span>
+                            <span aria-hidden="true">•</span>
+                            <span>{formatAnnouncementDate(selectedAnnouncement.createdAt || selectedAnnouncement.publishedAt)}</span>
+                            {selectedAnnouncement.updatedAt &&
+                              selectedAnnouncement.createdAt &&
+                              selectedAnnouncement.updatedAt !== selectedAnnouncement.createdAt && (
+                                <>
+                                  <span aria-hidden="true">•</span>
+                                  <span>Cập nhật {formatAnnouncementDate(selectedAnnouncement.updatedAt)}</span>
+                                </>
+                              )}
+                          </div>
+                        </header>
+
+                        <div className="text-sm sm:text-base text-[#3F3F49] leading-relaxed whitespace-pre-line max-w-[65ch] [text-wrap:pretty]">
+                          {selectedAnnouncement.content || 'Thông báo này chưa có nội dung chi tiết.'}
+                        </div>
+                      </article>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#ECECF1]">
+                      <div className="space-y-1">
+                        <h3 className="font-extrabold text-base sm:text-lg text-[#0E1424] tracking-tight">
+                          Thông báo cộng đồng
+                        </h3>
+                        <p className="text-xs sm:text-sm text-[#6E6E7A] max-w-[65ch]">
+                          Bản tin mới nhất, lịch học và tài liệu bổ sung từ giảng viên cho khóa học này.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRefreshAnnouncements}
+                        disabled={announcementsLoading || !resolvedCommunityCourseId}
+                        aria-label="Làm mới danh sách thông báo"
+                        title="Làm mới"
+                        className="w-10 h-10 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#3F3F49] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <span className={`material-symbols-outlined text-lg ${announcementsLoading ? 'animate-spin' : ''}`}>
+                          refresh
+                        </span>
+                      </button>
+                    </div>
+
+                    {!resolvedCommunityCourseId ? (
+                      <div className="py-10 text-center text-xs sm:text-sm text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
+                        Không xác định được mã khóa học để tải thông báo cộng đồng.
+                      </div>
+                    ) : announcementsLoading ? (
+                      <div className="divide-y divide-[#ECECF1] animate-pulse" aria-busy="true">
+                        {[0, 1, 2].map((i) => (
+                          <div key={i} className="py-4 space-y-2.5">
+                            <div className="h-4 bg-slate-100 rounded w-2/3" />
+                            <div className="h-3.5 bg-slate-100 rounded w-full" />
+                            <div className="h-3 bg-slate-100 rounded w-1/4" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : announcements.length === 0 ? (
+                      <div className="py-10 text-center text-xs sm:text-sm text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
+                        Chưa có thông báo nào từ cộng đồng khóa học này.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="divide-y divide-[#ECECF1]">
+                          {announcements.map((item) => {
+                            const annId = item.id || item.announcementId;
+                            const isEdited = Boolean(
+                              item.updatedAt && item.createdAt && item.updatedAt !== item.createdAt
+                            );
+                            return (
+                              <button
+                                key={annId}
+                                type="button"
+                                onClick={() => handleSelectAnnouncement(item)}
+                                className="w-full py-4 px-2 -mx-2 rounded-xl text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer group flex items-start justify-between gap-4"
+                              >
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <h4 className="font-bold text-sm sm:text-base text-[#0E1424] group-hover:text-[#E5382E] transition-colors">
+                                      {item.title || 'Thông báo khóa học'}
+                                    </h4>
+                                    {isEdited && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-[#475467]">
+                                        Đã sửa
+                                      </span>
+                                    )}
+                                  </div>
+                                  {item.content && (
+                                    <p className="text-xs sm:text-sm text-[#3F3F49] leading-relaxed line-clamp-2 max-w-[65ch]">
+                                      {item.content}
+                                    </p>
+                                  )}
+                                  <div className="flex items-center gap-2 text-xs text-[#6E6E7A] pt-0.5">
+                                    {(item.authorName || item.instructorName) && (
+                                      <>
+                                        <span className="font-medium text-[#3F3F49]">
+                                          {item.authorName || item.instructorName}
+                                        </span>
+                                        <span aria-hidden="true">•</span>
+                                      </>
+                                    )}
+                                    <span>{formatAnnouncementDate(item.createdAt || item.publishedAt)}</span>
+                                  </div>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#6E6E7A] group-hover:text-[#E5382E] shrink-0 pt-1 transition-colors">
+                                  <span className="hidden sm:inline">Chi tiết</span>
+                                  <span className="material-symbols-outlined text-base">chevron_right</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {!announcementsMeta.isLast && (
+                          <div className="pt-2 flex justify-center">
+                            <button
+                              type="button"
+                              onClick={handleLoadMoreAnnouncements}
+                              disabled={announcementsLoadingMore}
+                              className="px-5 py-2.5 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0E1424] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                              {announcementsLoadingMore ? 'Đang tải thêm...' : 'Xem thêm thông báo'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
               </div>

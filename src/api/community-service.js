@@ -614,8 +614,10 @@ const communityService = {
 
       // Sắp xếp: Đã ghim (isPinned) lên đầu, tiếp theo là thời gian tạo giảm dần
       allThreads.sort((a, b) => {
-        if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
-          return a.isPinned ? -1 : 1;
+        const aPinned = Boolean(a.isPinned ?? a.pinned);
+        const bPinned = Boolean(b.isPinned ?? b.pinned);
+        if (aPinned !== bPinned) {
+          return aPinned ? -1 : 1;
         }
         return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
       });

@@ -683,8 +683,8 @@ export default function InstructorStudioPage() {
                 videoTimestamp: t.videoTimestampSeconds
                   ? `${Math.floor(t.videoTimestampSeconds / 60)}:${String(t.videoTimestampSeconds % 60).padStart(2, '0')}`
                   : '00:00',
-                isResolved: Boolean(t.isResolved),
-                isPinned: Boolean(t.isPinned),
+                isResolved: Boolean(t.isResolved ?? t.resolved),
+                isPinned: Boolean(t.isPinned ?? t.pinned),
                 replies: (t.answers || []).map((a) => ({
                   id: a.id || a.answerId,
                   author: a.authorName || (a.isInstructorAnswer ? 'Giảng viên' : 'Học viên'),
@@ -2386,12 +2386,27 @@ export default function InstructorStudioPage() {
     const text = qaReplyInputs[threadId]?.trim();
     if (!text) return;
 
+    const currentThread = qaThreads.find((t) => t.id === threadId);
     let savedAnswer = null;
+    let shouldMarkResolved = Boolean(currentThread?.isResolved);
+    let resolveFailed = false;
+
     try {
       // POST /api/v1/qa/threads/{threadId}/answers (mục 5.1 community-service)
       savedAnswer = await communityService.addQaAnswer(threadId, { content: text });
+      if (!shouldMarkResolved) {
+        try {
+          // PATCH /api/v1/qa/threads/{threadId}/resolve để lưu trạng thái đã giải quyết xuống backend
+          await communityService.resolveQaThread(threadId, { isResolved: true });
+          shouldMarkResolved = true;
+        } catch (resolveErr) {
+          resolveFailed = true;
+          console.warn('[handleSubmitQaReply] resolveQaThread failed:', resolveErr.message);
+        }
+      }
     } catch (err) {
       console.warn('[handleSubmitQaReply] Fallback local answer:', err.message);
+      shouldMarkResolved = true;
     }
 
     const newReply = {
@@ -2405,14 +2420,22 @@ export default function InstructorStudioPage() {
     setQaThreads((prev) =>
       prev.map((t) =>
         t.id === threadId
-          ? { ...t, isResolved: true, replies: [...t.replies, newReply] }
+          ? { ...t, isResolved: shouldMarkResolved ? true : t.isResolved, replies: [...t.replies, newReply] }
           : t
       )
     );
 
     setQaReplyInputs((prev) => ({ ...prev, [threadId]: '' }));
-    addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo phản hồi của bạn.', 'success');
-  }, [qaReplyInputs, instructorName, addToast]);
+    if (resolveFailed) {
+      addToast(
+        'Đã gửi phản hồi',
+        'Câu trả lời đã lưu nhưng chưa đồng bộ được trạng thái. Bạn có thể bấm "Đánh dấu xong".',
+        'warning'
+      );
+    } else {
+      addToast('Đã gửi phản hồi', 'Học viên sẽ nhận được thông báo phản hồi của bạn.', 'success');
+    }
+  }, [qaReplyInputs, qaThreads, instructorName, addToast]);
 
   // Announcements Handlers (mục 5.1 community-service: create, update, delete)
   const handleOpenCreateAnnouncement = useCallback(() => {

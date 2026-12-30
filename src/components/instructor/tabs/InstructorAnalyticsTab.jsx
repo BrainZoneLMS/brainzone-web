@@ -654,7 +654,7 @@ export default function InstructorAnalyticsTab({
               value={currentCourse?.id || ''}
               onChange={(e) => handleSelectCourse?.(e.target.value)}
               aria-label="Chọn khóa học xem báo cáo"
-              className="h-9 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] font-medium text-[#101828] cursor-pointer max-w-[280px] truncate focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
+              className="h-9 py-0 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] leading-normal font-medium text-[#101828] cursor-pointer max-w-[280px] truncate focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
             >
               {instructorCourses.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -668,7 +668,7 @@ export default function InstructorAnalyticsTab({
             value={analyticsRange}
             onChange={(e) => setAnalyticsRange?.(e.target.value)}
             aria-label="Chọn khoảng thời gian"
-            className="h-9 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] font-medium text-[#344054] cursor-pointer focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
+            className="h-9 py-0 pl-3 pr-8 rounded-xl border border-[#D0D5DD] bg-white text-[13px] leading-normal font-medium text-[#344054] cursor-pointer focus:outline-none focus:border-[#A8241D] focus:ring-2 focus:ring-[#A8241D]/12"
           >
             <option value="7d">7 ngày qua</option>
             <option value="30d">30 ngày qua</option>

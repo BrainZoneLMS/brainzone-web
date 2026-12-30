@@ -93,14 +93,62 @@ export const formatNotificationTime = (isoString) => {
   });
 };
 
+const toBooleanFlag = (value) => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (value === 1) return true;
+    if (value === 0) return false;
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'read'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'unread', ''].includes(normalized)) return false;
+  }
+  return null;
+};
+
+const resolveIsRead = (raw = {}) => {
+  const candidates = [
+    raw?.isRead,
+    raw?.read,
+    raw?.is_read,
+    raw?.hasRead,
+    raw?.is_Read
+  ]
+    .map(toBooleanFlag)
+    .filter((v) => v !== null);
+
+  // Guard against dual-field Jackson serialization (e.g. `{ isRead: false, read: true }`)
+  if (candidates.some((v) => v === true)) {
+    return true;
+  }
+
+  // Fallback to readAt timestamp or status string if boolean flag is missing or stale false
+  const readAt = raw?.readAt ?? raw?.read_at ?? null;
+  if (readAt !== null && readAt !== undefined && String(readAt).trim() !== '') {
+    return true;
+  }
+
+  const status = String(raw?.status || raw?.readStatus || raw?.read_status || '')
+    .trim()
+    .toUpperCase();
+  if (status === 'READ') {
+    return true;
+  }
+
+  return false;
+};
+
 /**
  * Chuẩn hóa đối tượng NotificationResponse từ Jackson.
- * Lưu ý: `private boolean isRead;` trong Java có thể serialize thành `read` hoặc `isRead`.
+ * Hỗ trợ cả camelCase (`isRead`, `read`, `readAt`), snake_case (`is_read`, `read_at`)
+ * và fallback sang `status`/`readStatus === 'READ'`.
  */
 export const normalizeNotification = (raw = {}) => {
   const type = String(raw?.type || 'SYSTEM').toUpperCase();
   const meta = NOTIFICATION_TYPE_META[type] || NOTIFICATION_TYPE_META.SYSTEM;
-  const isRead = Boolean(raw?.isRead ?? raw?.read);
+  const isRead = resolveIsRead(raw);
+  const readAt = raw?.readAt ?? raw?.read_at ?? null;
   const message = raw?.message ?? raw?.content ?? '';
   const data = raw?.data && typeof raw.data === 'object' ? raw.data : {};
 
@@ -119,10 +167,10 @@ export const normalizeNotification = (raw = {}) => {
     data,
     isRead,
     read: isRead,
-    readAt: raw?.readAt || null,
-    createdAt: raw?.createdAt || null,
-    updatedAt: raw?.updatedAt || null,
-    time: raw?.time || formatNotificationTime(raw?.createdAt)
+    readAt,
+    createdAt: raw?.createdAt || raw?.created_at || null,
+    updatedAt: raw?.updatedAt || raw?.updated_at || null,
+    time: raw?.time || formatNotificationTime(raw?.createdAt || raw?.created_at)
   };
 };
 
