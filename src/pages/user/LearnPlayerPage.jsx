@@ -115,6 +115,7 @@ export default function LearnPlayerPage() {
   // Notes State
   const [notes, setNotes] = useState([]);
   const [newNoteInput, setNewNoteInput] = useState('');
+  const noteInputRef = useRef(null);
 
   // QA Forum State
   const [qaThreads, setQaThreads] = useState([]);
@@ -1244,9 +1245,26 @@ export default function LearnPlayerPage() {
     }
   }, [courseId]);
 
+  // Mở tab ghi chú và focus vào ô nhập thay vì tự tạo ghi chú rỗng
+  const handleFocusNoteInput = () => {
+    setActiveTab('notes');
+    requestAnimationFrame(() => {
+      noteInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      noteInputRef.current?.focus();
+    });
+  };
+
   // Handle note addition
   const handleAddNote = (textToAdd) => {
-    const noteText = textToAdd || newNoteInput || `Ghi chú tại mốc ${formatTime(currentTime)}`;
+    const rawText = typeof textToAdd === 'string' ? textToAdd : newNoteInput;
+    const noteText = String(rawText || '').trim();
+    if (!noteText) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Thiếu nội dung', 'Vui lòng nhập nội dung ghi chú trước khi lưu.', 'warning');
+      }
+      noteInputRef.current?.focus();
+      return;
+    }
     const newNote = {
       id: `n-${Date.now()}`,
       time: formatTime(currentTime),
@@ -1267,6 +1285,16 @@ export default function LearnPlayerPage() {
     if (typeof window.showToast === 'function') {
       window.showToast('Ghi chú thành công', `Đã lưu ghi chú tại mốc ${formatTime(currentTime)}`, 'success');
     }
+  };
+
+  const handleDeleteNote = (noteId) => {
+    setNotes((prev) => {
+      const updated = prev.filter((n) => n.id !== noteId);
+      try {
+        localStorage.setItem(`brainzone_notes_${courseId}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
   };
 
   // Đồng bộ danh sách Q&A với state và bộ nhớ đệm theo lessonId
@@ -1878,7 +1906,7 @@ export default function LearnPlayerPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAddNote()}
+                    onClick={handleFocusNoteInput}
                     className="px-3.5 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">bookmark_add</span>
@@ -2132,16 +2160,24 @@ export default function LearnPlayerPage() {
               <div className="space-y-5">
                 <div className="flex gap-2">
                   <input
+                    ref={noteInputRef}
                     type="text"
                     value={newNoteInput}
                     onChange={(e) => setNewNoteInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddNote();
+                      }
+                    }}
                     placeholder={`Nhập ghi chú tại mốc ${formatTime(currentTime)}...`}
                     className="flex-1 px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
                   />
                   <button
                     type="button"
                     onClick={() => handleAddNote()}
-                    className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs"
+                    disabled={!newNoteInput.trim()}
+                    className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Lưu Ghi Chú
                   </button>
@@ -2172,7 +2208,7 @@ export default function LearnPlayerPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => setNotes(prev => prev.filter(n => n.id !== note.id))}
+                          onClick={() => handleDeleteNote(note.id)}
                           className="text-slate-400 hover:text-rose-600 cursor-pointer"
                         >
                           <span className="material-symbols-outlined text-base">delete</span>
