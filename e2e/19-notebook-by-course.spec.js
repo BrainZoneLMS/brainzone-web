@@ -9,6 +9,12 @@ import {
 } from './helpers/auth.js';
 import { uniqueTag } from './helpers/api-factory.js';
 
+const IGNORE_OPTIONAL_503 = [
+  /\/api\/v1\/notifications/i,
+  /\/api\/v1\/recommendations/i,
+  /\/api\/v1\/quizzes/i,
+];
+
 test.describe('@p0 @notes Sổ tay Ghi chú theo Khóa học (2 cột: Course Rail -> Chapter -> Lesson -> Note)', () => {
   let student1Session;
   const createdNoteIds = [];
@@ -103,7 +109,7 @@ test.describe('@p0 @notes Sổ tay Ghi chú theo Khóa học (2 cột: Course Ra
   test('TC-19.2: UI Sổ tay 2 cột — Chọn khóa trên Rail, Nhóm Chương/Bài, Tìm kiếm, Sửa inline, Xóa + Hoàn tác, F5 giữ bộ lọc URL', async ({
     page,
   }) => {
-    const guard = attachRuntimeErrorGuard(page);
+    const guard = attachRuntimeErrorGuard(page, { ignoreUrlPatterns: IGNORE_OPTIONAL_503 });
     await injectAuthSession(page, student1Session);
 
     await gotoReady(page, '/student-dashboard?tab=notes');

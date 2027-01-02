@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { ACCOUNTS, GATEWAY_URL, gatewayApi, loginViaApi } from '../helpers/auth.js';
+import {
+  ACCOUNTS,
+  GATEWAY_URL,
+  deleteTempE2EUser,
+  gatewayApi,
+  loginViaApi,
+  seedTempE2EUser,
+} from '../helpers/auth.js';
 import {
   cleanupCourseSafe,
   createDraftCourseWithCurriculum,
@@ -301,6 +308,311 @@ test.describe('@api @security @fsm Ma trận FSM, RBAC, Gateway Isolation & Nega
       }
       await cleanupCourseSafe(request, adminSession.accessToken, pubCourseId);
       await cleanupCourseSafe(request, adminSession.accessToken, draftCourseId);
+    }
+  });
+
+  test('TC-08.5: BR-COURSE-03 Reading Content Guard — Guest bị 403 với bài READING khóa, 200 với bài Free Preview & Student đã ghi danh', async ({
+    request,
+  }) => {
+    const tag = uniqueTag('READG');
+    let courseId = null;
+
+    try {
+      const built = await createDraftCourseWithCurriculum(request, instructorSession.accessToken, {
+        tag,
+        title: `E2E Reading Guard ${tag}`,
+        categoryId,
+        includeVideo: true,
+        includeReading: true,
+      });
+      courseId = built.courseId;
+      const lockedReadingId = built.lessons.find((l) => l.type === 'READING').id;
+
+      const freeReadRes = await gatewayApi(
+        request,
+        instructorSession.accessToken,
+        'POST',
+        `/api/v1/instructor/chapters/${built.chapterId}/lessons`,
+        {
+          title: `Bài 3: Free Reading ${tag}`,
+          lessonType: 'READING',
+          isFreePreview: true,
+          sortOrder: 3,
+          readingContent: `Nội dung đọc thử công khai ${tag} dài hơn hai mươi ký tự.`,
+          readingEstimatedMinutes: 4,
+        }
+      );
+      expect(freeReadRes.ok).toBeTruthy();
+      const freeReadingId = freeReadRes.data?.id || freeReadRes.data?.lessonId;
+
+      // Gán readingContent qua PUT /api/v1/instructor/lessons/{id} cho cả 2 bài READING
+      const putLockedRead = await gatewayApi(
+        request,
+        instructorSession.accessToken,
+        'PUT',
+        `/api/v1/instructor/lessons/${lockedReadingId}`,
+        {
+          title: `Bài 2: Reading ${tag}`,
+          readingContent: `Nội dung bài đọc khóa cần ghi danh ${tag} dài hơn hai mươi ký tự.`,
+          isFreePreview: false,
+        }
+      );
+      expect(putLockedRead.ok).toBeTruthy();
+
+      const putFreeRead = await gatewayApi(
+        request,
+        instructorSession.accessToken,
+        'PUT',
+        `/api/v1/instructor/lessons/${freeReadingId}`,
+        {
+          title: `Bài 3: Free Reading ${tag}`,
+          readingContent: `Nội dung đọc thử công khai ${tag} dài hơn hai mươi ký tự.`,
+          isFreePreview: true,
+        }
+      );
+      expect(putFreeRead.ok).toBeTruthy();
+
+      await publishCourseViaApi(request, instructorSession.accessToken, adminSession.accessToken, courseId);
+
+      // 1. Guest gọi bài READING khóa -> 403
+      const guestLocked = await gatewayApi(
+        request,
+        null,
+        'GET',
+        `/api/v1/courses/${courseId}/lessons/${lockedReadingId}/content`
+      );
+      expect([401, 403], `Guest gọi bài READING khóa phải bị chặn 401/403, thực tế HTTP ${guestLocked.status}`).toContain(
+        guestLocked.status
+      );
+
+      // 2. Guest gọi bài READING Free Preview -> 200 kèm readingContent thật
+      const guestFree = await gatewayApi(
+        request,
+        null,
+        'GET',
+        `/api/v1/courses/${courseId}/lessons/${freeReadingId}/content`
+      );
+      expect(guestFree.status, 'Guest gọi bài READING Free Preview phải trả 200').toBe(200);
+      expect(String(guestFree.data?.readingContent || '')).toContain(tag);
+
+      // 3. Student1 đã ghi danh gọi bài READING khóa -> 200 kèm readingContent thật
+      await enrollStudentViaApi(request, student1Session.accessToken, courseId);
+      const enrolledRead = await gatewayApi(
+        request,
+        student1Session.accessToken,
+        'GET',
+        `/api/v1/courses/${courseId}/lessons/${lockedReadingId}/content`
+      );
+      expect(enrolledRead.status, 'Student đã ghi danh gọi bài READING khóa phải trả 200').toBe(200);
+      expect(String(enrolledRead.data?.readingContent || '')).toContain(tag);
+    } finally {
+      await cleanupCourseSafe(request, adminSession.accessToken, courseId);
+    }
+  });
+
+  test('TC-08.6: Cross-Instructor IDOR — Giảng viên B bị chặn 403 khi thao tác trên khóa học, Shadow Draft, Announcement & Q&A của Giảng viên A', async ({
+    request,
+  }) => {
+    const tag = uniqueTag('IDORI').toLowerCase();
+    const otherInstructorEmail = `e2e-inst-${tag}@brainzone.vn`;
+    let courseId = null;
+    let lessonId = null;
+    let threadId = null;
+
+    const seededInstB = seedTempE2EUser({
+      email: otherInstructorEmail,
+      fullName: `E2E Instructor B ${tag}`,
+      roleCode: 'ROLE_INSTRUCTOR',
+    });
+
+    try {
+      const instBSession = await loginViaApi(request, {
+        email: seededInstB.email,
+        password: seededInstB.password,
+      });
+
+      const built = await createDraftCourseWithCurriculum(request, instructorSession.accessToken, {
+        tag: tag.toUpperCase(),
+        title: `E2E Instructor A Course ${tag}`,
+        categoryId,
+      });
+      courseId = built.courseId;
+      lessonId = built.lessons[0].id;
+      await publishCourseViaApi(request, instructorSession.accessToken, adminSession.accessToken, courseId);
+      await enrollStudentViaApi(request, student1Session.accessToken, courseId);
+
+      const qaRes = await gatewayApi(
+        request,
+        student1Session.accessToken,
+        'POST',
+        `/api/v1/lessons/${lessonId}/qa/threads`,
+        { courseId, title: `Q&A IDOR ${tag}`, content: 'Nội dung câu hỏi kiểm thử IDOR giảng viên', videoTimestampSeconds: 5 }
+      );
+      expect(qaRes.ok).toBeTruthy();
+      threadId = qaRes.data?.id || qaRes.data?.threadId;
+
+      const putCourse = await gatewayApi(
+        request,
+        instBSession.accessToken,
+        'PUT',
+        `/api/v1/instructor/courses/${courseId}`,
+        { title: 'Hacked by Inst B', categoryId, level: 'BEGINNER', isFree: true, price: 0 }
+      );
+      expect(putCourse.status, 'Instructor B sửa khóa của Instructor A phải bị chặn 403').toBe(403);
+
+      const shadowB = await gatewayApi(
+        request,
+        instBSession.accessToken,
+        'POST',
+        `/api/v1/instructor/courses/${courseId}/shadow-draft`
+      );
+      expect(shadowB.status, 'Instructor B tạo Shadow Draft khóa của Instructor A phải bị chặn 403').toBe(403);
+
+      const ancB = await gatewayApi(
+        request,
+        instBSession.accessToken,
+        'POST',
+        `/api/v1/instructor/courses/${courseId}/announcements`,
+        { title: 'Fake Announcement', content: 'Should be forbidden' }
+      );
+      expect(ancB.status, 'Instructor B đăng Announcement khóa người khác phải bị chặn 403').toBe(403);
+
+      const pinB = await gatewayApi(
+        request,
+        instBSession.accessToken,
+        'PATCH',
+        `/api/v1/instructor/qa/threads/${threadId}/pin`,
+        { isPinned: true }
+      );
+      expect(pinB.status, 'Instructor B ghim Q&A khóa người khác phải bị chặn 403').toBe(403);
+
+      const resolveB = await gatewayApi(
+        request,
+        instBSession.accessToken,
+        'PATCH',
+        `/api/v1/qa/threads/${threadId}/resolve`,
+        { isResolved: true }
+      );
+      expect(resolveB.status, 'Instructor B resolve Q&A khóa người khác phải bị chặn 403').toBe(403);
+    } finally {
+      await cleanupCourseSafe(request, adminSession.accessToken, courseId);
+      deleteTempE2EUser(otherInstructorEmail);
+    }
+  });
+
+  test('TC-08.7 & TC-08.8: Cross-Student Q&A IDOR (403) + Negative Boundaries (YouTube URL sai, Review khóa SUSPENDED, Reorder rỗng)', async ({
+    request,
+  }) => {
+    const tag = uniqueTag('IDORS');
+    const student2Session = await loginViaApi(request, ACCOUNTS.student2);
+    let courseId = null;
+
+    try {
+      const built = await createDraftCourseWithCurriculum(request, instructorSession.accessToken, {
+        tag,
+        title: `E2E Student IDOR & Neg ${tag}`,
+        categoryId,
+      });
+      courseId = built.courseId;
+      const videoLessonId = built.lessons[0].id;
+
+      const badYt = await gatewayApi(
+        request,
+        instructorSession.accessToken,
+        'PUT',
+        `/api/v1/instructor/lessons/${videoLessonId}/video/youtube`,
+        { youtubeUrl: 'https://invalid-domain.example/not-youtube', durationSeconds: 120 }
+      );
+      expect(badYt.status, 'YouTube URL không hợp lệ phải trả 400').toBe(400);
+
+      const emptyReorder = await gatewayApi(
+        request,
+        adminSession.accessToken,
+        'PUT',
+        '/api/v1/admin/categories/reorder',
+        { orderedCategoryIds: [] }
+      );
+      expect(emptyReorder.status, 'PUT /admin/categories/reorder với mảng rỗng phải trả 400').toBe(400);
+
+      await publishCourseViaApi(request, instructorSession.accessToken, adminSession.accessToken, courseId);
+      await enrollStudentViaApi(request, student1Session.accessToken, courseId);
+      await enrollStudentViaApi(request, student2Session.accessToken, courseId);
+
+      const threadRes = await gatewayApi(
+        request,
+        student1Session.accessToken,
+        'POST',
+        `/api/v1/lessons/${videoLessonId}/qa/threads`,
+        { courseId, title: `Student1 Thread ${tag}`, content: 'Câu hỏi của học viên 1', videoTimestampSeconds: 15 }
+      );
+      expect(threadRes.ok).toBeTruthy();
+      const threadId = threadRes.data?.id || threadRes.data?.threadId;
+
+      const ansRes = await gatewayApi(
+        request,
+        student1Session.accessToken,
+        'POST',
+        `/api/v1/qa/threads/${threadId}/answers`,
+        { content: 'Bình luận bổ sung của học viên 1' }
+      );
+      expect(ansRes.ok).toBeTruthy();
+      const answerId = ansRes.data?.id || ansRes.data?.answerId;
+
+      const putThreadByS2 = await gatewayApi(
+        request,
+        student2Session.accessToken,
+        'PUT',
+        `/api/v1/qa/threads/${threadId}`,
+        { title: 'Hacked title', content: 'Hacked body' }
+      );
+      expect(putThreadByS2.status, 'Student2 sửa Q&A thread của Student1 phải bị 403').toBe(403);
+
+      const delThreadByS2 = await gatewayApi(
+        request,
+        student2Session.accessToken,
+        'DELETE',
+        `/api/v1/qa/threads/${threadId}`
+      );
+      expect(delThreadByS2.status, 'Student2 xóa Q&A thread của Student1 phải bị 403').toBe(403);
+
+      const putAnsByS2 = await gatewayApi(
+        request,
+        student2Session.accessToken,
+        'PUT',
+        `/api/v1/qa/answers/${answerId}`,
+        { content: 'Hacked answer' }
+      );
+      expect(putAnsByS2.status, 'Student2 sửa Q&A answer của Student1 phải bị 403').toBe(403);
+
+      const delAnsByS2 = await gatewayApi(
+        request,
+        student2Session.accessToken,
+        'DELETE',
+        `/api/v1/qa/answers/${answerId}`
+      );
+      expect(delAnsByS2.status, 'Student2 xóa Q&A answer của Student1 phải bị 403').toBe(403);
+
+      const suspendRes = await gatewayApi(
+        request,
+        adminSession.accessToken,
+        'POST',
+        `/api/v1/admin/courses/${courseId}/suspend`,
+        { reason: 'E2E test review block on suspended course' }
+      );
+      expect(suspendRes.ok).toBeTruthy();
+
+      const revOnSuspended = await gatewayApi(
+        request,
+        student2Session.accessToken,
+        'POST',
+        `/api/v1/courses/${courseId}/reviews`,
+        { rating: 4, comment: 'Should be blocked on suspended course' }
+      );
+      expect([400, 403], `Review trên khóa SUSPENDED phải bị chặn 400/403, thực tế HTTP ${revOnSuspended.status}`).toContain(
+        revOnSuspended.status
+      );
+    } finally {
+      await cleanupCourseSafe(request, adminSession.accessToken, courseId);
     }
   });
 });

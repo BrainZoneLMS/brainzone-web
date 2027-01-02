@@ -1328,6 +1328,9 @@ export default function LearnPlayerPage() {
     };
   }, [courseId, courseDetail?.title]);
 
+  const notesMutationSeqRef = useRef(0);
+  const recentCreatedNoteIdsRef = useRef(new Set());
+
   useEffect(() => {
     let active = true;
     if (!authInitialized) return undefined;
@@ -1336,12 +1339,24 @@ export default function LearnPlayerPage() {
       return undefined;
     }
 
+    const startSeq = notesMutationSeqRef.current;
     setNotesLoading(true);
     enrollmentService.getMyNotes({ courseId })
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-        setNotes(list.map(normalizeNoteRecord).filter(Boolean));
+        const fetched = list.map(normalizeNoteRecord).filter(Boolean);
+        setNotes((prev) => {
+          if (notesMutationSeqRef.current === startSeq) {
+            return fetched;
+          }
+          // Giữ lại ghi chú vừa được tạo cục bộ trong lúc request GET đang chạy (tránh race condition)
+          const fetchedIds = new Set(fetched.map((n) => n.id));
+          const pendingLocal = prev.filter(
+            (n) => n?.id && !fetchedIds.has(n.id) && recentCreatedNoteIdsRef.current.has(n.id)
+          );
+          return [...pendingLocal, ...fetched];
+        });
       })
       .catch((err) => {
         if (!active) return;
@@ -1420,7 +1435,9 @@ export default function LearnPlayerPage() {
       });
       const created = normalizeNoteRecord(res?.data || res);
       if (created) {
-        setNotes((prev) => [created, ...prev]);
+        notesMutationSeqRef.current += 1;
+        if (created.id) recentCreatedNoteIdsRef.current.add(created.id);
+        setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
       }
       setNewNoteInput('');
       if (typeof window.showToast === 'function') {

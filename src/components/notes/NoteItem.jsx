@@ -180,7 +180,7 @@ export default function NoteItem({
               <span className="material-symbols-outlined text-sm">
                 {isReading ? 'article' : 'play_circle'}
               </span>
-              <span>{isReading ? 'Mở bài đọc' : `Mở tại ${timeLabel}`}</span>
+              <span>{isReading ? 'Mở bài đọc' : `Mở tại mốc ${timeLabel}`}</span>
             </Link>
             <button
               type="button"
