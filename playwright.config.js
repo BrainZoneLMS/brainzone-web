@@ -14,11 +14,23 @@ export const STUDENT_AUTH_FILE = path.resolve(__dirname, 'e2e/.auth/student.json
 // Chỉ chạy global-setup.js của KA khi chạy project của KA (tránh đụng user_roles DB khi chỉ chạy bộ của Thanh)
 const runningOnlyThanh =
   process.argv.some((arg) => arg.includes('thanh')) &&
-  !process.argv.some((arg) => arg.includes('api-ka') || arg.includes('web-ka'));
+  !process.argv.some(
+    (arg) =>
+      arg.includes('api-ka') ||
+      arg.includes('web-ka') ||
+      arg.includes('web-p0') ||
+      arg.includes('web-full') ||
+      arg.includes('ka-')
+  );
 
 export default defineConfig({
   testDir: './e2e',
-  ...(runningOnlyThanh ? {} : { globalSetup: './e2e/global-setup.js' }),
+  ...(runningOnlyThanh
+    ? {}
+    : {
+        globalSetup: './e2e/global-setup.js',
+        globalTeardown: './e2e/global-teardown.js',
+      }),
 
   // Chạy tuần tự trên 1 worker để tránh xung đột dữ liệu thật trên DB/RabbitMQ
   fullyParallel: false,
@@ -29,7 +41,12 @@ export default defineConfig({
   timeout: 90_000,
   expect: {
     timeout: 15_000,
+    toHaveScreenshot: {
+      maxDiffPixelRatio: 0.02,
+      animations: 'disabled',
+    },
   },
+  snapshotPathTemplate: '{testDir}/__snapshots__/{projectName}/{testFileName}/{arg}{ext}',
 
   reporter: [
     ['list'],
@@ -59,9 +76,115 @@ export default defineConfig({
       },
     },
     {
+      name: 'ka-web',
+      testMatch: [
+        '01-*.spec.js',
+        '02-*.spec.js',
+        '03-*.spec.js',
+        '04-*.spec.js',
+        '05-*.spec.js',
+        '06-*.spec.js',
+        '07-*.spec.js',
+        '09-*.spec.js',
+        '10-*.spec.js',
+        '19-*.spec.js',
+        '20-*.spec.js',
+        '21-*.spec.js',
+      ],
+      testIgnore: [
+        'api/**/*.spec.js',
+        'repeatable/**/*.spec.js',
+        'fresh/**/*.spec.js',
+      ],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'ka-mobile-web',
+      testMatch: ['22-ka-mobile-responsive.spec.js'],
+      use: {
+        ...devices['Pixel 7'],
+        channel: 'chrome',
+      },
+    },
+    {
+      name: 'ka-visual',
+      testMatch: ['23-ka-visual-regression.spec.js'],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'ka-firefox',
+      testMatch: ['01-*.spec.js', '10-*.spec.js', '19-*.spec.js'],
+      testIgnore: [
+        'api/**/*.spec.js',
+        'repeatable/**/*.spec.js',
+        'fresh/**/*.spec.js',
+      ],
+      use: {
+        ...devices['Desktop Firefox'],
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'ka-webkit',
+      testMatch: ['01-*.spec.js', '10-*.spec.js', '19-*.spec.js'],
+      testIgnore: [
+        'api/**/*.spec.js',
+        'repeatable/**/*.spec.js',
+        'fresh/**/*.spec.js',
+      ],
+      use: {
+        ...devices['Desktop Safari'],
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
       name: 'web-ka',
       testMatch: '*.spec.js',
-      testIgnore: ['api/**/*.spec.js', 'repeatable/**/*.spec.js', 'fresh/**/*.spec.js', 'auth.setup.js'],
+      testIgnore: [
+        'api/**/*.spec.js',
+        '15-*.spec.js',
+        '16-*.spec.js',
+        '17-*.spec.js',
+        '22-*.spec.js',
+        '23-*.spec.js',
+        'repeatable/**/*.spec.js',
+        'fresh/**/*.spec.js',
+        'auth.setup.js',
+      ],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'web-p0',
+      testMatch: ['09-*.spec.js', '10-*.spec.js'],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'web-full',
+      testMatch: '*.spec.js',
+      testIgnore: [
+        'api/**/*.spec.js',
+        '22-*.spec.js',
+        '23-*.spec.js',
+        'repeatable/**/*.spec.js',
+        'fresh/**/*.spec.js',
+        'auth.setup.js',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         channel: 'chrome',

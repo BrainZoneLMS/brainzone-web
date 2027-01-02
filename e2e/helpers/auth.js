@@ -59,6 +59,80 @@ function promoteUserRole(email, roleCode) {
   );
 }
 
+/**
+ * Tạo fixture người dùng E2E tạm thời trực tiếp trong auth_db (copy password_hash của student2)
+ * để test login/reset-password/admin-lock-delete mà không chạm CAPTCHA đăng ký công khai.
+ */
+export function seedTempE2EUser({
+  email,
+  fullName = 'E2E Temp User',
+  roleCode = 'ROLE_STUDENT',
+}) {
+  const safeEmail = String(email).trim().toLowerCase().replace(/'/g, "''");
+  const safeName = String(fullName).replace(/'/g, "''");
+  const safeRole = String(roleCode).replace(/'/g, "''");
+  const templateEmail = String(ACCOUNTS.student2.email).replace(/'/g, "''");
+
+  const sql = `
+    WITH inserted AS (
+      INSERT INTO users (email, password_hash, status, email_verified_at)
+      SELECT '${safeEmail}', password_hash, 'ACTIVE', CURRENT_TIMESTAMP
+      FROM users WHERE email = '${templateEmail}'
+      RETURNING user_id
+    ),
+    ins_profile AS (
+      INSERT INTO user_profiles (user_id, full_name)
+      SELECT user_id, '${safeName}' FROM inserted
+    ),
+    ins_role AS (
+      INSERT INTO user_roles (user_id, role_id)
+      SELECT i.user_id, r.role_id
+      FROM inserted i
+      JOIN roles r ON r.code = '${safeRole}'
+    )
+    SELECT user_id FROM inserted;
+  `;
+
+  const out = execFileSync(
+    'docker',
+    ['exec', '-i', 'postgres_auth', 'psql', '-U', AUTH_DB_USER, '-d', AUTH_DB_NAME, '-t', '-A', '-v', 'ON_ERROR_STOP=1'],
+    { input: sql, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }
+  ).trim();
+
+  const userId = out.split(/\r?\n/).map((l) => l.trim()).find((l) => /^[0-9a-f-]{36}$/i.test(l));
+  if (!userId) {
+    throw new Error(`Không thể seed user E2E tạm ${email} trong auth_db (output: ${out})`);
+  }
+  return { userId, email: safeEmail, password: ACCOUNTS.student2.password };
+}
+
+/**
+ * Xóa fixture người dùng E2E tạm thời khỏi auth_db (an toàn, idempotent).
+ */
+export function deleteTempE2EUser(email) {
+  if (!email) return;
+  const safeEmail = String(email).trim().toLowerCase().replace(/'/g, "''");
+  try {
+    execFileSync(
+      'docker',
+      [
+        'exec',
+        'postgres_auth',
+        'psql',
+        '-U',
+        AUTH_DB_USER,
+        '-d',
+        AUTH_DB_NAME,
+        '-c',
+        `DELETE FROM users WHERE email = '${safeEmail}';`,
+      ],
+      { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+  } catch {
+    // ignore cleanup error
+  }
+}
+
 export function clearOtpCooldown(otpType, email) {
   runRedisCli(['DEL', `otp:cooldown:${otpType}:${email.toLowerCase()}`]);
 }

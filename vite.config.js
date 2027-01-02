@@ -25,7 +25,22 @@ export default defineConfig(({ mode }) => {
         '/api/v1/recommendations': {
           target: env.VITE_RECOMMENDATION_SERVICE_URL || 'http://127.0.0.1:8087',
           changeOrigin: true,
-          secure: false
+          secure: false,
+          configure: (proxy, options) => {
+            proxy.on('error', (err, req, res) => {
+              if (!res.headersSent && res.writeHead) {
+                res.writeHead(503, { 'Content-Type': 'application/json' });
+                res.end(
+                  JSON.stringify({
+                    status: 503,
+                    error: 'Service Unavailable',
+                    errorCode: 'SERVICE_UNAVAILABLE',
+                    detail: `Recommendation Service tại ${options.target} tạm thời không khả dụng.`
+                  })
+                );
+              }
+            });
+          }
         },
         // Chuyển toàn bộ các yêu cầu /api sang LMS API Gateway (Port 8080)
         // API Gateway chịu trách nhiệm duy nhất trong việc điều phối (routing) tới từng microservice

@@ -1152,17 +1152,25 @@ export default function LearnPlayerPage() {
           if (activeLes) {
             const activeId = activeLes.id || activeLes.lessonId;
             const isReading = String(activeLes.lessonType || activeLes.type || '').toLowerCase() === 'reading';
+            const cachedContent = activeId ? lessonContentCacheRef.current.get(String(activeId)) : null;
             activeLessonIdRef.current = activeId || null;
-            setCurrentLesson({
+            setCurrentLesson((prev) => ({
               id: activeId,
               title: activeLes.title || 'Bài giảng',
               type: isReading ? 'reading' : 'video',
               duration: activeLes.durationSeconds ? formatTime(activeLes.durationSeconds) : (activeLes.duration || '25:00'),
-              readingContent: activeLes.readingContent || activeLes.content || '',
-              attachments: activeLes.attachments || [],
-              videoUrl: activeLes.videoUrl || activeLes.video_url || activeLes.mediaUrl || activeLes.media_url || '',
+              readingContent:
+                cachedContent?.readingContent ||
+                activeLes.readingContent ||
+                activeLes.content ||
+                (String(prev?.id) === String(activeId) ? prev?.readingContent || '' : ''),
+              attachments:
+                (Array.isArray(cachedContent?.attachments) && cachedContent.attachments.length > 0)
+                  ? cachedContent.attachments
+                  : (activeLes.attachments || (String(prev?.id) === String(activeId) ? prev?.attachments || [] : [])),
+              videoUrl: activeLes.videoUrl || activeLes.video_url || activeLes.mediaUrl || activeLes.media_url || (String(prev?.id) === String(activeId) ? prev?.videoUrl || '' : ''),
               isFreePreview: Boolean(activeLes.isFreePreview || activeLes.freePreview || activeLes.isPreview)
-            });
+            }));
             setLessonMode(isReading ? 'reading' : 'video');
           }
         }
@@ -1320,6 +1328,9 @@ export default function LearnPlayerPage() {
     };
   }, [courseId, courseDetail?.title]);
 
+  const notesMutationSeqRef = useRef(0);
+  const recentCreatedNoteIdsRef = useRef(new Set());
+
   useEffect(() => {
     let active = true;
     if (!authInitialized) return undefined;
@@ -1328,12 +1339,24 @@ export default function LearnPlayerPage() {
       return undefined;
     }
 
+    const startSeq = notesMutationSeqRef.current;
     setNotesLoading(true);
     enrollmentService.getMyNotes({ courseId })
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-        setNotes(list.map(normalizeNoteRecord).filter(Boolean));
+        const fetched = list.map(normalizeNoteRecord).filter(Boolean);
+        setNotes((prev) => {
+          if (notesMutationSeqRef.current === startSeq) {
+            return fetched;
+          }
+          // Giữ lại ghi chú vừa được tạo cục bộ trong lúc request GET đang chạy (tránh race condition)
+          const fetchedIds = new Set(fetched.map((n) => n.id));
+          const pendingLocal = prev.filter(
+            (n) => n?.id && !fetchedIds.has(n.id) && recentCreatedNoteIdsRef.current.has(n.id)
+          );
+          return [...pendingLocal, ...fetched];
+        });
       })
       .catch((err) => {
         if (!active) return;
@@ -1412,7 +1435,9 @@ export default function LearnPlayerPage() {
       });
       const created = normalizeNoteRecord(res?.data || res);
       if (created) {
-        setNotes((prev) => [created, ...prev]);
+        notesMutationSeqRef.current += 1;
+        if (created.id) recentCreatedNoteIdsRef.current.add(created.id);
+        setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
       }
       setNewNoteInput('');
       if (typeof window.showToast === 'function') {
