@@ -8,6 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test --project=api-ka",
+    "test:e2e:web": "playwright test --project=web-ka",
+    "test:e2e:smoke": "playwright test --grep @smoke",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:report": "playwright show-report"
   },

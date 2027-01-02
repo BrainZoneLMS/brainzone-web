@@ -1277,7 +1277,9 @@ export default function AdminConsolePage() {
       // POST /api/v1/admin/courses/{id}/suspend
       await courseService.suspendCourse(id, { reason: cleanReason, violationType: type });
       addToast('Đã xử lý vi phạm', `Khóa học "${target}" đã được tạm ẩn khỏi sàn đào tạo.`, 'error');
-      fetchViolations();
+      setViolationsList((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: 'HIDDEN' } : item))
+      );
     } catch (err) {
       console.warn('[handleConfirmViolation] API error:', err.message);
       addToast('Lỗi tạm ẩn khóa học', err?.response?.data?.message || err.message, 'error');
@@ -1387,9 +1389,14 @@ export default function AdminConsolePage() {
     try {
       // PUT /api/v1/admin/categories/{id}
       await courseService.updateCategory(targetId, {
+        name: targetCat?.name || targetCat?.title,
+        description: targetCat?.desc || targetCat?.description || '',
+        iconUrl: targetCat?.iconUrl || targetCat?.icon || 'category',
         isActive: nextStatus === 'VISIBLE'
       });
-      fetchCategories();
+      if (nextStatus === 'VISIBLE') {
+        fetchCategories();
+      }
     } catch (err) {
       console.warn('[handleToggleCategoryHide] API call fallback locally:', err.message);
     }
@@ -1397,7 +1404,7 @@ export default function AdminConsolePage() {
       prev.map((c) => {
         if ((c.id || c.categoryId) === targetId) {
           addToast('Cập nhật trạng thái', `Danh mục "${c.name || c.title}" đã chuyển sang: ${nextStatus === 'HIDDEN' ? 'Tạm ẩn' : 'Hiển thị công khai'}`, 'info');
-          return { ...c, status: nextStatus };
+          return { ...c, status: nextStatus, isActive: nextStatus === 'VISIBLE' };
         }
         return c;
       })

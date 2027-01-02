@@ -95,6 +95,7 @@ export default function AdminApprovalsNewTab({
             return (
             <div
               key={c.id}
+              data-testid="admin-approval-new-card"
               className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs p-6 hover:border-[#D0D5DD] hover:shadow-sm transition-all"
             >
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -137,6 +138,7 @@ export default function AdminApprovalsNewTab({
                     <span>Xem Thử Đề Cương</span>
                   </button>
                   <button
+                    data-testid="btn-reject-new-course"
                     onClick={() => setRejectModalData({ id: c.id, target: c.title, isUpdate: false })}
                     className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer"
                   >
@@ -144,6 +146,7 @@ export default function AdminApprovalsNewTab({
                     <span>Từ Chối</span>
                   </button>
                   <button
+                    data-testid="btn-approve-new-course"
                     onClick={() => handleApproveNew(c.id, c.title)}
                     className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
                   >

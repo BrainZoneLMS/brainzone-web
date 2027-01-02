@@ -71,6 +71,7 @@ export default function AdminApprovalsUpdateTab({
             approvalUpdateFiltered.map((c) => (
               <div
                 key={c.id}
+                data-testid="admin-approval-update-card"
                 className="bg-white rounded-2xl border border-[#EAECF0] shadow-xs p-6 hover:border-[#D0D5DD] hover:shadow-sm transition-all"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -106,6 +107,7 @@ export default function AdminApprovalsUpdateTab({
 
                   <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#F2F4F7]">
                     <button
+                      data-testid="btn-open-shadow-diff"
                       onClick={() => setDiffModalOpen(c)}
                       className="tactile-btn px-3 py-2 rounded-lg border border-[#D0D5DD] bg-white hover:bg-slate-50 text-[#344054] font-medium text-xs flex items-center gap-1.5 cursor-pointer"
                     >
@@ -113,6 +115,7 @@ export default function AdminApprovalsUpdateTab({
                       <span>Xem So Sánh (Diff)</span>
                     </button>
                     <button
+                      data-testid="btn-reject-shadow-draft"
                       onClick={() => setRejectModalData({ id: c.id, target: c.title, isUpdate: true })}
                       className="tactile-btn px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer"
                     >
@@ -120,6 +123,7 @@ export default function AdminApprovalsUpdateTab({
                       <span>Từ Chối Cập Nhật</span>
                     </button>
                     <button
+                      data-testid="btn-approve-shadow-draft"
                       onClick={() => handleApproveUpdate(c.id, c.title)}
                       className="tactile-btn px-4 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white font-medium text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
                     >

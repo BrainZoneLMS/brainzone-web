@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Footer from '../../components/common/Footer';
 import AnimatedTitle from '../../components/common/AnimatedTitle';
+import courseService from '../../api/course-service';
+import communityService from '../../api/community-service';
 import '../../styles/home.css';
 
 function CountUpNumber({ target = 0, decimals = 0, duration = 1600, inView = false }) {
@@ -59,9 +61,15 @@ function CountUpNumber({ target = 0, decimals = 0, duration = 1600, inView = fal
   return <span className="font-variant-numeric-tabular inline-block">{formatted}</span>;
 }
 
-function StatsCounterGrid() {
+function StatsCounterGrid({ stats }) {
   const gridRef = React.useRef(null);
   const [inView, setInView] = useState(false);
+
+  const publishedCourses = Number(stats?.publishedCourses || 0);
+  const totalLessons = Number(stats?.totalLessons || 0);
+  const totalEnrollments = Number(stats?.totalEnrollments || 0);
+  const averageRating = Number(stats?.averageRating || 0);
+  const totalReviews = Number(stats?.totalReviews || 0);
 
   useEffect(() => {
     let ticking = false;
@@ -97,7 +105,7 @@ function StatsCounterGrid() {
       ref={gridRef}
       className={`grid grid-cols-1 md:grid-cols-3 gap-6 stats-grid ${inView ? 'is-visible' : ''}`}
     >
-      {/* Thẻ 1: 14,820+ Kỹ sư */}
+      {/* Thẻ 1: Khóa học đã xuất bản & Lượt ghi danh thật */}
       <div
         className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
         style={{ '--stat-delay': '0s' }}
@@ -105,19 +113,20 @@ function StatsCounterGrid() {
         <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
         <div className="relative">
           <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
-            <CountUpNumber target={14820} duration={1600} inView={inView} />
-            <span className="text-3xl sm:text-4xl font-bold ml-1">+</span>
+            <CountUpNumber target={publishedCourses} duration={1200} inView={inView} />
           </div>
           <div className="mt-4 text-xl font-bold text-teal-ink">
-            Học viên theo học
+            Khóa học đang mở
           </div>
           <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-            Đồng hành cùng học viên từ sinh viên đến người đi làm
+            {totalEnrollments > 0
+              ? `${totalEnrollments.toLocaleString('vi-VN')} lượt ghi danh thực tế trên hệ thống`
+              : 'Được kiểm duyệt và xuất bản trực tiếp trên BrainZone LMS'}
           </p>
         </div>
       </div>
 
-      {/* Thẻ 2: 4.9/5.0 Đánh giá */}
+      {/* Thẻ 2: Đánh giá trung bình thật từ CSDL */}
       <div
         className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
         style={{ '--stat-delay': '0.12s' }}
@@ -125,19 +134,27 @@ function StatsCounterGrid() {
         <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
         <div className="relative">
           <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
-            <CountUpNumber target={4.9} decimals={1} duration={1400} inView={inView} />
-            <span className="text-3xl sm:text-4xl font-bold text-[#E5382E]/80 ml-1">/5.0</span>
+            {totalReviews > 0 ? (
+              <>
+                <CountUpNumber target={averageRating} decimals={1} duration={1200} inView={inView} />
+                <span className="text-3xl sm:text-4xl font-bold text-[#E5382E]/80 ml-1">/5.0</span>
+              </>
+            ) : (
+              <span className="text-4xl sm:text-5xl font-extrabold">Mới</span>
+            )}
           </div>
           <div className="mt-4 text-xl font-bold text-teal-ink">
-            Đánh giá trung bình
+            Đánh giá từ học viên
           </div>
           <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-            Từ phản hồi của học viên sau khi hoàn thành khóa học
+            {totalReviews > 0
+              ? `Tổng hợp từ ${totalReviews.toLocaleString('vi-VN')} đánh giá đã xác thực`
+              : 'Đánh giá được tính tự động từ học viên đã ghi danh'}
           </p>
         </div>
       </div>
 
-      {/* Thẻ 3: Bài giảng & Trắc nghiệm */}
+      {/* Thẻ 3: Bài giảng thật từ CSDL */}
       <div
         className="relative overflow-hidden bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 transition-all hover:-translate-y-1 hover:shadow-md"
         style={{ '--stat-delay': '0.24s' }}
@@ -145,14 +162,13 @@ function StatsCounterGrid() {
         <span className="absolute -right-6 -bottom-6 w-36 h-36 rounded-full bg-white/40 pointer-events-none"></span>
         <div className="relative">
           <div className="text-6xl sm:text-7xl font-extrabold text-[#E5382E] leading-none flex items-baseline stat-number-wrap">
-            <CountUpNumber target={180} duration={1300} inView={inView} />
-            <span className="text-3xl sm:text-4xl font-bold ml-1">+</span>
+            <CountUpNumber target={totalLessons} duration={1200} inView={inView} />
           </div>
           <div className="mt-4 text-xl font-bold text-teal-ink">
-            Bài giảng &amp; Bộ câu hỏi Quiz
+            Bài giảng Video &amp; Bài đọc
           </div>
           <p className="mt-1 text-xs sm:text-sm text-[#555562]">
-            Đầy đủ video bài giảng, tài liệu PDF và trắc nghiệm đánh giá
+            Đầy đủ video bài giảng VOD, tài liệu chuyên sâu và bài kiểm tra đánh giá
           </p>
         </div>
       </div>
@@ -160,52 +176,66 @@ function StatsCounterGrid() {
   );
 }
 
-const CERTS_DATA = [
-  {
-    topic: 'Phát triển Phần mềm',
-    title: 'Lập Trình Web & Ứng Dụng Hiện Đại',
-    img: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Certificate-Micro.png'
-  },
-  {
-    topic: 'Dữ liệu & AI',
-    title: 'Phân Tích Dữ Liệu & Học Máy Ứng Dụng',
-    img: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Certificate-Kafka.png'
-  },
-  {
-    topic: 'Hạ tầng & Vận hành',
-    title: 'Quản Trị Hệ Thống & Điện Toán Đám Mây',
-    img: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/Certificate-Clound.png'
-  }
-];
-
-const REVIEWS_DATA = [
-  {
-    name: 'Trương Ngọc Ánh',
-    role: 'Học viên ngành Công nghệ Thông tin',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/student-1.png',
-    rating: '5.0',
-    comment: 'Mình rất thích cách BrainZone sắp xếp lộ trình từng chương mục rõ ràng, có thể vừa xem video trên máy tính vừa học tiếp ngay đúng đoạn đang dở trên điện thoại. Phần hỏi đáp Q&A ngay dưới bài học được giảng viên phản hồi rất nhanh!'
-  },
-  {
-    name: 'Nguyễn Minh Khang',
-    role: 'Lập trình viên Fullstack',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/student-2.png',
-    rating: '5.0',
-    comment: 'Tính năng gợi ý khóa học cá nhân hóa giúp mình tìm được các chủ đề bổ trợ đúng với những gì mình đang thiếu thay vì phải tự tìm mò. Hoàn thành xong bài Quiz cuối khóa là nhận ngay chứng chỉ PDF có mã xác minh rất tiện lợi.'
-  },
-  {
-    name: 'Nguyễn Lê Bình An',
-    role: 'Chuyên viên Phân tích Dữ liệu',
-    avatar: 'https://raw.githubusercontent.com/Phi0604/VIDEO-IMAGE/main/IMAGE/student-3.png',
-    rating: '4.9',
-    comment: 'Giao diện học tập trực quan, theo dõi được chi tiết phần trăm tiến độ từng bài giảng và tài liệu PDF đi kèm. Hệ thống thi trắc nghiệm có chấm điểm tự động và giải thích đáp án giúp mình ôn tập cực kỳ hiệu quả.'
-  }
-];
-
 export default function HomePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [publicStats, setPublicStats] = useState({
+    publishedCourses: 0,
+    totalLessons: 0,
+    totalChapters: 0,
+    totalEnrollments: 0,
+    averageRating: 0,
+    totalReviews: 0,
+    featuredCourses: []
+  });
+  const [realReviews, setRealReviews] = useState([]);
+
+  // Nạp số liệu thống kê thật & đánh giá thật từ Backend (không dùng số liệu mock tĩnh)
+  useEffect(() => {
+    let active = true;
+    courseService.getPublicStats()
+      .then(async (res) => {
+        if (!active) return;
+        const data = res?.data || res;
+        if (data && typeof data === 'object') {
+          setPublicStats(data);
+          const featured = Array.isArray(data.featuredCourses) ? data.featuredCourses : [];
+          if (featured.length > 0) {
+            const collected = [];
+            for (const c of featured) {
+              const cid = c.id || c.courseId;
+              if (!cid) continue;
+              try {
+                const revRes = await communityService.getCourseReviews(cid, { page: 0, size: 3 });
+                const list = revRes?.content || revRes?.data?.content || (Array.isArray(revRes) ? revRes : []);
+                list.forEach((r) => {
+                  if (r?.comment) {
+                    collected.push({
+                      id: r.id || `${cid}-${collected.length}`,
+                      name: r.studentName || r.authorName || 'Học viên BrainZone',
+                      role: c.title || 'Học viên khóa học',
+                      rating: Number(r.rating || 5).toFixed(1),
+                      comment: r.comment
+                    });
+                  }
+                });
+              } catch {
+                // Bỏ qua nếu khóa chưa có đánh giá
+              }
+              if (collected.length >= 3) break;
+            }
+            if (active) setRealReviews(collected.slice(0, 5));
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('[HomePage] getPublicStats notice:', err?.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Tương thích ngược các hash URL cũ /#khoa-hoc và /#danh-sach sang route /courses
   const hash = location.hash || (typeof window !== 'undefined' ? window.location.hash : '');
@@ -226,11 +256,13 @@ export default function HomePage() {
   }
 
   const handlePrevSlide = () => {
-    setCurrentSlide(prev => (prev === 0 ? REVIEWS_DATA.length - 1 : prev - 1));
+    if (realReviews.length === 0) return;
+    setCurrentSlide(prev => (prev === 0 ? realReviews.length - 1 : prev - 1));
   };
 
   const handleNextSlide = () => {
-    setCurrentSlide(prev => (prev === REVIEWS_DATA.length - 1 ? 0 : prev + 1));
+    if (realReviews.length === 0) return;
+    setCurrentSlide(prev => (prev === realReviews.length - 1 ? 0 : prev + 1));
   };
 
   return (
@@ -299,10 +331,12 @@ export default function HomePage() {
                   <div className="absolute inset-0 bg-[#0E1424]/10 pointer-events-none"></div>
                 </div>
 
-                {/* Badge nổi 1 (Góc trên phải) */}
+                {/* Badge nổi 1 (Góc trên phải — số liệu thật từ DB) */}
                 <div className="absolute -top-3 right-4 bg-white rounded-2xl shadow-lg px-4 py-3 z-10 border border-[#ECECF1]">
-                  <div className="font-extrabold text-xl sm:text-2xl font-mono text-[#0E1424]">14,820+</div>
-                  <div className="text-xs text-[#6E6E7A] font-medium">Học viên theo học</div>
+                  <div className="font-extrabold text-xl sm:text-2xl font-mono text-[#0E1424]">
+                    {publicStats.publishedCourses} Khóa • {publicStats.totalLessons} Bài
+                  </div>
+                  <div className="text-xs text-[#6E6E7A] font-medium">Dữ liệu học liệu trực tuyến</div>
                 </div>
 
                 {/* Badge nổi 2: Nền tảng học tập đa thiết bị (Góc dưới trái) */}
@@ -333,7 +367,7 @@ export default function HomePage() {
                 />
               </div>
 
-              <StatsCounterGrid />
+              <StatsCounterGrid stats={publicStats} />
             </div>
           </section>
 
@@ -414,39 +448,53 @@ export default function HomePage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {CERTS_DATA.map((c, i) => (
-                  <Link
-                    key={i}
-                    to="/certificate-verify"
-                    className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all flex flex-col"
-                  >
-                    <div className="ph aspect-[16/10] overflow-hidden bg-slate-100 relative">
-                      <img
-                        src={c.img}
-                        alt={c.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    </div>
-                    <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-[#FDECEB] text-[#E5382E]">
-                            {c.topic}
-                          </span>
-                          <span className="material-symbols-outlined text-emerald-600 text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>
-                            verified
-                          </span>
+                {(publicStats.featuredCourses || []).map((c) => {
+                  const cid = c.id || c.courseId;
+                  const topic = c.category?.name || c.categoryName || 'Chuyên ngành';
+                  const thumb = c.thumbnailUrl || '';
+                  return (
+                    <Link
+                      key={cid}
+                      to={`/course-detail?id=${cid}`}
+                      className="card group bg-white border border-[#ECECF1] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:border-brand-300 transition-all flex flex-col"
+                    >
+                      <div className="ph aspect-[16/10] overflow-hidden bg-slate-100 relative">
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={c.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-gradient-to-br from-[#0B4B52] to-[#136F78] flex items-center justify-center text-white">
+                            <span className="material-symbols-outlined text-4xl">school</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-[#FDECEB] text-[#E5382E] truncate">
+                              {topic}
+                            </span>
+                            <span className="text-xs font-mono font-bold text-[#0B4B52] shrink-0">
+                              {c.isFree || Number(c.price || 0) === 0
+                                ? 'Miễn phí'
+                                : `${Number(c.price).toLocaleString('vi-VN')} đ`}
+                            </span>
+                          </div>
+                          <h3 className="text-base font-bold text-[#0E1424] mt-2 group-hover:text-[#E5382E] transition-colors line-clamp-2">
+                            {c.title}
+                          </h3>
                         </div>
-                        <h3 className="text-base font-bold text-[#0E1424] mt-2 group-hover:text-[#E5382E] transition-colors line-clamp-1">
-                          {c.title}
-                        </h3>
+                        <div className="text-xs text-[#6E6E7A] pt-1 flex items-center justify-between">
+                          <span>{c.totalLessons || 0} bài học</span>
+                          <span>{Number(c.enrolledCount || 0).toLocaleString('vi-VN')} học viên</span>
+                        </div>
                       </div>
-                      <div className="text-xs text-[#6E6E7A] pt-1">
-                        Cấp bởi BrainZone • Xác minh trực tuyến
-                      </div>
-                    </div>
-                  </Link>
-                ))}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           </section>
@@ -461,67 +509,84 @@ export default function HomePage() {
                 />
               </div>
 
-              <div className="relative px-2 sm:px-4">
-                <div className="bg-teal-soft rounded-3xl p-8 sm:p-14 border border-teal-line/50 md:grid md:grid-cols-[1fr_240px] gap-8 items-center relative shadow-sm">
-                  <div>
-                    <div className="text-7xl leading-none text-teal-ink/30 font-serif h-10 select-none">“</div>
-                    <div className="text-xl sm:text-2xl font-extrabold text-teal-ink">
-                      <span className="uline">{REVIEWS_DATA[currentSlide].name}</span>
+              {realReviews.length > 0 ? (
+                <div className="relative px-2 sm:px-4">
+                  <div className="bg-teal-soft rounded-3xl p-8 sm:p-14 border border-teal-line/50 md:grid md:grid-cols-[1fr_180px] gap-8 items-center relative shadow-sm">
+                    <div>
+                      <div className="text-7xl leading-none text-teal-ink/30 font-serif h-10 select-none">“</div>
+                      <div className="text-xl sm:text-2xl font-extrabold text-teal-ink">
+                        <span className="uline">{realReviews[currentSlide % realReviews.length].name}</span>
+                      </div>
+                      <div className="text-xs font-semibold text-[#0B4B52]/70 mt-1">
+                        {realReviews[currentSlide % realReviews.length].role}
+                      </div>
+                      <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#3F3F49]">
+                        {realReviews[currentSlide % realReviews.length].comment}
+                      </p>
                     </div>
-                    <div className="text-xs font-semibold text-[#0B4B52]/70 mt-1">
-                      {REVIEWS_DATA[currentSlide].role}
+
+                    <div className="relative mx-auto mt-6 md:mt-0 flex justify-center">
+                      <div className="w-32 h-32 rounded-full bg-[#0B4B52] text-white border-4 border-white shadow-md flex items-center justify-center text-3xl font-extrabold">
+                        {(realReviews[currentSlide % realReviews.length].name || 'HV').slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="absolute -bottom-2 -right-2 w-16 h-16 rounded-full bg-[#E5382E] text-white flex flex-col items-center justify-center shadow-lg p-2 border-2 border-white">
+                        <b className="text-lg leading-none font-mono font-black">
+                          {realReviews[currentSlide % realReviews.length].rating}
+                        </b>
+                        <span className="text-[8px] font-bold mt-0.5 tracking-tighter uppercase">ĐÁNH GIÁ</span>
+                      </div>
                     </div>
-                    <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#3F3F49]">
-                      {REVIEWS_DATA[currentSlide].comment}
-                    </p>
                   </div>
 
-                  <div className="relative mx-auto mt-6 md:mt-0 flex justify-center">
-                    <div className="ph w-44 h-44 sm:w-52 sm:h-52 rounded-full border-4 border-white shadow-md overflow-hidden shrink-0">
-                      <img
-                        src={REVIEWS_DATA[currentSlide].avatar}
-                        alt={REVIEWS_DATA[currentSlide].name}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="absolute -bottom-2 -right-2 w-18 h-18 rounded-full bg-[#E5382E] text-white flex flex-col items-center justify-center shadow-lg p-2 border-2 border-white">
-                      <b className="text-xl leading-none font-mono font-black">{REVIEWS_DATA[currentSlide].rating}</b>
-                      <span className="text-[8px] sm:text-[9px] font-bold mt-0.5 tracking-tighter uppercase">ĐÁNH GIÁ</span>
-                    </div>
-                  </div>
-                </div>
+                  {realReviews.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handlePrevSlide}
+                        className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-2 sm:-translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
+                        aria-label="Đánh giá trước"
+                      >
+                        <span className="material-symbols-outlined text-xl">chevron_left</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNextSlide}
+                        className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-2 sm:translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
+                        aria-label="Đánh giá tiếp theo"
+                      >
+                        <span className="material-symbols-outlined text-xl">chevron_right</span>
+                      </button>
 
-                <button
-                  type="button"
-                  onClick={handlePrevSlide}
-                  className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-2 sm:-translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
-                  aria-label="Đánh giá trước"
-                >
-                  <span className="material-symbols-outlined text-xl">chevron_left</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNextSlide}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-2 sm:translate-x-5 w-10 h-10 rounded-full bg-white text-[#0B4B52] shadow-md border border-[#ECECF1] flex items-center justify-center hover:bg-[#E5382E] hover:text-white transition-all cursor-pointer z-10"
-                  aria-label="Đánh giá tiếp theo"
-                >
-                  <span className="material-symbols-outlined text-xl">chevron_right</span>
-                </button>
-
-                <div className="flex items-center justify-center gap-2 mt-6">
-                  {REVIEWS_DATA.map((_, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setCurrentSlide(i)}
-                      className={`h-2 rounded-full transition-all cursor-pointer ${
-                        i === currentSlide ? 'w-6 bg-[#E5382E]' : 'w-2 bg-slate-300 hover:bg-slate-400'
-                      }`}
-                      aria-label={`Slide ${i + 1}`}
-                    />
-                  ))}
+                      <div className="flex items-center justify-center gap-2 mt-6">
+                        {realReviews.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setCurrentSlide(i)}
+                            className={`h-2 rounded-full transition-all cursor-pointer ${
+                              i === (currentSlide % realReviews.length) ? 'w-6 bg-[#E5382E]' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                            }`}
+                            aria-label={`Slide ${i + 1}`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
+              ) : (
+                <div className="bg-teal-soft rounded-3xl p-8 sm:p-10 border border-teal-line/50 text-center space-y-3">
+                  <p className="text-sm sm:text-base font-semibold text-teal-ink">
+                    Phản hồi của học viên sau khi hoàn thành khóa học sẽ hiển thị trực tiếp tại đây.
+                  </p>
+                  <Link
+                    to="/courses"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm hover:bg-[#CC2E25] transition-colors"
+                  >
+                    <span>Khám phá khóa học ngay</span>
+                    <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  </Link>
+                </div>
+              )}
             </div>
           </section>
         </div>

@@ -481,10 +481,10 @@ export function useAssessment() {
           certCode: data.certificateUuid || data.certCode || certCode,
           studentName: data.studentName || 'Học viên',
           courseName: data.courseName || data.courseTitle || 'Khóa học hoàn thành',
-          issueDate: data.issuedAt ? new Date(data.issuedAt).toLocaleDateString('vi-VN') : '15/10/2026',
+          issueDate: data.issuedAt ? new Date(data.issuedAt).toLocaleDateString('vi-VN') : '',
           issuer: data.issuer || 'BrainZone LMS Root CA Authority',
-          sha256: data.verificationHash || data.sha256 || '8c19a4e27f09312b6f481c5d9921045b8a7c2e3f19a0d4c8e7b1a2f3c4d5e6f7',
-          publicKey: data.publicKey || 'ed25519_pk_9a12b3c4d5e6f7a8b9c0d1e2f3a4b5c6',
+          sha256: data.verificationHash || data.sha256 || '',
+          publicKey: data.publicKey || '',
           pdfUrl: data.pdfUrl
         };
       }

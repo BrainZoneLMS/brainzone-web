@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: '**/*.spec.js',
+  globalSetup: './e2e/global-setup.js',
 
   // Chạy tuần tự trên 1 worker để tránh xung đột dữ liệu thật trên DB/RabbitMQ
   fullyParallel: false,
@@ -22,10 +22,8 @@ export default defineConfig({
 
   use: {
     baseURL: process.env.BASE_URL || 'http://localhost:5173',
-    channel: 'chrome',
-    viewport: { width: 1440, height: 900 },
     actionTimeout: 15_000,
-    navigationTimeout: 25_000,
+    navigationTimeout: 30_000,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -35,10 +33,20 @@ export default defineConfig({
 
   projects: [
     {
-      name: 'chromium',
+      name: 'api-ka',
+      testMatch: 'api/**/*.spec.js',
+      use: {
+        baseURL: process.env.GATEWAY_URL || 'http://localhost:8080',
+      },
+    },
+    {
+      name: 'web-ka',
+      testMatch: '*.spec.js',
+      testIgnore: 'api/**/*.spec.js',
       use: {
         ...devices['Desktop Chrome'],
         channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
       },
     },
   ],

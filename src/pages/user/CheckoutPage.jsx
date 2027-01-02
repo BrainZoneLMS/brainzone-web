@@ -86,7 +86,7 @@ export default function CheckoutPage() {
       setLoading(true);
       try {
         const [courseRes, enrollRes] = await Promise.allSettled([
-          courseService.getCourseDetail(courseId),
+          courseService.getCourseById(courseId),
           isAuthenticated ? enrollmentService.getEnrollmentStatus(courseId) : Promise.resolve(null),
         ]);
 
