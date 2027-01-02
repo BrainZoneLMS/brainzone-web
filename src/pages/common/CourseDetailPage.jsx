@@ -12,6 +12,7 @@ import recommendationService, {
 } from '../../api/recommendation-service';
 import { formatChapterTitle, formatLessonTitle } from '../../utils/curriculumFormatters';
 import { getFriendlyErrorMessage } from '../../utils/errorMessages';
+import { SYSTEM_ROLES } from '../../utils/roleRouting';
 
 
 const FAQ_ITEMS = [
@@ -159,7 +160,11 @@ export default function CourseDetailPage() {
     return curriculum.reduce((sum, ch) => sum + (Array.isArray(ch?.lessons) ? ch.lessons.length : 0), 0);
   }, [curriculum]);
 
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, roles = [] } = useAuth();
+  const isStudentRole =
+    Array.isArray(roles) &&
+    (roles.includes(SYSTEM_ROLES.STUDENT) || roles.includes('STUDENT'));
+  const isNonStudentUser = isAuthenticated && !isStudentRole;
   const { enrollCourse } = useEnrollment();
 
   // Enrollment State
@@ -289,7 +294,7 @@ export default function CourseDetailPage() {
 
     // 4. Kiểm tra trạng thái ghi danh từ Enrollment Service (mục 5.1 GET /api/v1/courses/{id}/enrollment-status)
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (isAuthenticated && UUID_REGEX.test(courseId)) {
+    if (isAuthenticated && isStudentRole && UUID_REGEX.test(courseId)) {
       enrollmentService.getEnrollmentStatus(courseId)
         .then((res) => {
           const data = res?.data || res;
@@ -308,7 +313,7 @@ export default function CourseDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [courseId, isAuthenticated]);
+  }, [courseId, isAuthenticated, isStudentRole]);
 
   // Handle Enrollment
   const handleEnrollClick = () => {
@@ -317,6 +322,16 @@ export default function CourseDetailPage() {
         window.showToast('Yêu cầu đăng nhập', 'Vui lòng đăng nhập trước khi ghi danh khóa học.', 'info');
       }
       navigate('/login');
+      return;
+    }
+    if (isNonStudentUser) {
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          'Chế độ chỉ xem trước',
+          'Tài khoản Giảng viên/Quản trị viên chỉ hỗ trợ xem trước bài giảng. Vui lòng dùng tài khoản Học viên để ghi danh.',
+          'info'
+        );
+      }
       return;
     }
     if (isEnrolled) {
@@ -689,16 +704,26 @@ export default function CourseDetailPage() {
               </div>
 
               <div className="space-y-3 pt-1">
-                <button
-                  type="button"
-                  onClick={handleEnrollClick}
-                  className="tactile-btn w-full py-3.5 px-6 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2.5 cursor-pointer transition-transform active:scale-95"
-                >
-                  <span className="material-symbols-outlined text-xl">
-                    {isEnrolled ? 'play_arrow' : 'shopping_cart_checkout'}
-                  </span>
-                  <span>{isEnrolled ? 'Vào Học Ngay' : Number(course.price || 0) > 0 ? 'Thanh Toán & Ghi Danh' : 'Ghi Danh Miễn Phí'}</span>
-                </button>
+                {isNonStudentUser ? (
+                  <div
+                    data-testid="enroll-restricted-notice"
+                    className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-slate-50 text-[#555562] text-xs sm:text-sm font-medium flex items-center justify-center gap-2 text-center"
+                  >
+                    <span className="material-symbols-outlined text-lg text-slate-500 shrink-0">info</span>
+                    <span>Chỉ tài khoản Học viên mới có thể ghi danh</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleEnrollClick}
+                    className="tactile-btn w-full py-3.5 px-6 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2.5 cursor-pointer transition-transform active:scale-95"
+                  >
+                    <span className="material-symbols-outlined text-xl">
+                      {isEnrolled ? 'play_arrow' : 'shopping_cart_checkout'}
+                    </span>
+                    <span>{isEnrolled ? 'Vào Học Ngay' : Number(course.price || 0) > 0 ? 'Thanh Toán & Ghi Danh' : 'Ghi Danh Miễn Phí'}</span>
+                  </button>
+                )}
 
                 <Link
                   data-testid="btn-free-preview"
@@ -1219,16 +1244,18 @@ export default function CourseDetailPage() {
               >
                 Đóng
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsLockedModalOpen(false);
-                  handleEnrollClick();
-                }}
-                className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs cursor-pointer"
-              >
-                Ghi Danh Ngay
-              </button>
+              {!isNonStudentUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsLockedModalOpen(false);
+                    handleEnrollClick();
+                  }}
+                  className="tactile-btn flex-1 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs shadow-xs cursor-pointer"
+                >
+                  Ghi Danh Ngay
+                </button>
+              )}
             </div>
           </div>
         </div>
