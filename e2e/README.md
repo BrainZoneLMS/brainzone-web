@@ -16,13 +16,13 @@ Bộ test E2E tự động cho miền **Học tập & Đánh giá** (`enrollment
    Điền `E2E_STUDENT_PASSWORD` (và `E2E_FRESH_STUDENT_*` nếu chạy luồng mới từ 0%).
 
 ## 2. Chạy test (tự động chụp ảnh + quay video `.webm` + ghi Trace)
-- **Nhóm Repeatable (khuyên dùng hằng ngày / trước khi merge PR):**
+- **Nhóm Repeatable miền Enrollment & Assessment (khuyên dùng hằng ngày / trước khi merge PR):**
   ```bash
-  npm run test:e2e
+  npm run test:e2e:thanh
   ```
 - **Nhóm Full Fresh Journey (trên tài khoản học viên mới sạch 0% -> 100%):**
   ```bash
-  npm run test:e2e:fresh
+  npm run test:e2e:thanh:fresh
   ```
 - **Chạy chế độ giao diện trực quan (Playwright UI Mode):**
   ```bash

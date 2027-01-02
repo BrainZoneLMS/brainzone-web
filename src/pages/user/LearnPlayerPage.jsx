@@ -58,6 +58,8 @@ export default function LearnPlayerPage() {
   const lastFetchedQaKeyRef = useRef(null);
   const qaThreadsCacheRef = useRef(new Map());
   const lessonVideoCacheRef = useRef(new Map());
+  const lessonContentCacheRef = useRef(new Map());
+  const initialSeekHandledRef = useRef(false);
   const activeLessonIdRef = useRef(
     searchParams.get('lessonId') && UUID_REGEX.test(searchParams.get('lessonId'))
       ? searchParams.get('lessonId')
@@ -112,9 +114,15 @@ export default function LearnPlayerPage() {
   // Interactive Tabs State
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'qa' | 'notes' | 'attachments'
 
-  // Notes State
+  // Notes State (Backend API: GET/POST/PUT/DELETE /api/v1/me/notes)
   const [notes, setNotes] = useState([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesScope, setNotesScope] = useState('current'); // 'current' | 'all'
+  const [notesTypeFilter, setNotesTypeFilter] = useState('all'); // 'all' | 'video' | 'reading'
   const [newNoteInput, setNewNoteInput] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editingNoteText, setEditingNoteText] = useState('');
+  const noteInputRef = useRef(null);
 
   // QA Forum State
   const [qaThreads, setQaThreads] = useState([]);
@@ -687,6 +695,64 @@ export default function LearnPlayerPage() {
     };
   }, [authInitialized, isCurriculumReady, isPreviewMode, isAuthenticated, isStudentRole, isCourseEnrolled, currentLesson?.id, currentLesson?.isFreePreview, lessonMode, courseId, fetchRealLessonVideo]);
 
+  // Nạp nội dung bài đọc (readingContent) và tài liệu đính kèm (attachments) thật từ Course Service
+  useEffect(() => {
+    let isSubscribed = true;
+    const lid = currentLesson?.id ? String(currentLesson.id) : '';
+    if (!authInitialized || !courseId || !UUID_REGEX.test(courseId) || !lid || !UUID_REGEX.test(lid)) {
+      return undefined;
+    }
+
+    const cached = lessonContentCacheRef.current.get(lid);
+    if (cached) {
+      setCurrentLesson((prev) => {
+        if (String(prev?.id) !== lid) return prev;
+        return {
+          ...prev,
+          readingContent: cached.readingContent ?? prev.readingContent ?? '',
+          attachments: Array.isArray(cached.attachments) ? cached.attachments : (prev.attachments || []),
+          duration: cached.durationSeconds ? formatTime(cached.durationSeconds) : prev.duration
+        };
+      });
+      return undefined;
+    }
+
+    courseService.getLessonContent(courseId, lid)
+      .then((res) => {
+        if (!isSubscribed) return;
+        const data = res?.data || res;
+        if (!data || typeof data !== 'object') return;
+        lessonContentCacheRef.current.set(lid, data);
+        setCurrentLesson((prev) => {
+          if (String(prev?.id) !== lid) return prev;
+          return {
+            ...prev,
+            readingContent: data.readingContent ?? prev.readingContent ?? '',
+            attachments: Array.isArray(data.attachments) ? data.attachments : (prev.attachments || []),
+            duration: data.durationSeconds ? formatTime(data.durationSeconds) : prev.duration
+          };
+        });
+      })
+      .catch((err) => {
+        console.warn(`[LearnPlayer] getLessonContent(${lid}) notice:`, err?.message);
+      });
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [authInitialized, courseId, currentLesson?.id]);
+
+  // Hỗ trợ deep-link ?t=<seconds> khi mở từ Sổ tay ghi chú trên Dashboard
+  useEffect(() => {
+    if (initialSeekHandledRef.current || lessonMode !== 'video' || !currentLesson?.id) return;
+    const tParam = Number(searchParams.get('t'));
+    if (Number.isFinite(tParam) && tParam > 0) {
+      initialSeekHandledRef.current = true;
+      setCurrentTime(Math.floor(tParam));
+      setSeekState((prev) => ({ seconds: Math.floor(tParam), trigger: prev.trigger + 1 }));
+    }
+  }, [lessonMode, currentLesson?.id, searchParams]);
+
   // Bộ đếm thời gian phát dự phòng mỗi giây cho video khi đang Play
   useEffect(() => {
     if (!isPlaying || lessonMode !== 'video') return;
@@ -1229,43 +1295,239 @@ export default function LearnPlayerPage() {
     };
   }, [authInitialized, courseId, isAuthenticated, isStudentRole, isPreviewMode, courseDetail, applyCourseProgressPayload]);
 
-  // 3. Quản lý ghi chú cá nhân (Đồng bộ với localStorage)
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`brainzone_notes_${courseId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setNotes(parsed);
-        }
-      }
-    } catch {
-      // Fallback nếu storage lỗi
-    }
-  }, [courseId]);
-
-  // Handle note addition
-  const handleAddNote = (textToAdd) => {
-    const noteText = textToAdd || newNoteInput || `Ghi chú tại mốc ${formatTime(currentTime)}`;
-    const newNote = {
-      id: `n-${Date.now()}`,
-      time: formatTime(currentTime),
-      seconds: currentTime,
-      text: noteText,
-      courseId,
-      courseTitle: courseDetail?.title || 'Khóa học',
-      lessonTitle: currentLesson?.title || 'Bài học'
+  // 3. Quản lý ghi chú cá nhân qua Backend API (GET/POST/PUT/DELETE /api/v1/me/notes)
+  const normalizeNoteRecord = useCallback((raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawType = String(raw.lessonType || raw.lesson_type || 'VIDEO').toUpperCase();
+    const isReadingNote = rawType === 'READING';
+    const ts = isReadingNote
+      ? null
+      : (typeof raw.timestampSeconds === 'number' && !Number.isNaN(raw.timestampSeconds) ? raw.timestampSeconds : 0);
+    return {
+      id: raw.id,
+      studentId: raw.studentId,
+      courseId: raw.courseId || courseId,
+      lessonId: raw.lessonId || null,
+      lessonType: isReadingNote ? 'READING' : 'VIDEO',
+      timestampSeconds: ts,
+      time: isReadingNote ? null : formatTime(ts),
+      seconds: ts,
+      text: raw.content || raw.text || '',
+      courseTitle: raw.courseTitle || courseDetail?.title || 'Khóa học',
+      lessonTitle: raw.lessonTitle || 'Bài học',
+      createdAt: raw.createdAt || null,
+      updatedAt: raw.updatedAt || null
     };
-    setNotes((prev) => {
-      const updated = [newNote, ...prev];
-      try {
-        localStorage.setItem(`brainzone_notes_${courseId}`, JSON.stringify(updated));
-      } catch {}
-      return updated;
+  }, [courseId, courseDetail?.title]);
+
+  useEffect(() => {
+    let active = true;
+    if (!authInitialized) return undefined;
+    if (!isAuthenticated || !courseId || !UUID_REGEX.test(courseId)) {
+      setNotes([]);
+      return undefined;
+    }
+
+    setNotesLoading(true);
+    enrollmentService.getMyNotes({ courseId })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setNotes(list.map(normalizeNoteRecord).filter(Boolean));
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.warn('[LearnPlayer] getMyNotes notice:', err?.message);
+        setNotes([]);
+      })
+      .finally(() => {
+        if (active) setNotesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authInitialized, isAuthenticated, user?.userId, courseId, normalizeNoteRecord]);
+
+  // Danh sách ghi chú thuộc bài học hiện tại & danh sách hiển thị theo bộ lọc
+  const currentLessonNotes = useMemo(() => {
+    const activeId = currentLesson?.id ? String(currentLesson.id) : '';
+    if (!activeId) return [];
+    return notes.filter((n) => String(n.lessonId || '') === activeId);
+  }, [notes, currentLesson?.id]);
+
+  const displayedNotes = useMemo(() => {
+    const base = notesScope === 'current' ? currentLessonNotes : notes;
+    if (notesTypeFilter === 'video') return base.filter((n) => n.lessonType === 'VIDEO');
+    if (notesTypeFilter === 'reading') return base.filter((n) => n.lessonType === 'READING');
+    return base;
+  }, [notes, currentLessonNotes, notesScope, notesTypeFilter]);
+
+  // Mở tab ghi chú và focus vào ô nhập thay vì tự tạo ghi chú rỗng
+  const handleFocusNoteInput = () => {
+    setActiveTab('notes');
+    requestAnimationFrame(() => {
+      noteInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      noteInputRef.current?.focus();
     });
-    setNewNoteInput('');
-    if (typeof window.showToast === 'function') {
-      window.showToast('Ghi chú thành công', `Đã lưu ghi chú tại mốc ${formatTime(currentTime)}`, 'success');
+  };
+
+  // Handle note addition (phân biệt rõ VIDEO có mốc thời gian vs READING không có mốc 00:00)
+  const handleAddNote = async (textToAdd) => {
+    const rawText = typeof textToAdd === 'string' ? textToAdd : newNoteInput;
+    const noteText = String(rawText || '').trim();
+    if (!noteText) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Thiếu nội dung', 'Vui lòng nhập nội dung ghi chú trước khi lưu.', 'warning');
+      }
+      noteInputRef.current?.focus();
+      return;
+    }
+    if (!isAuthenticated) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để lưu ghi chú cá nhân.', 'warning');
+      }
+      return;
+    }
+    const activeLessonId = currentLesson?.id;
+    if (!courseId || !UUID_REGEX.test(courseId) || !activeLessonId || !UUID_REGEX.test(String(activeLessonId))) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Không thể lưu ghi chú', 'Bài học hiện tại chưa sẵn sàng để gắn ghi chú.', 'warning');
+      }
+      return;
+    }
+
+    const isReadingLesson = lessonMode === 'reading' || String(currentLesson?.type || '').toLowerCase() === 'reading';
+    const capturedSeconds = isReadingLesson ? null : Math.max(0, Math.floor(Number(currentTime || 0)));
+
+    try {
+      const res = await enrollmentService.createNote({
+        courseId,
+        lessonId: activeLessonId,
+        lessonType: isReadingLesson ? 'READING' : 'VIDEO',
+        timestampSeconds: capturedSeconds,
+        content: noteText,
+        courseTitle: courseDetail?.title || 'Khóa học',
+        lessonTitle: currentLesson?.title || 'Bài học'
+      });
+      const created = normalizeNoteRecord(res?.data || res);
+      if (created) {
+        setNotes((prev) => [created, ...prev]);
+      }
+      setNewNoteInput('');
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          'Ghi chú thành công',
+          isReadingLesson
+            ? 'Đã lưu ghi chú cho bài đọc này.'
+            : `Đã lưu ghi chú tại mốc ${formatTime(capturedSeconds)}`,
+          'success'
+        );
+      }
+    } catch (err) {
+      const msg = extractProblemMessage(err, 'Không thể lưu ghi chú lúc này.');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi lưu ghi chú', msg, 'error');
+      }
+    }
+  };
+
+  const handleSaveEditNote = async (noteId) => {
+    const trimmed = String(editingNoteText || '').trim();
+    if (!trimmed) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Thiếu nội dung', 'Nội dung ghi chú không được để trống.', 'warning');
+      }
+      return;
+    }
+    try {
+      const res = await enrollmentService.updateNote(noteId, { content: trimmed });
+      const updated = normalizeNoteRecord(res?.data || res);
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? (updated || { ...n, text: trimmed }) : n)));
+      setEditingNoteId(null);
+      setEditingNoteText('');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã cập nhật ghi chú', 'Nội dung ghi chú đã được lưu.', 'success');
+      }
+    } catch (err) {
+      const msg = extractProblemMessage(err, 'Không thể cập nhật ghi chú.');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi cập nhật ghi chú', msg, 'error');
+      }
+    }
+  };
+
+  const handleDeleteNote = async (noteId) => {
+    try {
+      await enrollmentService.deleteNote(noteId);
+      setNotes((prev) => prev.filter((n) => n.id !== noteId));
+      if (editingNoteId === noteId) {
+        setEditingNoteId(null);
+        setEditingNoteText('');
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã xóa ghi chú', 'Ghi chú đã được gỡ khỏi sổ tay của bạn.', 'info');
+      }
+    } catch (err) {
+      const msg = extractProblemMessage(err, 'Không thể xóa ghi chú.');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Lỗi xóa ghi chú', msg, 'error');
+      }
+    }
+  };
+
+  // Nhảy tới đúng bài học (và đúng mốc giây nếu là VIDEO) khi bấm vào một ghi chú
+  const handleJumpToNote = (note) => {
+    if (!note) return;
+    const isSameLesson = !note.lessonId || String(note.lessonId) === String(currentLesson?.id);
+
+    if (!isSameLesson && note.lessonId) {
+      const targetLesson = allLessons.find((l) => String(l.id || l.lessonId) === String(note.lessonId));
+      if (targetLesson) {
+        const targetIsReading = String(targetLesson.lessonType || targetLesson.type || '').toLowerCase() === 'reading';
+        const rawUrl = targetLesson.videoUrl || targetLesson.video_url || targetLesson.mediaUrl || targetLesson.media_url || '';
+        const resolvedUrl = rawUrl || lessonVideoCacheRef.current.get(String(note.lessonId)) || '';
+        const cachedContent = lessonContentCacheRef.current.get(String(note.lessonId));
+        activeLessonIdRef.current = String(note.lessonId);
+        setVideoError(false);
+        setVideoLoading(!targetIsReading && !resolvedUrl);
+        setCurrentLesson({
+          id: note.lessonId,
+          title: targetLesson.title || note.lessonTitle || 'Bài giảng',
+          type: targetIsReading ? 'reading' : 'video',
+          duration: targetLesson.durationSeconds ? formatTime(targetLesson.durationSeconds) : (targetLesson.duration || '--:--'),
+          readingContent: cachedContent?.readingContent || targetLesson.readingContent || targetLesson.content || '',
+          attachments: cachedContent?.attachments || targetLesson.attachments || [],
+          videoUrl: resolvedUrl,
+          isFreePreview: Boolean(targetLesson.isFreePreview || targetLesson.freePreview || targetLesson.isPreview)
+        });
+        setLessonMode(targetIsReading ? 'reading' : 'video');
+
+        const params = new URLSearchParams(searchParams);
+        params.set('lessonId', String(note.lessonId));
+        if (!targetIsReading && typeof note.timestampSeconds === 'number') {
+          params.set('t', String(note.timestampSeconds));
+          setCurrentTime(note.timestampSeconds);
+          setSeekState((prev) => ({ seconds: note.timestampSeconds, trigger: prev.trigger + 1 }));
+          setAutoPlayVideo(true);
+          setIsPlaying(true);
+        } else {
+          params.delete('t');
+          setCurrentTime(0);
+          setAutoPlayVideo(false);
+          setIsPlaying(false);
+        }
+        navigate(`?${params.toString()}`, { replace: true });
+        return;
+      }
+    }
+
+    // Cùng bài học hiện tại: chỉ tua video khi là ghi chú VIDEO
+    if (note.lessonType === 'VIDEO' && typeof note.timestampSeconds === 'number') {
+      setCurrentTime(note.timestampSeconds);
+      setSeekState((prev) => ({ seconds: note.timestampSeconds, trigger: prev.trigger + 1 }));
+      setAutoPlayVideo(true);
+      setIsPlaying(true);
     }
   };
 
@@ -1534,7 +1796,7 @@ export default function LearnPlayerPage() {
     });
   }, [qaThreads, qaFilter]);
 
-  const handleLessonClick = (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false) => {
+  const handleLessonClick = (title, type, isLocked, lessonId, readingContent = '', attachments = [], videoUrl = '', isFreePreview = false, isPreviewAccess = false, durationSeconds = 0) => {
     if (isLocked) {
       setLockedLessonModal({ isOpen: true, title });
       return;
@@ -1543,6 +1805,7 @@ export default function LearnPlayerPage() {
     const nextType = type || 'video';
     const isReading = nextType === 'reading';
     const resolvedVideoUrl = videoUrl || (lessonId ? lessonVideoCacheRef.current.get(String(lessonId)) || '' : '');
+    const cachedContent = lessonId ? lessonContentCacheRef.current.get(String(lessonId)) : null;
     if (String(currentLesson?.id) === String(targetId)) {
       return;
     }
@@ -1555,9 +1818,9 @@ export default function LearnPlayerPage() {
       id: targetId,
       title,
       type: nextType,
-      duration: '25:00',
-      readingContent: readingContent || '',
-      attachments: attachments || [],
+      duration: durationSeconds > 0 ? formatTime(durationSeconds) : '--:--',
+      readingContent: cachedContent?.readingContent || readingContent || '',
+      attachments: cachedContent?.attachments || attachments || [],
       videoUrl: resolvedVideoUrl,
       isFreePreview: Boolean(isFreePreview)
     });
@@ -1878,7 +2141,7 @@ export default function LearnPlayerPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAddNote()}
+                    onClick={handleFocusNoteInput}
                     className="px-3.5 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-base">bookmark_add</span>
@@ -1893,28 +2156,38 @@ export default function LearnPlayerPage() {
               key={currentLesson?.id || 'reading'}
               className="bg-white rounded-2xl lg:rounded-3xl border border-[#ECECF1] p-6 sm:p-8 shadow-xs space-y-6 transition-opacity duration-150"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-[#ECECF1]">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#ECECF1] flex-wrap">
                 <div className="flex items-center gap-2.5 text-blue-600">
                   <span className="material-symbols-outlined text-2xl sm:text-3xl">article</span>
                   <span className="badge badge-blue font-mono text-xs font-bold px-3 py-1.5">TÀI LIỆU HƯỚNG DẪN KỸ THUẬT</span>
                 </div>
-                {!isPreviewMode && !isPreviewOnlyPlayback && isCourseEnrolled === true && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (currentLesson?.id) {
-                      await markLessonCompletedOnServer(currentLesson.id);
-                    }
-                    if (typeof window.showToast === 'function') {
-                      window.showToast('Hoàn thành bài đọc', 'Đã lưu tiến độ hoàn thành bài đọc lên hệ thống!', 'success');
-                    }
-                  }}
-                  className="px-4 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <span className="material-symbols-outlined text-base">check_circle</span>
-                  <span>Đánh dấu đã đọc</span>
-                </button>
-                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleFocusNoteInput}
+                    className="px-3.5 py-2 rounded-xl bg-[#E5382E] hover:bg-[#CC2E25] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-base">bookmark_add</span>
+                    <span>Thêm ghi chú</span>
+                  </button>
+                  {!isPreviewMode && !isPreviewOnlyPlayback && isCourseEnrolled === true && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (currentLesson?.id) {
+                        await markLessonCompletedOnServer(currentLesson.id);
+                      }
+                      if (typeof window.showToast === 'function') {
+                        window.showToast('Hoàn thành bài đọc', 'Đã lưu tiến độ hoàn thành bài đọc lên hệ thống!', 'success');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-base">check_circle</span>
+                    <span>Đánh dấu đã đọc</span>
+                  </button>
+                  )}
+                </div>
               </div>
 
               <div className="prose max-w-none text-base sm:text-lg text-[#3F3F49] space-y-5 leading-relaxed">
@@ -1946,6 +2219,7 @@ export default function LearnPlayerPage() {
               </button>
               <button
                 type="button"
+                data-testid="learn-tab-qa"
                 onClick={() => setActiveTab('qa')}
                 className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
                   activeTab === 'qa' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
@@ -1955,12 +2229,13 @@ export default function LearnPlayerPage() {
               </button>
               <button
                 type="button"
+                data-testid="learn-tab-notes"
                 onClick={() => setActiveTab('notes')}
                 className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
                   activeTab === 'notes' ? 'bg-[#E5382E] text-white shadow-xs' : 'text-[#6E6E7A] hover:bg-slate-50'
                 }`}
               >
-                Ghi chú ({notes.length})
+                Ghi chú ({currentLessonNotes.length})
               </button>
               <button
                 type="button"
@@ -1997,10 +2272,11 @@ export default function LearnPlayerPage() {
             {activeTab === 'qa' && (
               <div className="space-y-6">
                 {/* Ask Form */}
-                <form onSubmit={handleAskQuestion} className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] space-y-3">
+                <form onSubmit={handleAskQuestion} data-testid="qa-ask-form" className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#ECECF1] space-y-3">
                   <div className="font-bold text-sm text-[#0E1424]">Đặt câu hỏi mới cho bài giảng</div>
                   <input
                     type="text"
+                    data-testid="qa-title-input"
                     value={newQuestionForm.title}
                     onChange={(e) => setNewQuestionForm(prev => ({ ...prev, title: e.target.value }))}
                     placeholder="Tiêu đề câu hỏi ngắn gọn..."
@@ -2008,6 +2284,7 @@ export default function LearnPlayerPage() {
                   />
                   <textarea
                     rows="3"
+                    data-testid="qa-body-input"
                     value={newQuestionForm.body}
                     onChange={(e) => setNewQuestionForm(prev => ({ ...prev, body: e.target.value }))}
                     placeholder="Mô tả chi tiết thắc mắc của bạn..."
@@ -2017,6 +2294,7 @@ export default function LearnPlayerPage() {
                     <span className="text-xs text-[#6E6E7A] font-mono">Gắn mốc bài giảng: {formatTime(currentTime)}</span>
                     <button
                       type="submit"
+                      data-testid="qa-submit-btn"
                       className="tactile-btn px-5 py-2.5 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm shadow-xs hover:bg-[#CC2E25] cursor-pointer"
                     >
                       Đăng Câu Hỏi
@@ -2051,7 +2329,7 @@ export default function LearnPlayerPage() {
                     </div>
                   ) : (
                     filteredQa.map(thread => (
-                    <div key={thread.id} className="p-4 sm:p-5 rounded-2xl border border-[#ECECF1] bg-white space-y-3 shadow-2xs">
+                    <div key={thread.id} data-testid="qa-thread-card" className="p-4 sm:p-5 rounded-2xl border border-[#ECECF1] bg-white space-y-3 shadow-2xs">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <div className={`w-9 h-9 rounded-xl ${thread.avatarBg} text-white flex items-center justify-center font-bold text-xs shrink-0`}>
@@ -2130,55 +2408,225 @@ export default function LearnPlayerPage() {
             {/* TAB 3: NOTES */}
             {activeTab === 'notes' && (
               <div className="space-y-5">
+                {/* Scope & Type Filters */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="notes-scope-current"
+                      onClick={() => setNotesScope('current')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                        notesScope === 'current'
+                          ? 'bg-[#0E1424] text-white'
+                          : 'bg-slate-100 text-[#3F3F49] hover:bg-slate-200'
+                      }`}
+                    >
+                      Bài hiện tại ({currentLessonNotes.length})
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="notes-scope-all"
+                      onClick={() => setNotesScope('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                        notesScope === 'all'
+                          ? 'bg-[#0E1424] text-white'
+                          : 'bg-slate-100 text-[#3F3F49] hover:bg-slate-200'
+                      }`}
+                    >
+                      Tất cả bài trong khóa ({notes.length})
+                    </button>
+                  </div>
+
+                  {notesScope === 'all' && (
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { id: 'all', label: 'Tất cả' },
+                        { id: 'video', label: 'Video' },
+                        { id: 'reading', label: 'Bài đọc' }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          data-testid={`notes-filter-${f.id}`}
+                          onClick={() => setNotesTypeFilter(f.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                            notesTypeFilter === f.id
+                              ? 'bg-[#FDECEB] text-[#E5382E] border border-[#FBD8D6]'
+                              : 'bg-slate-50 text-[#6E6E7A] border border-[#ECECF1] hover:bg-slate-100'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Add Note Input */}
                 <div className="flex gap-2">
                   <input
+                    ref={noteInputRef}
                     type="text"
+                    data-testid="note-input"
                     value={newNoteInput}
                     onChange={(e) => setNewNoteInput(e.target.value)}
-                    placeholder={`Nhập ghi chú tại mốc ${formatTime(currentTime)}...`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddNote();
+                      }
+                    }}
+                    placeholder={
+                      lessonMode === 'reading'
+                        ? 'Nhập ghi chú cho bài đọc này...'
+                        : `Nhập ghi chú tại mốc ${formatTime(currentTime)}...`
+                    }
                     className="flex-1 px-3.5 py-2 rounded-xl border border-[#ECECF1] text-xs sm:text-sm text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
                   />
                   <button
                     type="button"
+                    data-testid="note-submit-btn"
                     onClick={() => handleAddNote()}
-                    className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs"
+                    disabled={!newNoteInput.trim()}
+                    className="tactile-btn px-4 py-2 rounded-xl bg-[#E5382E] text-white font-bold text-xs sm:text-sm cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Lưu Ghi Chú
                   </button>
                 </div>
 
+                {/* Notes List */}
                 <div className="space-y-3">
-                  {notes.length === 0 ? (
+                  {notesLoading ? (
+                    <div className="py-6 text-center text-xs text-[#6E6E7A]">
+                      Đang tải ghi chú cá nhân...
+                    </div>
+                  ) : displayedNotes.length === 0 ? (
                     <div className="py-8 text-center text-xs text-[#6E6E7A] bg-slate-50/50 rounded-2xl border border-dashed border-[#ECECF1]">
-                      Bạn chưa tạo ghi chú nào cho bài học này. Nhập nội dung bên trên để lưu ghi chú cá nhân!
+                      {notesScope === 'current'
+                        ? `Bạn chưa tạo ghi chú nào cho ${lessonMode === 'reading' ? 'bài đọc' : 'bài video'} này. Nhập nội dung bên trên để lưu ghi chú cá nhân!`
+                        : 'Chưa có ghi chú nào khớp bộ lọc trong khóa học này.'}
                     </div>
                   ) : (
-                    notes.map(note => (
-                      <div key={note.id} className="p-3.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] flex items-start justify-between gap-3 text-xs sm:text-sm">
-                        <div className="space-y-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCurrentTime(note.seconds);
-                              setSeekState((prev) => ({ seconds: note.seconds, trigger: prev.trigger + 1 }));
-                              setIsPlaying(true);
-                            }}
-                            className="font-mono font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-sm">play_circle</span>
-                            <span>{note.time}</span>
-                          </button>
-                          <p className="text-[#3F3F49]">{note.text}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setNotes(prev => prev.filter(n => n.id !== note.id))}
-                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                    displayedNotes.map((note) => {
+                      const isReadingNote = note.lessonType === 'READING';
+                      const isOtherLesson = note.lessonId && String(note.lessonId) !== String(currentLesson?.id);
+                      const isEditing = editingNoteId === note.id;
+                      return (
+                        <div
+                          key={note.id}
+                          data-testid="note-card"
+                          data-lesson-type={note.lessonType}
+                          data-lesson-id={note.lessonId || ''}
+                          className="p-3.5 rounded-xl border border-[#ECECF1] bg-[#F8FAFC] flex items-start justify-between gap-3 text-xs sm:text-sm"
                         >
-                          <span className="material-symbols-outlined text-base">delete</span>
-                        </button>
-                      </div>
-                    ))
+                          <div className="space-y-1.5 flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {isReadingNote ? (
+                                <button
+                                  type="button"
+                                  data-testid="note-reading-badge"
+                                  onClick={() => isOtherLesson && handleJumpToNote(note)}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[11px] ${
+                                    isOtherLesson ? 'cursor-pointer hover:bg-blue-100' : 'cursor-default'
+                                  }`}
+                                >
+                                  <span className="material-symbols-outlined text-xs">article</span>
+                                  <span>Bài đọc</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-testid="note-timestamp-btn"
+                                  onClick={() => handleJumpToNote(note)}
+                                  className="font-mono font-bold text-[#E5382E] hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-sm">play_circle</span>
+                                  <span>{note.time}</span>
+                                </button>
+                              )}
+
+                              {(notesScope === 'all' || isOtherLesson) && note.lessonTitle && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleJumpToNote(note)}
+                                  className="text-[11px] font-semibold text-[#6E6E7A] hover:text-[#0E1424] truncate max-w-[260px] cursor-pointer"
+                                  title={note.lessonTitle}
+                                >
+                                  • {note.lessonTitle}
+                                </button>
+                              )}
+                            </div>
+
+                            {isEditing ? (
+                              <div className="flex items-center gap-2 pt-1">
+                                <input
+                                  type="text"
+                                  data-testid="note-edit-input"
+                                  value={editingNoteText}
+                                  onChange={(e) => setEditingNoteText(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveEditNote(note.id);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingNoteId(null);
+                                      setEditingNoteText('');
+                                    }
+                                  }}
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs text-[#0E1424] focus:outline-none focus:border-[#E5382E]"
+                                />
+                                <button
+                                  type="button"
+                                  data-testid="note-edit-save-btn"
+                                  onClick={() => handleSaveEditNote(note.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-[#E5382E] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Lưu
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingNoteId(null);
+                                    setEditingNoteText('');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg border border-[#ECECF1] bg-white text-xs text-[#6E6E7A] cursor-pointer"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
+                              <p className="text-[#3F3F49] break-words">{note.text}</p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isEditing && (
+                              <button
+                                type="button"
+                                data-testid="note-edit-btn"
+                                onClick={() => {
+                                  setEditingNoteId(note.id);
+                                  setEditingNoteText(note.text);
+                                }}
+                                title="Sửa ghi chú"
+                                className="text-slate-400 hover:text-[#0E1424] cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-base">edit</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-testid="note-delete-btn"
+                              onClick={() => handleDeleteNote(note.id)}
+                              title="Xóa ghi chú"
+                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-base">delete</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -2257,10 +2705,10 @@ export default function LearnPlayerPage() {
                           : 'border border-[#ECECF1] bg-white'
                       }`}
                     >
-                      <div className="font-extrabold text-sm sm:text-base text-[#0E1424] flex items-center justify-between">
-                        <span>{formatChapterTitle(mod.title, mIdx)}</span>
+                      <div className="font-extrabold text-sm sm:text-base text-[#0E1424] flex items-center justify-between gap-2">
+                        <span className="min-w-0">{formatChapterTitle(mod.title, mIdx)}</span>
                         <span
-                          className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                             hasActiveLesson
                               ? 'badge badge-red'
                               : modPercent === 100
@@ -2313,7 +2761,8 @@ export default function LearnPlayerPage() {
                                   les.attachments,
                                   les.videoUrl || les.video_url || les.mediaUrl || les.media_url || '',
                                   isFreePreview,
-                                  isPreviewOnlyItem
+                                  isPreviewOnlyItem,
+                                  Number(les.durationSeconds || 0)
                                 )
                               }
                               className={`flex items-center justify-between gap-2 py-2 px-3 rounded-xl cursor-pointer border transition-colors ${
@@ -2336,7 +2785,7 @@ export default function LearnPlayerPage() {
                                       : 'text-slate-500'
                                   }`}
                                 >
-                                  {isActive ? 'play_arrow' : isCompleted ? 'check_circle' : isLocked ? 'lock' : (isReading ? 'article' : 'play_circle')}
+                                  {isActive ? (isReading ? 'article' : 'play_arrow') : isCompleted ? 'check_circle' : isLocked ? 'lock' : (isReading ? 'article' : 'play_circle')}
                                 </span>
                                 <span className="truncate">{les.title}</span>
                                 {isFreePreview && (
@@ -2569,7 +3018,7 @@ export default function LearnPlayerPage() {
               <span className="badge badge-green font-mono text-[10px] font-bold px-2 py-0.5">HOÀN THÀNH 100%</span>
               <h2 className="text-lg font-extrabold text-[#0E1424]">Chúc Mừng Bạn Đã Tốt Nghiệp!</h2>
               <p className="text-xs text-[#6E6E7A] leading-relaxed">
-                Bạn đã hoàn thành toàn bộ 24 bài giảng và đạt điều kiện cấp chứng chỉ số Ed25519.
+                Bạn đã hoàn thành toàn bộ {allLessons.length} bài giảng và đạt điều kiện cấp chứng chỉ số Ed25519.
               </p>
             </div>
             <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 text-xs font-mono text-emerald-950 text-left space-y-1">

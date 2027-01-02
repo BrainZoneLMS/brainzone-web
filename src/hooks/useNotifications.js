@@ -8,6 +8,16 @@ import notificationService, {
 import { resolveSessionIdentity } from '../api/axiosClientApi';
 import { useAuth } from './useAuth';
 
+// Circuit-breaker nhẹ phía client: nếu Notification Service trả 503/504, tạm hoãn auto-fetch 60s
+let notificationUnavailableUntil = 0;
+const isNotificationServiceInCooldown = () => Date.now() < notificationUnavailableUntil;
+const markNotificationServiceUnavailable = (err) => {
+  const status = err?.response?.status;
+  if (status === 503 || status === 504 || !err?.response) {
+    notificationUnavailableUntil = Date.now() + 60_000;
+  }
+};
+
 /**
  * Hook quản lý Thông báo trong ứng dụng (Notification Service - Port 8086)
  * Base Path: /api/v1/notifications
@@ -45,7 +55,7 @@ export function useNotifications(options = {}) {
    * GET /api/v1/notifications/unread-count
    */
   const fetchUnreadCount = useCallback(async () => {
-    if (!canCallNotificationService()) {
+    if (!canCallNotificationService() || isNotificationServiceInCooldown()) {
       setUnreadCount(0);
       return 0;
     }
@@ -56,7 +66,8 @@ export function useNotifications(options = {}) {
       setUnreadCount(Number.isFinite(count) ? count : 0);
       return count;
     } catch (err) {
-      console.warn('Notification unread-count unavailable:', err);
+      markNotificationServiceUnavailable(err);
+      console.warn('Notification unread-count unavailable:', err?.message);
       return null;
     }
   }, []);
@@ -73,7 +84,7 @@ export function useNotifications(options = {}) {
       };
       setFilters(nextFilters);
 
-      if (!canCallNotificationService()) {
+      if (!canCallNotificationService() || isNotificationServiceInCooldown()) {
         setNotifications([]);
         setUnreadCount(0);
         return { items: [], totalElements: 0 };
@@ -108,9 +119,10 @@ export function useNotifications(options = {}) {
         });
         return parsed;
       } catch (err) {
+        markNotificationServiceUnavailable(err);
         const msg = getNotificationErrorMessage(err, 'Không thể tải danh sách thông báo');
         setError(msg);
-        console.warn('Notification list fetch error:', msg, err);
+        console.warn('Notification list fetch error:', msg);
         return null;
       } finally {
         setLoading(false);

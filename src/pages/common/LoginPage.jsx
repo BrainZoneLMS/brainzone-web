@@ -15,7 +15,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState(() => location?.state?.prefilledEmail || '');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
-  const [humanVerified, setHumanVerified] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -78,10 +77,6 @@ export default function LoginPage() {
     }
     if (!password) {
       setErrorMessage('Vui lòng nhập mật khẩu tài khoản.');
-      return;
-    }
-    if (!humanVerified) {
-      setErrorMessage('Vui lòng đánh dấu xác minh bạn là con người.');
       return;
     }
 
@@ -363,30 +358,6 @@ export default function LoginPage() {
                             disabled={loading}
                           />
                           <label htmlFor="rememberme">Ghi nhớ đăng nhập</label>
-                        </div>
-
-                        {/* Security Verification */}
-                        <div className="auth-verification">
-                          <input
-                            type="checkbox"
-                            id="human-verification"
-                            checked={humanVerified}
-                            onChange={(e) => setHumanVerified(e.target.checked)}
-                            disabled={loading}
-                          />
-                          <label htmlFor="human-verification">
-                            {humanVerified ? 'Xác minh thành công!' : 'Tôi xác nhận tôi là con người'}
-                          </label>
-                          <span
-                            className="material-symbols-outlined text-2xl transition-colors shrink-0"
-                            style={{ color: humanVerified ? '#16A34A' : '#94A3B8' }}
-                            aria-hidden="true"
-                          >
-                            {humanVerified ? 'verified_user' : 'shield'}
-                          </span>
-                          <span id="verification-status" className="visually-hidden" role="status" aria-live="polite">
-                            {humanVerified ? 'Thành công!' : 'Chưa xác minh'}
-                          </span>
                         </div>
 
                         {/* Submit Button */}

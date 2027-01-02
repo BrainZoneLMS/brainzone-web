@@ -6,56 +6,94 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load E2E environment variables (.env.e2e overrides defaults if present)
+// Load E2E environment variables (.env.e2e if present)
 dotenv.config({ path: path.resolve(__dirname, '.env.e2e') });
 
-const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173';
 export const STUDENT_AUTH_FILE = path.resolve(__dirname, 'e2e/.auth/student.json');
 
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/global-setup.js',
+
+  // Chạy tuần tự trên 1 worker để tránh xung đột dữ liệu thật trên DB/RabbitMQ
   fullyParallel: false,
-  forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
   workers: 1,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+
   timeout: 90_000,
   expect: {
-    timeout: 15_000
+    timeout: 15_000,
   },
+
   reporter: [
     ['list'],
-    ['html', { open: 'never', outputFolder: 'playwright-report' }]
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
   ],
+
   use: {
-    baseURL: BASE_URL,
-    viewport: { width: 1440, height: 900 },
+    baseURL: process.env.E2E_BASE_URL || process.env.BASE_URL || 'http://localhost:5173',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
-    // Tự động chụp ảnh, quay video (.webm) và ghi trace cho mọi luồng E2E
-    screenshot: 'on',
-    video: 'on',
-    trace: 'on'
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+    locale: 'vi-VN',
+    timezoneId: 'Asia/Ho_Chi_Minh',
   },
+
   projects: [
+    // =========================================================================
+    // 1. Bộ E2E của KA (Course, Community, Admin Moderation)
+    // =========================================================================
     {
-      name: 'setup',
-      testMatch: /auth\.setup\.js/
+      name: 'api-ka',
+      testMatch: 'api/**/*.spec.js',
+      use: {
+        baseURL: process.env.GATEWAY_URL || 'http://localhost:8080',
+      },
     },
     {
-      name: 'repeatable',
-      testMatch: /repeatable\/.*\.spec\.js/,
-      dependencies: ['setup'],
+      name: 'web-ka',
+      testMatch: '*.spec.js',
+      testIgnore: ['api/**/*.spec.js', 'repeatable/**/*.spec.js', 'fresh/**/*.spec.js', 'auth.setup.js'],
       use: {
         ...devices['Desktop Chrome'],
-        storageState: STUDENT_AUTH_FILE
-      }
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+
+    // =========================================================================
+    // 2. Bộ E2E của Thanh (Enrollment, Progress, Assessment, Certificate)
+    // =========================================================================
+    {
+      name: 'setup-thanh',
+      testMatch: /auth\.setup\.js/,
     },
     {
-      name: 'fresh-journey',
+      name: 'thanh-e2e',
+      testMatch: /repeatable\/.*\.spec\.js/,
+      dependencies: ['setup-thanh'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: STUDENT_AUTH_FILE,
+        screenshot: 'on',
+        video: 'on',
+        trace: 'on',
+      },
+    },
+    {
+      name: 'thanh-fresh',
       testMatch: /fresh\/.*\.spec\.js/,
       use: {
-        ...devices['Desktop Chrome']
-      }
-    }
-  ]
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        screenshot: 'on',
+        video: 'on',
+        trace: 'on',
+      },
+    },
+  ],
 });

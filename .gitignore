@@ -33,3 +33,7 @@ e2e/.auth/
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright E2E artifacts
+playwright-report
+test-results

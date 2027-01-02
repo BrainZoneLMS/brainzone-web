@@ -247,7 +247,11 @@ export default function AdminHomeTab({
                 {metrics ? Number(metrics.active ?? metrics.total ?? 0).toLocaleString('vi-VN') : '0'}
               </div>
               <p className="text-xs text-[#667085] mt-1">
-                Tổng {Number(metrics?.total ?? 0).toLocaleString('vi-VN')} tài khoản • Mới ({metrics?.period || '24h'}): +{Number(metrics?.newUsers ?? 0).toLocaleString('vi-VN')}
+                Tổng {Number(metrics?.total ?? 0).toLocaleString('vi-VN')} tài khoản • Mới (
+                {typeof metrics?.period === 'string'
+                  ? metrics.period
+                  : (metrics?.period?.from && metrics?.period?.to ? 'kỳ hiện tại' : '24h')}
+                ): +{Number(metrics?.newUsers ?? 0).toLocaleString('vi-VN')}
               </p>
             </div>
           </div>
