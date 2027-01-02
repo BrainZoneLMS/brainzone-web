@@ -11,9 +11,14 @@ dotenv.config({ path: path.resolve(__dirname, '.env.e2e') });
 
 export const STUDENT_AUTH_FILE = path.resolve(__dirname, 'e2e/.auth/student.json');
 
+// Chỉ chạy global-setup.js của KA khi chạy project của KA (tránh đụng user_roles DB khi chỉ chạy bộ của Thanh)
+const runningOnlyThanh =
+  process.argv.some((arg) => arg.includes('thanh')) &&
+  !process.argv.some((arg) => arg.includes('api-ka') || arg.includes('web-ka'));
+
 export default defineConfig({
   testDir: './e2e',
-  globalSetup: './e2e/global-setup.js',
+  ...(runningOnlyThanh ? {} : { globalSetup: './e2e/global-setup.js' }),
 
   // Chạy tuần tự trên 1 worker để tránh xung đột dữ liệu thật trên DB/RabbitMQ
   fullyParallel: false,
