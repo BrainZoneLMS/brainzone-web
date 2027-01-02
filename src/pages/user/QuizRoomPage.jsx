@@ -841,7 +841,7 @@ export default function QuizRoomPage() {
               <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-[#ECECF1]">
                 <span className="text-[#6E6E7A]">Điểm cao nhất</span>
                 <span className="font-semibold text-[#0E1424] font-mono">
-                  {bestScoreVal > maxScoreVal ? `${bestScoreVal}%` : `${bestScoreVal} / ${maxScoreVal}`}
+                  {`${bestScoreVal}%`}
                   {verdictStats.isBestScoreUpdated && (
                     <span className="ml-1 text-[10px] text-emerald-600 font-bold font-sans">(Mới)</span>
                   )}
@@ -971,7 +971,7 @@ export default function QuizRoomPage() {
               <div className="flex items-center gap-1.5">
                 <span className="text-[#6E6E7A]">Điểm cao nhất:</span>
                 <span className="font-bold text-[#0E1424]">
-                  {quizMeta.bestScore || maxScoreAcrossAttempts} điểm
+                  {quizMeta.bestScore ?? maxScoreAcrossAttempts}%
                 </span>
                 {quizMeta.hasPassed && (
                   <span className="text-emerald-600 font-medium ml-1">✓ Đã đạt</span>
@@ -1342,7 +1342,7 @@ export default function QuizRoomPage() {
                     <div className="text-sm font-bold text-[#0E1424]">Lịch sử làm bài</div>
                     <div className="text-xs text-[#6E6E7A] mt-0.5 truncate">
                       {attemptsHistory.length > 0 ? (
-                        <span>Đã hoàn thành {attemptsHistory.length} lần thi • Điểm cao nhất: <strong>{quizMeta.bestScore} điểm</strong></span>
+                        <span>Đã hoàn thành {attemptsHistory.length} lần thi • Điểm cao nhất: <strong>{quizMeta.bestScore}%</strong></span>
                       ) : (
                         'Bạn chưa có lượt làm bài nào.'
                       )}
