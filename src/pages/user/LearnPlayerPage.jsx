@@ -1152,17 +1152,25 @@ export default function LearnPlayerPage() {
           if (activeLes) {
             const activeId = activeLes.id || activeLes.lessonId;
             const isReading = String(activeLes.lessonType || activeLes.type || '').toLowerCase() === 'reading';
+            const cachedContent = activeId ? lessonContentCacheRef.current.get(String(activeId)) : null;
             activeLessonIdRef.current = activeId || null;
-            setCurrentLesson({
+            setCurrentLesson((prev) => ({
               id: activeId,
               title: activeLes.title || 'Bài giảng',
               type: isReading ? 'reading' : 'video',
               duration: activeLes.durationSeconds ? formatTime(activeLes.durationSeconds) : (activeLes.duration || '25:00'),
-              readingContent: activeLes.readingContent || activeLes.content || '',
-              attachments: activeLes.attachments || [],
-              videoUrl: activeLes.videoUrl || activeLes.video_url || activeLes.mediaUrl || activeLes.media_url || '',
+              readingContent:
+                cachedContent?.readingContent ||
+                activeLes.readingContent ||
+                activeLes.content ||
+                (String(prev?.id) === String(activeId) ? prev?.readingContent || '' : ''),
+              attachments:
+                (Array.isArray(cachedContent?.attachments) && cachedContent.attachments.length > 0)
+                  ? cachedContent.attachments
+                  : (activeLes.attachments || (String(prev?.id) === String(activeId) ? prev?.attachments || [] : [])),
+              videoUrl: activeLes.videoUrl || activeLes.video_url || activeLes.mediaUrl || activeLes.media_url || (String(prev?.id) === String(activeId) ? prev?.videoUrl || '' : ''),
               isFreePreview: Boolean(activeLes.isFreePreview || activeLes.freePreview || activeLes.isPreview)
-            });
+            }));
             setLessonMode(isReading ? 'reading' : 'video');
           }
         }

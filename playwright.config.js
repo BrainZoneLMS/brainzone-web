@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.js',
+  globalTeardown: './e2e/global-teardown.js',
 
   // Chạy tuần tự trên 1 worker để tránh xung đột dữ liệu thật trên DB/RabbitMQ
   fullyParallel: false,
@@ -41,6 +42,25 @@ export default defineConfig({
     },
     {
       name: 'web-ka',
+      testMatch: '*.spec.js',
+      testIgnore: ['api/**/*.spec.js', '15-*.spec.js', '16-*.spec.js', '17-*.spec.js'],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'web-p0',
+      testMatch: ['09-*.spec.js', '10-*.spec.js'],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: 'web-full',
       testMatch: '*.spec.js',
       testIgnore: 'api/**/*.spec.js',
       use: {

@@ -483,8 +483,9 @@ export const enrollmentService = {
    * PUT /api/v1/me/notes/{noteId}
    */
   updateNote: (noteId, payload) => {
+    const rawContent = typeof payload === 'string' ? payload : payload?.content;
     return enrollmentClient.put(`/api/v1/me/notes/${encodeURIComponent(noteId)}`, {
-      content: String(payload?.content || '').trim()
+      content: String(rawContent || '').trim()
     });
   },
 
