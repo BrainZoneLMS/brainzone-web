@@ -56,10 +56,10 @@ export const resolveVideoSource = (rawUrl) => {
     directUrl = directUrl.replace('http://minio:9000', 'http://localhost:9000');
   }
 
-  // Nếu là relative path MinIO (ví dụ: 'videos/intro.mp4')
+  // Nếu là relative path MinIO (ví dụ: 'seed-videos/01_java_oop_co_ban.mp4')
   if (!directUrl.startsWith('http://') && !directUrl.startsWith('https://') && !directUrl.startsWith('blob:') && !directUrl.startsWith('data:')) {
     const minioEndpoint = (import.meta.env?.VITE_MINIO_ENDPOINT || 'http://localhost:9000').replace(/\/+$/, '');
-    const minioBucket = import.meta.env?.VITE_MINIO_BUCKET || 'lms-docs';
+    const minioBucket = import.meta.env?.VITE_MINIO_MEDIA_BUCKET || 'lms-media';
     directUrl = `${minioEndpoint}/${minioBucket}/${directUrl.replace(/^\/+/, '')}`;
   }
 

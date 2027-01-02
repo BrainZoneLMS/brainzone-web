@@ -453,25 +453,58 @@ export default function StudentDashboardPage() {
       .slice(0, 2);
   }, [enrolledCourses]);
 
-  // Tổng hợp ghi chú thực tế từ localStorage
-  const studentNotes = useMemo(() => {
-    const aggregated = [];
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('brainzone_notes_')) {
-          const raw = localStorage.getItem(key);
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            aggregated.push(...parsed);
-          }
-        }
-      }
-    } catch {
-      // Bỏ qua nếu storage không khả dụng
+  // Tổng hợp ghi chú thực tế từ Backend API (GET /api/v1/me/notes)
+  const [studentNotes, setStudentNotes] = useState([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesTypeFilter, setNotesTypeFilter] = useState('all'); // 'all' | 'VIDEO' | 'READING'
+
+  const formatNoteTimestamp = (secs) => {
+    if (typeof secs !== 'number' || Number.isNaN(secs) || secs < 0) return '00:00';
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const fetchStudentNotes = useCallback(async () => {
+    if (!tokenStorage.getAccessToken()) {
+      setStudentNotes([]);
+      return;
     }
-    return aggregated;
+    setNotesLoading(true);
+    try {
+      const res = await enrollmentService.getMyNotes();
+      const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+      setStudentNotes(list);
+    } catch (err) {
+      console.warn('[StudentDashboard] fetchStudentNotes notice:', err?.message);
+      setStudentNotes([]);
+    } finally {
+      setNotesLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchStudentNotes();
+  }, [fetchStudentNotes, activeTab]);
+
+  const filteredStudentNotes = useMemo(() => {
+    if (notesTypeFilter === 'all') return studentNotes;
+    return studentNotes.filter((n) => String(n.lessonType || 'VIDEO').toUpperCase() === notesTypeFilter);
+  }, [studentNotes, notesTypeFilter]);
+
+  const handleDeleteStudentNote = async (noteId) => {
+    try {
+      await enrollmentService.deleteNote(noteId);
+      setStudentNotes((prev) => prev.filter((n) => n.id !== noteId));
+      if (typeof window.showToast === 'function') {
+        window.showToast('Đã xóa ghi chú', 'Ghi chú đã được gỡ khỏi sổ tay của bạn.', 'info');
+      }
+    } catch (err) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('Không thể xóa ghi chú', err?.message || 'Vui lòng thử lại.', 'error');
+      }
+    }
+  };
 
   return (
     <div className="studentdashboardpage-wrapper h-[100dvh] max-h-[100dvh] flex flex-col bg-white text-[#17171C] font-sans antialiased overflow-hidden">
@@ -987,51 +1020,116 @@ export default function StudentDashboardPage() {
           {/* ================= PANE 3: AGGREGATED NOTES ================= */}
           {activeTab === 'notes' && (
             <section className="space-y-4 text-xs">
-              <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs flex items-center justify-between">
+              <div className="bg-white rounded-2xl border border-[#ECECF1] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-bold text-sm text-[#0E1424]">Sổ Tay Ghi Chú Cá Nhân Kèm Mốc Video (Timestamp)</h2>
-                  <p className="text-xs text-[#6E6E7A]">Tổng hợp tất cả các ghi chú bạn đã lưu trong suốt quá trình theo dõi bài giảng VOD</p>
+                  <h2 className="font-bold text-sm text-[#0E1424]">Sổ Tay Ghi Chú Cá Nhân (Video &amp; Bài Đọc)</h2>
+                  <p className="text-xs text-[#6E6E7A]">Tổng hợp toàn bộ ghi chú của bạn theo từng bài học, đồng bộ trực tiếp trên hệ thống</p>
                 </div>
-                <span className="font-mono text-xs text-[#6E6E7A] bg-slate-100 px-2.5 py-1 rounded-lg">
-                  {studentNotes.length} ghi chú
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { id: 'all', label: `Tất cả (${studentNotes.length})` },
+                    { id: 'VIDEO', label: `Video (${studentNotes.filter((n) => String(n.lessonType || 'VIDEO').toUpperCase() === 'VIDEO').length})` },
+                    { id: 'READING', label: `Bài đọc (${studentNotes.filter((n) => String(n.lessonType || '').toUpperCase() === 'READING').length})` }
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setNotesTypeFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                        notesTypeFilter === f.id
+                          ? 'bg-[#E5382E] text-white'
+                          : 'bg-slate-100 text-[#3F3F49] hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-3">
-                {studentNotes.length === 0 ? (
+                {notesLoading ? (
+                  <div className="bg-white rounded-2xl border border-[#ECECF1] p-8 text-center text-[#6E6E7A]">
+                    Đang tải sổ tay ghi chú...
+                  </div>
+                ) : filteredStudentNotes.length === 0 ? (
                   <div className="bg-white rounded-2xl border border-dashed border-[#D0D5DD] p-10 text-center space-y-2.5">
                     <span className="material-symbols-outlined text-3xl text-[#98A2B3]">edit_note</span>
                     <h3 className="text-sm font-bold text-[#0E1424]">Chưa có ghi chú bài học nào</h3>
                     <p className="text-xs text-[#6E6E7A] max-w-md mx-auto">
-                      Trong lúc xem video bài giảng ở trình phát khóa học, bạn có thể nhấn lưu ghi chú theo mốc thời gian để xem lại nhanh tại đây.
+                      Trong lúc học bài Video hoặc Bài đọc, bạn có thể lưu ghi chú cá nhân để ôn tập nhanh tại đây.
                     </p>
                   </div>
                 ) : (
-                  studentNotes.map((note) => (
-                    <div
-                      key={note.id}
-                      className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#D0D5DD] transition-all"
-                    >
-                      <div className="space-y-1 min-w-0 flex-1">
-                        <div className="font-bold text-[#0E1424] text-sm">
-                          {note.title || (note.text ? note.text.slice(0, 50) + '...' : 'Ghi chú bài học')}
-                        </div>
-                        <div className="text-[#6E6E7A] text-[11px]">
-                          Khóa học: {note.courseTitle || 'Khóa học của bạn'} • {note.lessonTitle || 'Bài học'} • Mốc {note.time || '00:00'}
-                        </div>
-                        <p className="text-[#3F3F49] text-xs leading-relaxed mt-1">
-                          {note.text}
-                        </p>
-                      </div>
-                      <Link
-                        to={`/learn-player${note.courseId ? `?courseId=${note.courseId}` : ''}`}
-                        className="tactile-btn px-3 py-1.5 rounded-lg bg-[#FDECEB] text-[#E5382E] font-bold text-xs shrink-0 flex items-center gap-1 hover:bg-[#FCD8D5] transition-colors"
+                  filteredStudentNotes.map((note) => {
+                    const isReadingNote = String(note.lessonType || 'VIDEO').toUpperCase() === 'READING';
+                    const timeLabel = isReadingNote ? null : formatNoteTimestamp(note.timestampSeconds ?? 0);
+                    const noteBody = note.content || note.text || '';
+                    const params = new URLSearchParams();
+                    if (note.courseId) params.set('courseId', note.courseId);
+                    if (note.lessonId) params.set('lessonId', note.lessonId);
+                    if (!isReadingNote && typeof note.timestampSeconds === 'number' && note.timestampSeconds > 0) {
+                      params.set('t', String(note.timestampSeconds));
+                    }
+                    const targetUrl = `/learn-player${params.toString() ? `?${params.toString()}` : ''}`;
+
+                    return (
+                      <div
+                        key={note.id}
+                        data-testid="dashboard-note-card"
+                        data-lesson-type={isReadingNote ? 'READING' : 'VIDEO'}
+                        className="p-4 bg-white rounded-2xl border border-[#ECECF1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#D0D5DD] transition-all"
                       >
-                        <span className="material-symbols-outlined text-sm">play_circle</span>
-                        <span>Mở tại mốc {note.time || '00:00'}</span>
-                      </Link>
-                    </div>
-                  ))
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {isReadingNote ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">
+                                <span className="material-symbols-outlined text-xs">article</span>
+                                <span>Bài đọc</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FDECEB] text-[#E5382E] border border-[#FBD8D6] font-mono text-[11px] font-bold">
+                                <span className="material-symbols-outlined text-xs">play_circle</span>
+                                <span>Video • {timeLabel}</span>
+                              </span>
+                            )}
+                            <span className="font-bold text-[#0E1424] text-sm truncate">
+                              {note.lessonTitle || 'Bài học'}
+                            </span>
+                          </div>
+                          <div className="text-[#6E6E7A] text-[11px]">
+                            Khóa học: {note.courseTitle || 'Khóa học của bạn'}
+                          </div>
+                          <p className="text-[#3F3F49] text-xs leading-relaxed mt-1 break-words">
+                            {noteBody}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Link
+                            to={targetUrl}
+                            className={`tactile-btn px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 transition-colors ${
+                              isReadingNote
+                                ? 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                                : 'bg-[#FDECEB] text-[#E5382E] hover:bg-[#FCD8D5]'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-sm">
+                              {isReadingNote ? 'article' : 'play_circle'}
+                            </span>
+                            <span>{isReadingNote ? 'Mở bài đọc' : `Mở tại mốc ${timeLabel}`}</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStudentNote(note.id)}
+                            title="Xóa ghi chú"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-base">delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </section>
@@ -1264,7 +1362,7 @@ export default function StudentDashboardPage() {
             <CertificateTemplate
               studentName={certPreviewModal.studentName || displayName}
               courseTitle={certPreviewModal.courseTitle}
-              issuedAt={certPreviewModal.issuedDate || '18/09/2026'}
+              issuedAt={certPreviewModal.issuedDate || new Date().toLocaleDateString('vi-VN')}
               certificateUuid={certPreviewModal.certCode}
               headingAs="h2"
               enablePrintPortal={certPreviewModal.isOpen}

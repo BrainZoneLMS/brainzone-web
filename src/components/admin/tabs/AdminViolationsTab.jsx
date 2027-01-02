@@ -92,6 +92,7 @@ export default function AdminViolationsTab({
                   return (
                     <tr
                       key={v.id}
+                      data-testid="admin-violation-row"
                       className={`transition-colors ${
                         isHidden
                           ? 'bg-slate-50/50 hover:bg-slate-100/60'
@@ -136,6 +137,7 @@ export default function AdminViolationsTab({
                           {isHidden ? (
                             <>
                               <button
+                                data-testid="btn-unsuspend-course"
                                 onClick={() => handleRestoreViolation(v.id, title)}
                                 className="text-emerald-700 hover:text-emerald-900 font-medium text-xs cursor-pointer"
                               >
@@ -151,6 +153,7 @@ export default function AdminViolationsTab({
                             </>
                           ) : (
                             <button
+                              data-testid="btn-suspend-course"
                               onClick={() => setViolationModalData({ id: v.id, target: title })}
                               className="tactile-btn px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium text-xs hover:bg-rose-100 flex items-center gap-1 cursor-pointer"
                             >

@@ -701,6 +701,7 @@ export default function CourseDetailPage() {
                 </button>
 
                 <Link
+                  data-testid="btn-free-preview"
                   to={`/learn-player?courseId=${courseId}&preview=1`}
                   className="tactile-btn w-full py-3 px-6 rounded-xl border border-[#ECECF1] bg-white hover:bg-slate-50 text-[#17171C] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
@@ -1116,6 +1117,7 @@ export default function CourseDetailPage() {
                     <button
                       key={star}
                       type="button"
+                      data-testid={`review-star-${star}`}
                       onClick={() => setReviewFormData(prev => ({ ...prev, rating: star }))}
                       className={`p-1.5 cursor-pointer transition-colors ${
                         star <= reviewFormData.rating ? 'text-amber-500' : 'text-slate-300'
@@ -1134,6 +1136,7 @@ export default function CourseDetailPage() {
                 <label className="block font-bold text-base text-[#17171C]">Nội dung nhận xét</label>
                 <textarea
                   rows="4"
+                  data-testid="review-comment-input"
                   value={reviewFormData.comment}
                   onChange={(e) => setReviewFormData(prev => ({ ...prev, comment: e.target.value }))}
                   placeholder="Chia sẻ cảm nhận của bạn về chất lượng video, bài tập Lab thực hành..."
@@ -1151,6 +1154,7 @@ export default function CourseDetailPage() {
                 </button>
                 <button
                   type="submit"
+                  data-testid="btn-submit-review"
                   className="tactile-btn px-6 py-3 rounded-2xl bg-[#E5382E] text-white font-bold text-sm sm:text-base shadow-sm hover:bg-[#CC2E25] cursor-pointer"
                 >
                   Gửi Đánh Giá Ngay

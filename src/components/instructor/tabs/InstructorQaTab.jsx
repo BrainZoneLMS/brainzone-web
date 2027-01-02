@@ -76,6 +76,7 @@ export default function InstructorQaTab({
                     filteredQaThreads.map((thread) => (
                     <div
                       key={thread.id}
+                      data-testid="instructor-qa-thread"
                       className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-4"
                     >
                       {/* Thread Header */}

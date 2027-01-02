@@ -329,7 +329,14 @@ export default function CoursesPage() {
         }
 
         if (selectedSort) {
-          queryParams.sort = selectedSort;
+          const sortMap = {
+            rating: 'ratingAvg,desc',
+            newest: 'createdAt,desc',
+            popular: 'enrolledCount,desc',
+            price_asc: 'price,asc',
+            price_desc: 'price,desc',
+          };
+          queryParams.sort = sortMap[selectedSort] || selectedSort;
         }
 
         const res = await courseService.getCourses(queryParams, { signal: controller.signal });
@@ -808,6 +815,7 @@ export default function CoursesPage() {
                   <span className="material-symbols-outlined text-[#98A2B3] text-[20px] shrink-0">search</span>
                   <input
                     type="text"
+                    data-testid="courses-search-input"
                     value={searchQuery}
                     onChange={handleSearchChange}
                     placeholder="Tìm khóa học, giảng viên..."
@@ -952,6 +960,7 @@ export default function CoursesPage() {
                     {hasActiveFilters && (
                       <button
                         type="button"
+                        data-testid="btn-reset-filters"
                         onClick={handleResetFilters}
                         className="text-xs font-semibold text-[#A8241D] hover:underline cursor-pointer"
                       >
@@ -965,6 +974,7 @@ export default function CoursesPage() {
                       <span className="block text-[12.5px] font-semibold text-[#344054] mb-1.5">Cấp độ</span>
                       <div className="relative">
                         <select
+                          data-testid="filter-level-select"
                           value={selectedDiff}
                           onChange={(e) => handleDiffFilterChange(e.target.value)}
                           className="catalog-select"
@@ -1030,6 +1040,7 @@ export default function CoursesPage() {
                       <span className="block text-[12.5px] font-semibold text-[#344054] mb-1.5">Học phí</span>
                       <div className="relative">
                         <select
+                          data-testid="filter-price-select"
                           value={selectedPrice}
                           onChange={(e) => handlePriceFilterChange(e.target.value)}
                           className="catalog-select"
@@ -1096,6 +1107,7 @@ export default function CoursesPage() {
                     <div className="flex items-center gap-2.5 shrink-0">
                       <div className="relative w-[176px]">
                         <select
+                          data-testid="filter-sort-select"
                           value={selectedSort}
                           onChange={(e) => handleSortFilterChange(e.target.value)}
                           aria-label="Sắp xếp khóa học"
@@ -1217,6 +1229,7 @@ export default function CoursesPage() {
                         return (
                           <article
                             key={c.id}
+                            data-testid="course-card"
                             onMouseEnter={() => prefetchRoute('/course-detail')}
                             onFocus={() => prefetchRoute('/course-detail')}
                             className="catalog-card group"

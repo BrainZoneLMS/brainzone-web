@@ -367,6 +367,7 @@ export default function InstructorMediaTab({
             {/* Hidden native input for video upload */}
             <input
               type="file"
+              data-testid="media-video-file-input"
               ref={videoFileInputRef}
               onChange={handleVideoFileChange}
               className="hidden"
@@ -702,8 +703,8 @@ export default function InstructorMediaTab({
               <VideoPlayerEmbed
                 url={
                   activeVideoTab === 'youtube'
-                    ? youtubeInputUrl?.trim() || activeLesson?.videoUrl || 'https://www.youtube.com/watch?v=y8OnoxKotPQ'
-                    : activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'
+                    ? youtubeInputUrl?.trim() || activeLesson?.videoUrl || ''
+                    : activeLesson?.videoUrl || ''
                 }
                 title={activeLesson?.title || 'Xem trước bài giảng'}
                 aspectRatio="aspect-video"
@@ -729,8 +730,8 @@ export default function InstructorMediaTab({
 
               <div className="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]">
                 <div className="text-[11px] text-[#667085] font-medium">Đường dẫn tệp / URL</div>
-                <div className="font-mono text-xs text-[#101828] truncate mt-0.5" title={activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'}>
-                  {activeLesson?.videoUrl || 'http://localhost:9000/lms-docs/videos/sample.mp4'}
+                <div className="font-mono text-xs text-[#101828] truncate mt-0.5" title={activeLesson?.videoUrl || 'Chưa có đường dẫn video'}>
+                  {activeLesson?.videoUrl || 'Chưa có đường dẫn video'}
                 </div>
               </div>
 
@@ -778,6 +779,7 @@ export default function InstructorMediaTab({
       {/* Hidden file input for attachment upload */}
       <input
         type="file"
+        data-testid="media-attachment-file-input"
         ref={fileInputRef}
         onChange={handleFileChange}
         className="hidden"

@@ -52,6 +52,7 @@ export default function InstructorAnnouncementsTab({
                     announcements.map((anc, idx) => (
                     <div
                       key={anc.id}
+                      data-testid="instructor-announcement-card"
                       className="bg-white rounded-2xl border border-[#EAECF0] p-6 shadow-xs space-y-3"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#F2F4F7] pb-3">

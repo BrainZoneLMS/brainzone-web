@@ -170,6 +170,26 @@ const courseService = {
     return courseClient.get(`/api/v1/courses/${id}`);
   },
 
+  getCourseDetail: (id) => {
+    return courseClient.get(`/api/v1/courses/${id}`);
+  },
+
+  /**
+   * 8b. Lấy nội dung bài đọc (readingContent) và danh sách tài liệu đính kèm (attachments)
+   * GET /api/v1/courses/{courseId}/lessons/{lessonId}/content
+   */
+  getLessonContent: (courseId, lessonId) => {
+    return courseClient.get(`/api/v1/courses/${courseId}/lessons/${lessonId}/content`);
+  },
+
+  /**
+   * 8c. Lấy số liệu thống kê công khai thực tế cho Trang chủ (HomePage)
+   * GET /api/v1/courses/public-stats
+   */
+  getPublicStats: () => {
+    return courseClient.get('/api/v1/courses/public-stats');
+  },
+
   /**
    * 9. Học thử bài học Free Preview (khách vãng lai / học viên chưa ghi danh)
    * GET /api/v1/courses/{courseId}/preview-lessons/{lessonId} (Public)

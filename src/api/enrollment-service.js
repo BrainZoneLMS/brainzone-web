@@ -201,16 +201,8 @@ export const enrollmentService = {
     const deviceId = String(rawDeviceId || '').trim() || getOrCreateDeviceId();
     const body = { deviceId };
 
-    try {
-      // 1. Thử endpoint theo bảng Controller (Image 2 STT 4)
-      return await enrollmentClient.post(`/api/v1/courses/lessons/${lessonId}/playback-session`, body);
-    } catch (err) {
-      if (err.response?.status === 404) {
-        // 2. Fallback endpoint theo Image 1 STT 4
-        return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/playback-session`, body);
-      }
-      throw err;
-    }
+    // Endpoint chính trên EnrollmentController: POST /api/v1/lessons/{lessonId}/playback-session
+    return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/playback-session`, body);
   },
 
   /**
@@ -258,16 +250,8 @@ export const enrollmentService = {
       durationSeconds: Math.max(1, Math.floor(Number(payload.durationSeconds || 1)))
     };
 
-    try {
-      // 1. Thử endpoint theo bảng Controller (Image 2 STT 5)
-      return await enrollmentClient.post(`/api/v1/courses/lessons/${lessonId}/heartbeat`, body);
-    } catch (err) {
-      if (err.response?.status === 404) {
-        // 2. Fallback endpoint theo Image 1 STT 5
-        return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/heartbeat`, body);
-      }
-      throw err;
-    }
+    // Endpoint chính trên EnrollmentController: POST /api/v1/lessons/{lessonId}/heartbeat
+    return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/heartbeat`, body);
   },
 
   /**
@@ -293,16 +277,8 @@ export const enrollmentService = {
    * }>}
    */
   completeLesson: async (lessonId) => {
-    try {
-      // 1. Thử endpoint theo bảng Controller (Image 2 STT 6)
-      return await enrollmentClient.post(`/api/v1/courses/lessons/${lessonId}/complete`);
-    } catch (err) {
-      if (err.response?.status === 404) {
-        // 2. Fallback endpoint theo Image 1 STT 6
-        return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/complete`);
-      }
-      throw err;
-    }
+    // Endpoint chính trên EnrollmentController: POST /api/v1/lessons/{lessonId}/complete
+    return await enrollmentClient.post(`/api/v1/lessons/${lessonId}/complete`);
   },
 
   /**
@@ -365,16 +341,8 @@ export const enrollmentService = {
       syncItems
     };
 
-    try {
-      // 1. Thử endpoint theo bảng Controller (Image 2 STT 7)
-      return await enrollmentClient.post('/api/v1/courses/progress/sync', body);
-    } catch (err) {
-      if (err.response?.status === 404 || err.response?.status === 405) {
-        // 2. Fallback endpoint theo Image 1 STT 7
-        return await enrollmentClient.post('/api/v1/progress/sync', body);
-      }
-      throw err;
-    }
+    // Endpoint chính trên EnrollmentController: POST /api/v1/progress/sync
+    return await enrollmentClient.post('/api/v1/progress/sync', body);
   },
 
   /**
@@ -473,6 +441,59 @@ export const enrollmentService = {
     return await enrollmentClient.get(url, {
       responseType: 'blob'
     });
+  },
+
+  // =========================================================================
+  // 2. Lesson Notes API (Ghi chú cá nhân theo từng bài học: VIDEO / READING)
+  // =========================================================================
+
+  /**
+   * Lấy danh sách ghi chú cá nhân (lọc tùy chọn theo courseId, lessonId, lessonType)
+   * GET /api/v1/me/notes
+   * @param {{ courseId?: string, lessonId?: string, lessonType?: 'VIDEO' | 'READING' }} [params]
+   */
+  getMyNotes: (params = {}) => {
+    const cleanParams = {};
+    if (params.courseId) cleanParams.courseId = params.courseId;
+    if (params.lessonId) cleanParams.lessonId = params.lessonId;
+    if (params.lessonType) cleanParams.lessonType = String(params.lessonType).toUpperCase();
+    return enrollmentClient.get('/api/v1/me/notes', { params: cleanParams });
+  },
+
+  /**
+   * Tạo ghi chú mới cho bài học (VIDEO có timestampSeconds, READING truyền null)
+   * POST /api/v1/me/notes
+   */
+  createNote: (payload) => {
+    const normalizedType = String(payload?.lessonType || 'VIDEO').toUpperCase() === 'READING' ? 'READING' : 'VIDEO';
+    const body = {
+      courseId: payload.courseId,
+      lessonId: payload.lessonId,
+      lessonType: normalizedType,
+      timestampSeconds: normalizedType === 'READING' ? null : Math.max(0, Math.floor(Number(payload?.timestampSeconds || 0))),
+      content: String(payload?.content || '').trim(),
+      courseTitle: payload?.courseTitle || undefined,
+      lessonTitle: payload?.lessonTitle || undefined
+    };
+    return enrollmentClient.post('/api/v1/me/notes', body);
+  },
+
+  /**
+   * Cập nhật nội dung ghi chú cá nhân
+   * PUT /api/v1/me/notes/{noteId}
+   */
+  updateNote: (noteId, payload) => {
+    return enrollmentClient.put(`/api/v1/me/notes/${encodeURIComponent(noteId)}`, {
+      content: String(payload?.content || '').trim()
+    });
+  },
+
+  /**
+   * Xóa ghi chú cá nhân
+   * DELETE /api/v1/me/notes/{noteId}
+   */
+  deleteNote: (noteId) => {
+    return enrollmentClient.delete(`/api/v1/me/notes/${encodeURIComponent(noteId)}`);
   },
 
   // =========================================================================

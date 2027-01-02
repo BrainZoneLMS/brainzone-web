@@ -1,20 +1,35 @@
 import { execFileSync } from 'node:child_process';
 
 export const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:8080';
+export const MAILPIT_URL = process.env.MAILPIT_URL || 'http://localhost:8025';
 const REDIS_PASSWORD = process.env.REDIS_PASSWORD || 'redis_secure_pass_2026';
+const AUTH_DB_USER = process.env.AUTH_DB_USER || 'auth_user';
+const AUTH_DB_NAME = process.env.AUTH_DB_NAME || 'auth_db';
 
 export const ACCOUNTS = {
   admin: {
     email: process.env.E2E_ADMIN_EMAIL || 'admin@brainzone.vn',
     password: process.env.E2E_ADMIN_PASSWORD || 'admin@brainzone.vn',
+    fullName: 'Quản trị viên BrainZone',
+    roleCode: 'ROLE_ADMIN',
   },
   instructor: {
     email: process.env.E2E_INSTRUCTOR_EMAIL || 'instructor@brainzone.vn',
     password: process.env.E2E_INSTRUCTOR_PASSWORD || 'instructor@brainzone.vn',
+    fullName: 'TS. Nguyễn Minh Quân',
+    roleCode: 'ROLE_INSTRUCTOR',
   },
   student1: {
     email: process.env.E2E_STUDENT1_EMAIL || 'student1@brainzone.vn',
     password: process.env.E2E_STUDENT1_PASSWORD || 'student1@brainzone.vn',
+    fullName: 'Học viên E2E 1',
+    roleCode: 'ROLE_STUDENT',
+  },
+  student2: {
+    email: process.env.E2E_STUDENT2_EMAIL || 'student2@brainzone.vn',
+    password: process.env.E2E_STUDENT2_PASSWORD || 'student2@brainzone.vn',
+    fullName: 'Học viên E2E 2',
+    roleCode: 'ROLE_STUDENT',
   },
 };
 
@@ -30,6 +45,20 @@ function runRedisCli(args) {
   }
 }
 
+function promoteUserRole(email, roleCode) {
+  const safeEmail = String(email).replace(/'/g, "''");
+  const safeRole = String(roleCode).replace(/'/g, "''");
+  const sql =
+    `UPDATE user_roles ` +
+    `SET role_id = (SELECT role_id FROM roles WHERE code = '${safeRole}') ` +
+    `WHERE user_id = (SELECT user_id FROM users WHERE email = '${safeEmail}');`;
+  execFileSync(
+    'docker',
+    ['exec', '-i', 'postgres_auth', 'psql', '-U', AUTH_DB_USER, '-d', AUTH_DB_NAME, '-v', 'ON_ERROR_STOP=1'],
+    { input: sql, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+}
+
 export function clearOtpCooldown(otpType, email) {
   runRedisCli(['DEL', `otp:cooldown:${otpType}:${email.toLowerCase()}`]);
 }
@@ -40,6 +69,54 @@ export function readOtpFromRedis(otpType, email) {
   return match ? match[1] : null;
 }
 
+/**
+ * Fallback đọc mã OTP 6 chữ số từ Mailpit REST API khi Redis CLI không khả dụng.
+ */
+export async function readOtpFromMailpit(request, email) {
+  try {
+    const res = await request.get(`${MAILPIT_URL}/api/v1/messages`);
+    if (!res.ok()) return null;
+    const data = await res.json();
+    const messages = Array.isArray(data?.messages) ? data.messages : [];
+    const targetEmail = String(email).toLowerCase();
+
+    for (const msg of messages) {
+      const recipients = (msg?.To || []).map((r) => String(r?.Address || '').toLowerCase());
+      if (!recipients.includes(targetEmail)) continue;
+
+      const snippet = String(msg?.Snippet || '');
+      const snippetMatch = snippet.match(/\b(\d{6})\b/);
+      if (snippetMatch) return snippetMatch[1];
+
+      if (msg?.ID) {
+        const detailRes = await request.get(`${MAILPIT_URL}/api/v1/message/${msg.ID}`);
+        if (detailRes.ok()) {
+          const detail = await detailRes.json();
+          const body = `${detail?.Text || ''} ${detail?.HTML || ''}`;
+          const bodyMatch = body.match(/\b(\d{6})\b/);
+          if (bodyMatch) return bodyMatch[1];
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function waitForOtp(request, otpType, email, maxAttempts = 15) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const redisOtp = readOtpFromRedis(otpType, email);
+    if (redisOtp) return redisOtp;
+
+    const mailpitOtp = await readOtpFromMailpit(request, email);
+    if (mailpitOtp) return mailpitOtp;
+
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
 export function unwrapData(payload) {
   if (!payload || typeof payload !== 'object') return payload;
   if (payload.data !== undefined) return payload.data;
@@ -47,7 +124,66 @@ export function unwrapData(payload) {
 }
 
 /**
- * Đăng nhập qua API Gateway (tự động vượt bước LOGIN_MFA bằng OTP đọc từ Redis cho Instructor/Admin).
+ * Đảm bảo tài khoản tồn tại, đã kích hoạt OTP và đúng roleCode (idempotent).
+ */
+export async function ensureAccountExists(
+  request,
+  { email, password, fullName = 'E2E User', roleCode = 'ROLE_STUDENT' }
+) {
+  try {
+    await loginViaApi(request, { email, password });
+    if (roleCode && roleCode !== 'ROLE_STUDENT') {
+      promoteUserRole(email, roleCode);
+    }
+    return true;
+  } catch {
+    // Tài khoản chưa tồn tại hoặc chưa verify OTP -> tiếp tục đăng ký idempotent
+  }
+
+  clearOtpCooldown('REGISTER', email);
+  const registerRes = await request.post(`${GATEWAY_URL}/api/v1/auth/register`, {
+    data: {
+      fullName,
+      userName: fullName,
+      email,
+      password,
+      confirmPassword: password,
+    },
+  });
+
+  if (registerRes.ok()) {
+    const otp = await waitForOtp(request, 'REGISTER', email);
+    if (!otp) {
+      throw new Error(`Không tìm thấy OTP REGISTER cho ${email} (cả Redis lẫn Mailpit).`);
+    }
+    const verifyRes = await request.post(`${GATEWAY_URL}/api/v1/auth/verify-otp`, {
+      data: { email, otp, otpType: 'REGISTER' },
+    });
+    if (!verifyRes.ok()) {
+      throw new Error(`Verify REGISTER OTP thất bại cho ${email}: HTTP ${verifyRes.status()} ${await verifyRes.text()}`);
+    }
+  } else if (registerRes.status() === 400 || registerRes.status() === 409) {
+    const pendingOtp = readOtpFromRedis('REGISTER', email) || (await readOtpFromMailpit(request, email));
+    if (pendingOtp) {
+      await request
+        .post(`${GATEWAY_URL}/api/v1/auth/verify-otp`, {
+          data: { email, otp: pendingOtp, otpType: 'REGISTER' },
+        })
+        .catch(() => {});
+    }
+  } else {
+    throw new Error(`Đăng ký tài khoản ${email} thất bại: HTTP ${registerRes.status()} ${await registerRes.text()}`);
+  }
+
+  if (roleCode && roleCode !== 'ROLE_STUDENT') {
+    promoteUserRole(email, roleCode);
+  }
+
+  return true;
+}
+
+/**
+ * Đăng nhập qua API Gateway (tự động vượt bước LOGIN_MFA bằng OTP từ Redis hoặc Mailpit fallback).
  */
 export async function loginViaApi(request, { email, password }) {
   clearOtpCooldown('LOGIN_MFA', email);
@@ -63,14 +199,9 @@ export async function loginViaApi(request, { email, password }) {
   let authData = loginBody;
 
   if (loginBody?.mfaRequired || !loginBody?.accessToken) {
-    let otp = null;
-    for (let attempt = 0; attempt < 15; attempt++) {
-      otp = readOtpFromRedis('LOGIN_MFA', email);
-      if (otp) break;
-      await new Promise((r) => setTimeout(r, 300));
-    }
+    const otp = await waitForOtp(request, 'LOGIN_MFA', email);
     if (!otp) {
-      throw new Error(`MFA OTP not found in Redis for ${email}`);
+      throw new Error(`MFA OTP not found in Redis or Mailpit for ${email}`);
     }
 
     const verifyRes = await request.post(`${GATEWAY_URL}/api/v1/auth/verify-otp`, {
@@ -110,6 +241,13 @@ export async function loginViaApi(request, { email, password }) {
   }
 
   return { accessToken, refreshToken, user: userProfile };
+}
+
+/**
+ * Điều hướng tới URL với waitUntil='domcontentloaded' để tránh treo chờ event 'load' từ font/media.
+ */
+export async function gotoReady(page, url, options = {}) {
+  return page.goto(url, { waitUntil: 'domcontentloaded', ...options });
 }
 
 /**

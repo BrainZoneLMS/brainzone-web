@@ -124,6 +124,7 @@ export default function AdminCategoriesTab({
         </div>
         <button
           type="button"
+          data-testid="btn-add-category"
           onClick={() => setIsAddCategoryOpen(true)}
           className="tactile-btn px-4 py-2.5 rounded-xl bg-[#D92D20] hover:bg-[#B42318] text-white font-semibold text-xs flex items-center gap-2 shadow-xs cursor-pointer shrink-0 transition-colors"
         >
@@ -187,6 +188,7 @@ export default function AdminCategoriesTab({
             return (
               <div
                 key={cat.id || cat.categoryId}
+                data-testid="admin-category-card"
                 onClick={() => setCategoryDetailData(cat)}
                 className={`rounded-2xl border border-[#EAECF0] bg-white shadow-xs hover:border-[#D0D5DD] hover:shadow-md transition-all duration-200 overflow-hidden group cursor-pointer flex flex-col justify-between ${
                   isHidden ? 'opacity-90' : ''
@@ -249,6 +251,7 @@ export default function AdminCategoriesTab({
                       {/* Nút Sửa */}
                       <button
                         type="button"
+                        data-testid="btn-edit-category"
                         onClick={(e) => {
                           e.stopPropagation();
                           setEditCategoryData(cat);
@@ -263,6 +266,7 @@ export default function AdminCategoriesTab({
                       {/* Nút Ẩn/Hiện */}
                       <button
                         type="button"
+                        data-testid="btn-toggle-category"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleToggleCategoryHide(cat.id || cat.categoryId);
@@ -279,6 +283,7 @@ export default function AdminCategoriesTab({
                       {/* Nút Xóa */}
                       <button
                         type="button"
+                        data-testid="btn-delete-category"
                         onClick={(e) => {
                           e.stopPropagation();
                           if (handleRequestDeleteCategory) handleRequestDeleteCategory(cat);
